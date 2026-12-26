@@ -210,7 +210,7 @@ priv fn records_of(sheet: life.Sheet, world: life.World) -> (Vec<u8>, Vec<u8>, f
 priv fn before(a: (f32, u32), b: (f32, u32)) -> bool { a.0 < b.0 || a.0 == b.0 && a.1 < b.1 }
 
 /// Sorts only when what was given is not in order already.
-priv fn order(mut list: Vec<(f32, u32)>) {
+fn order(mut list: Vec<(f32, u32)>) {
     for i in 1..list.len() {
         if life.before(list[i], list[i - 1u64]) {
             list.sort_by({ a, b => if life.before(a, b) { std.Ordering.Less } else { std.Ordering.Greater } })

@@ -3,12 +3,14 @@
 A game engine for apps made with [Vein](https://github.com/jersco/vein), in [Blood](https://blood-lang.org): sprites by
 the thousand, smooth ground, a camera under the fingers, light, and people who walk.
 
-It is young. Today it has two things:
+It is young. Today it has three things:
 
 - `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
   they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
 - `life.mesh`: a textured surface of triangles under the same camera: ground, a relief, a floor plan. Layers meet with
   soft or ragged edges, and water drifts.
+- `life.solids`: blocks, round stones and dust, turned any way, with their shadow on the ground. Something else says each
+  frame where they are: a physics package, say.
 
 Life stands on Vein and uses only what is public there, as any package does: its pictures are painted by shaders of its
 own through Vein's door (`View.door`). It knows nothing of physics. That is
@@ -49,7 +51,8 @@ v.stack("map", ui.Box.fill()) { mut v =>
 fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
 ```
 
-`example/` is a small land with a lake, trees and people; `vein dev` in this folder runs it.
+`example/` is a small land with a lake, trees and people, and `siege/` a wall that a boulder breaks, for which Osmosis
+reckons how it falls; `vein dev` in this folder runs them.
 
 - **A sheet** is one picture with all the pieces in it. A **cut** names a piece by its pixels, and the point of the piece
   that stands where the sprite is put (a tree's foot). Pieces need two clear pixels between them. A cut with `grow: 2` is
@@ -67,6 +70,26 @@ A surface is a `life.Mesh`: `put` pieces of `life.Patch` into it and show it wit
 the same camera. The graphics chip keeps each piece until it changes. `life.mesh` says what is in view, so that a land
 too large to keep is made piece by piece.
 
+Solid things are measured in meters, with x and y along the ground and z up, and seen at a slant: a square of ground is
+twice as wide as high. A `life.Stage` says where in the world the meters lie.
+
+```blood
+// In draw, over the ground, with its camera:
+if life.solids(mut v, "wall", ui.Box.fill(), stage, camera, s.solids.view_of()) is .Some((x, y)) { v.answer(.Tapped((x, y))) }
+
+// In your `impl ui.App`, each frame: where everything is now, and whether it has come to rest.
+fn frame(mut s: Self, mut f: ui.Frame) {
+    let _ = s.physics.advance(seconds)
+    siege.solids_of(s.physics, mut s.solids)
+    life.show(mut f, "wall", s.solids.view_of(), s.physics.settled())
+}
+```
+
+- They are painted from the far to the near. What lies before what is worked out for each pair that meets on the picture,
+  so blocks laid over each other's joints come out right; two that run into each other are painted one over the other.
+- Their stone is made by the shader, from each thing's `number`: keep it while the thing lives.
+- Their shadow falls on level ground at height 0, not on one another.
+
 ## Coming from `View.sprites` of Vein 0.4
 
 The types have the same names and fields. In your app:
@@ -79,7 +102,7 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl` and `surface.wgsl` are the shaders; `shaders.gen.blood` is what they translate to, and is committed, so
+`sprites.wgsl`, `surface.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they translate to, and is committed, so
 that nobody who uses Life needs a tool. After a change, with `bnaga` (the shader compiler of bgpu, MIT):
 
 ```sh

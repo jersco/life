@@ -1,0 +1,48 @@
+/// The order in which solid things are painted, and what is sent to the screen for them.
+namespace life.solids_tests
+
+priv fn block(x: f32, y: f32, z: f32) -> life.Solid { life.Solid { x, y, z, wide: 0.49, deep: 0.25, high: 0.25 } }
+
+/// Whether `a` is painted before `b`.
+priv fn before(order: Vec<u32>, a: u32, b: u32) -> bool {
+    for i in order { if i == a { return true }; if i == b { return false } }
+    false
+}
+
+test "a wall's blocks are painted from below up and from the far end on" {
+    // Three courses of six, each laid over the joints of the one below: where middles alone would mislead.
+    let wall: Vec<life.Solid> = []
+    for r in 0..3u64 { for k in 0..6u64 { wall.push(block(k.to_f32() + (r % 2u64).to_f32() * 0.5, 0.0, 0.25 + r.to_f32() * 0.5)) } }
+    let order = life.far_to_near(wall.view_of())
+    assert order.len() == 18u64
+    for r in 0..3u32 {
+        for k in 0..6u32 {
+            let i = r * 6u32 + k
+            if k < 5u32 { assert before(order, i, i + 1u32) }
+            if r == 2u32 { continue }
+            // The two that lie on it.
+            assert before(order, i, i + 6u32)
+            let other = if r % 2u32 == 0u32 { if k > 0u32 { i + 5u32 } else { i + 6u32 } } else { if k < 5u32 { i + 7u32 } else { i + 6u32 } }
+            assert before(order, i, other)
+        }
+    }
+}
+
+test "a stone is painted after the wall it comes to and before the one it has passed" {
+    let ball = life.Solid { x: 0.0, y: 1.2, z: 0.6, wide: 0.6, shape: .Ball }
+    let far = life.Solid { x: 0.0, y: 0.0, z: 1.0, wide: 4.0, deep: 0.25, high: 1.0 }
+    let near = life.Solid { x: 0.0, y: 2.4, z: 1.0, wide: 4.0, deep: 0.25, high: 1.0 }
+    let all: [life.Solid; 3] = [near, ball, far]
+    let order = life.far_to_near(all)
+    assert before(order, 2u32, 1u32) && before(order, 1u32, 0u32)
+}
+
+test "nothing at all is nothing to paint, and a block has a shadow" {
+    let none: [life.Solid; 0] = []
+    assert life.far_to_near(none).len() == 0u64 && life.shade_of(none).len() == 0u64
+    let one: [life.Solid; 1] = [block(0.0, 0.0, 0.25)]
+    assert life.solid_records(one).len() == life.SOLID
+    let shade = life.shade_of(one).len()
+    // Twelve bytes a square; it covers some of the ground and not all of it.
+    assert shade % 12u64 == 0u64 && shade > 12u64 * 10u64 && shade < 12u64 * 400u64
+}

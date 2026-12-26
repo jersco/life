@@ -1,0 +1,10 @@
+{
+  "name": "Siege",
+  "bundle": "com.example.siege",
+  "fonts": [
+    {
+      "file": "assets/fonts/Inter.ttf",
+      "family": "Inter"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+/// Uses the siege the way a person does. `vein test` runs it.
+namespace siege.app_tests
+
+test "a stone thrown at the wall breaks it, and all comes to rest" {
+    let p = testing.phone<siege.Msg>()
+    let app = siege.App { system: p.system }
+    p.show(mut app)
+    assert app.physics.settled()
+    let whole = app.physics.fingerprint()
+    app.throw_at(-1.6, -2.0)
+    let falls = 0u64
+    for _ in 0..1800u64 { if app.physics.settled() { break }; let _ = app.physics.advance(osmosis.STEP); falls += 1u64 }
+    assert app.physics.settled() && falls > 60u64 && app.physics.fingerprint() != whole
+}
+
+test "it is built again" {
+    let p = testing.phone<siege.Msg>()
+    let app = siege.App { system: p.system }
+    p.show(mut app)
+    let whole = app.physics.fingerprint()
+    app.throw_at(0.0, -2.0)
+    p.tap(mut app, "Build it again")
+    assert app.physics.fingerprint() == whole
+}

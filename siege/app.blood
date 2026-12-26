@@ -1,0 +1,152 @@
+/// A wall that a boulder breaks: tap it, and a stone is thrown at that place. Osmosis reckons how the wall falls, Life
+/// draws it, and neither knows the other: `siege.solids_of` is all that is between them.
+namespace siege
+
+const STAGE: life.Stage = life.Stage { x: 960.0, y: 500.0, meter: 40.0, wide: 1920.0, high: 960.0 }
+/// How long the wall is, and how high, in meters.
+const LONG: f32 = 15.0
+const HIGH: f32 = 4.5
+/// How long a stone flies, in seconds, and from how far off it comes.
+const FLIGHT: f32 = 0.85
+const AWAY: f32 = 27.0
+
+pub enum Msg { Tapped((f32, f32)), Again }
+
+pub struct App {
+    ground: life.Mesh = siege.land()
+    physics: osmosis.World = siege.built()
+    /// Where everything was in the last frame, for `draw`.
+    solids: Vec<life.Solid> = []
+    /// The engine's clock in the last frame, or below 0 before there was one.
+    last: f64 = -1.0
+    /// Dark mode, text size, the time and more, kept up to date for you.
+    system: vein.System = vein.System {}
+}
+
+impl ui.App<Msg> for App {
+    fn draw(s: Self, mut v: ui.View<Msg>) { s.screen(mut v) }
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Tapped((x, y)) => s.throw_at(x, y),
+            .Again => { s.physics = siege.built(); s.solids.clear() }
+        }
+    }
+    // The physics goes on here, and `draw` does not run for it.
+    fn frame(mut s: Self, mut f: ui.Frame) {
+        let gone = if s.last < 0.0 { 0.0f64 } else { std.num.min<f64>(f.time - s.last, 0.1) }
+        s.last = f.time
+        let _ = s.physics.advance(gone.to_f32())
+        siege.solids_of(s.physics, mut s.solids)
+        let still = s.physics.settled()
+        // Nothing moves until the next stone, however long that takes.
+        if still { s.last = -1.0 }
+        life.show(mut f, "wall", s.solids.view_of(), still)
+    }
+    fn system_event(mut s: Self, mut w: ui.Scene<Msg>, ev: ui.engine.HostEvent) { s.system.follow(mut w, ev) }
+}
+
+pub fn App.screen(s: App, mut v: ui.View<Msg>) {
+    let e = s.system.env(vein.Theme {})
+    v.stack("all", ui.Box.fill()) { mut v =>
+        v.stack("map", ui.Box.fill()) { mut v =>
+            let camera = v.zoom_by_fingers(3.0, false, 0.4, STAGE.wide, STAGE.high)
+            let _ = life.mesh(mut v, "ground", ui.Box.fill(), s.ground, camera)
+            if life.solids(mut v, "wall", ui.Box.fill(), STAGE, camera, s.solids.view_of()) is .Some(spot) { v.answer(.Tapped(spot)) }
+        }
+        v.col("foot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(16.0) }) { mut v =>
+            v.spacer("space", .Fill, .Fill)
+            vein.button(mut v, e, "again", "Build it again", .Again, vein.ButtonSpec { style: .Bordered })
+        }
+    }
+}
+
+/// A new wall, two blocks thick, with merlons on it, once these have come to rest.
+pub fn built() -> osmosis.World {
+    let w = osmosis.World.new(7u64)
+    // Laid long ago: its mortar bears less than new, and little hangs over a gap.
+    let old: osmosis.Material = .Own(osmosis.Stuff { mortar: 1200.0, overhang: 1 })
+    for y in [0.0f32, -0.52f32] {
+        let _ = w.wall(osmosis.Vec3.new(0.0 - LONG / 2.0, y, 0.0), osmosis.Vec3.new(LONG / 2.0, y, 0.0), HIGH, old)
+    }
+    let x = 0.5 - LONG / 2.0
+    while x < LONG / 2.0 {
+        let _ = w.block(osmosis.Vec3.new(x, 0.0, HIGH + 0.3), osmosis.Vec3.new(0.85, 0.48, 0.6), .Stone)
+        x += 1.4
+    }
+    for _ in 0..60u64 { let _ = w.advance(osmosis.STEP) }
+    w
+}
+
+/// Throws a boulder so that it strikes the wall where the ground at `x`, `y` would be seen behind it, were it not for
+/// the wall.
+pub fn App.throw_at(mut s: App, x: f32, y: f32) {
+    // The near face of the wall stands along y = 0.25. A place on it is seen where the ground behind it is.
+    let up = std.num.clamp<f32>((0.25 - y) * 0.8164966, 1.3, HIGH - 0.6)
+    let along = std.num.clamp<f32>(x - y + 0.25, 1.0 - LONG / 2.0, LONG / 2.0 - 1.0)
+    let from = osmosis.Vec3.new(along * 0.6 - 5.0, AWAY, 2.0)
+    let to = osmosis.Vec3.new(along, 0.9, up)
+    let speed = osmosis.Vec3.new((to.x - from.x) / FLIGHT, (to.y - from.y) / FLIGHT, (to.z - from.z) / FLIGHT + 0.5 * osmosis.GRAVITY * FLIGHT)
+    let _ = s.physics.ball(from, 1.1, .Stone, speed)
+}
+
+/// What Osmosis reckoned, as Life draws it.
+fn solids_of(w: osmosis.World, mut out: Vec<life.Solid>) {
+    out.clear()
+    for p in w.pieces() {
+        let (shape, tint): (life.Shape, ui.Color) = match p.kind {
+            .Block => (.Block, ui.Color.srgb(184u8, 172u8, 150u8, 1.0)),
+            .Ball => (.Ball, ui.Color.srgb(176u8, 170u8, 160u8, 1.0)),
+            .Chip => (.Block, ui.Color.srgb(176u8, 164u8, 144u8, p.fade)),
+            .Dust => (.Dust, ui.Color.srgb(206u8, 194u8, 170u8, 0.8 * p.fade)),
+        }
+        // A splinter is no die: each is longer or flatter in its own way.
+        let (long, flat) = if p.kind == .Chip { (1.0 + (p.number % 5u32).to_f32() * 0.16, 0.95 - (p.number % 3u32).to_f32() * 0.18) } else { (1.0f32, 1.0f32) }
+        out.push(life.Solid {
+            x: p.at.x, y: p.at.y, z: p.at.z, turn: (p.turn.x, p.turn.y, p.turn.z, p.turn.w)
+            wide: p.half.x * long, deep: p.half.y, high: p.half.z * flat, shape, tint, number: p.number
+        })
+    }
+}
+
+/// How trodden the ground is at `x`, `y` meters: over a half is bare earth. A road runs along the wall, and there is a
+/// yard before it.
+priv fn trodden(x: f32, y: f32) -> f32 {
+    let road = 1.0 - siege.size(y - 1.6 - 0.5 * std.f32.sin(x * 0.35)) / 4.2
+    let way = 1.0 - siege.size(x + 3.0 - std.f32.sin(y * 0.3)) / 3.4
+    let wide = std.num.max<f32>(road, if y > 0.0 { way } else { -1.0 })
+    std.num.clamp<f32>(0.42 + wide * 0.75, 0.0, 1.0)
+}
+
+priv fn size(x: f32) -> f32 { if x < 0.0 { 0.0 - x } else { x } }
+
+/// Grass everywhere and earth over it: a grid of squares 40 points across, in pieces of 8 by 8.
+pub fn land() -> life.Mesh {
+    let m = life.Mesh.new(STAGE.wide, STAGE.high)
+    m.textures = life.Textures { source: "asset:ground.png", side: 512u32, across: 2u32 }
+    m.paints.push(life.Paint { texture: 0u32, vary: 0.4 })
+    m.paints.push(life.Paint { texture: 1u32, soft: 0.10, ragged: 0.35, vary: 0.3 })
+    for down in 0..3u32 {
+        for across in 0..6u32 {
+            for paint in 0..2u32 {
+                let patches: Vec<life.Patch> = []
+                for j in 0..8u32 {
+                    for i in 0..8u32 {
+                        let points: Vec<life.Point> = []
+                        for k in 0..4u32 {
+                            let x = (across * 8u32 + i + k % 2u32).to_f32() * 40.0
+                            let y = (down * 8u32 + j + k / 2u32).to_f32() * 40.0
+                            let mx = (x - STAGE.x) / STAGE.meter / 0.7071068
+                            let my = (y - STAGE.y) / STAGE.meter / 0.3535534
+                            let a = if paint == 0u32 { 1.0f32 } else { siege.trodden((my + mx) / 2.0, (my - mx) / 2.0) }
+                            points.push(life.Point { x, y, u: x / 256.0, v: y / 192.0, color: ui.Color { r: 1.0, g: 1.0, b: 1.0, a } })
+                        }
+                        patches.push(life.Patch { paint, points, triangles: [0u16, 1u16, 2u16, 2u16, 1u16, 3u16] })
+                    }
+                }
+                // All the grass under all the earth.
+                m.put(paint * 100u32 + down * 6u32 + across, patches)
+            }
+        }
+    }
+    m
+}

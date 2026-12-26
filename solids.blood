@@ -1,0 +1,370 @@
+/// Solid things in a world: blocks of a wall, stones that fly, dust, and the shadow they throw on the ground. Somebody
+/// else says where they are, each frame: a physics package, or your own reckoning. They are measured in meters, x and y
+/// along the ground and z up, and are seen as a map drawn at a slant is: a square of ground twice as wide as high.
+namespace life
+
+@derive(Copy, Eq)
+pub enum Shape { Block, Ball, Dust }
+
+/// One solid thing: its middle, how it is turned (a quaternion) and half its size along its own axes. A ball and dust
+/// have their radius in `wide`.
+@derive(Copy)
+pub struct Solid {
+    pub x: f32, pub y: f32, pub z: f32
+    pub turn: (f32, f32, f32, f32) = life.unturned()
+    pub wide: f32, pub deep: f32 = 0.0, pub high: f32 = 0.0
+    pub shape: life.Shape = .Block
+    /// The stone's own colour; its opacity fades it.
+    pub tint: ui.Color = ui.Color { r: 0.62, g: 0.58, b: 0.52, a: 1.0 }
+    /// No two numbers look alike: keep a thing's number while it lives, or its stone changes.
+    pub number: u32 = 0
+}
+
+/// The turn of what stands as it was made.
+pub fn unturned() -> (f32, f32, f32, f32) { (0.0, 0.0, 0.0, 1.0) }
+
+/// Where the meters lie in a world: the place of their 0, 0, how many of the world's points a meter is, and the world's
+/// size, the same as the camera's.
+@derive(Copy)
+pub struct Stage { pub x: f32, pub y: f32, pub meter: f32 = 40.0, pub wide: f32, pub high: f32 }
+
+/// A box that shows `solids` on `stage` under `camera`, over a `life.mesh` with the same camera and size. This is how
+/// they stand when the draw is made; `life.show` moves them, from your `fn frame`. Gives where a finger tapped, as the
+/// place of the ground that is seen there, in meters.
+pub fn solids<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, stage: life.Stage, camera: ui.Zoom, solids: [life.Solid],
+    light: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }) -> Option<(f32, f32)> {
+    let shade = ui.Draw {
+        shader: life.shade_shader(), records: ui.Kept.of(life.shade_of(solids).view_of()), numbers: life.stage_numbers(stage, light), written: true
+    }
+    let things = ui.Draw {
+        shader: life.solids_shader(), records: ui.Kept.of(life.solid_records(solids).view_of()), corners: 36u32
+        numbers: life.stage_numbers(stage, light), written: true
+    }
+    let said = ui.View.door(mut v, key, b, ui.Door {
+        draws: [move shade, move things], camera: .Some(camera), wide: stage.wide, high: stage.high, moving: 60u32
+    })
+    let .Some(t) = said.tap else { return .None }
+    let across = (t.x - stage.x) / stage.meter / 0.7071068
+    let down = (t.y - stage.y) / stage.meter / 0.3535534
+    .Some(((down + across) / 2.0, (down - across) / 2.0))
+}
+
+/// Shows `solids` in the boxes that `life.solids` declared as `key`. Call it from `fn frame`, with `still` when nothing
+/// of them moves any more: then it asks for no further frame until `draw` runs again.
+pub fn show(mut f: ui.Frame, key: str, solids: [life.Solid], still: bool) {
+    let doors = ui.Frame.named(f, key)
+    if doors.len() == 0u64 { return }
+    let shade = life.shade_of(solids)
+    let things = life.solid_records(solids)
+    for i in doors {
+        ui.Frame.write(mut f, i, 0u64, shade.view_of())
+        ui.Frame.write(mut f, i, 1u64, things.view_of())
+        if still { ui.Frame.rest(mut f, i) }
+    }
+}
+
+// Where the sun stands; it is behind the left shoulder of whoever looks, so shadows fall to the right.
+priv const SUN_X: f32 = -0.350
+priv const SUN_Y: f32 = 0.600
+priv const SUN_Z: f32 = 0.7194
+/// A square of the shadow, in meters.
+priv const CELL: f32 = 0.2
+/// No shadow is reckoned further than this from 0, 0.
+priv const FAR: f32 = 32.0
+/// The eye: along the diagonal of the ground, a third of the way down. As in solids.wgsl.
+priv const EYE_SIDE: f32 = 0.6123724
+priv const EYE_UP: f32 = 0.5
+/// How deep two things may sink into each other and still count as side by side.
+priv const SLACK: f32 = 0.015
+
+priv fn stage_numbers(s: life.Stage, light: ui.Color) -> Vec<f32> {
+    [light.r, light.g, light.b, light.a, s.x, s.y, s.meter, 0.0, SUN_X, SUN_Y, SUN_Z, CELL]
+}
+
+/// A direction or a place, in meters.
+@derive(Copy)
+priv struct Way { x: f32, y: f32, z: f32 }
+
+priv fn along(a: life.Way, b: life.Way) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+priv fn from_to(a: life.Way, b: life.Way) -> life.Way { life.Way { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z } }
+priv fn eye(a: life.Way) -> f32 { (a.x + a.y) * EYE_SIDE + a.z * EYE_UP }
+priv fn size(a: f32) -> f32 { if a < 0.0 { 0.0 - a } else { a } }
+
+/// The three axes of a turned thing.
+priv fn axes_of(q: (f32, f32, f32, f32)) -> [life.Way; 3] {
+    let (x, y, z, w) = q
+    [
+        life.Way { x: 1.0 - 2.0 * (y * y + z * z), y: 2.0 * (x * y + z * w), z: 2.0 * (x * z - y * w) },
+        life.Way { x: 2.0 * (x * y - z * w), y: 1.0 - 2.0 * (x * x + z * z), z: 2.0 * (y * z + x * w) },
+        life.Way { x: 2.0 * (x * z + y * w), y: 2.0 * (y * z - x * w), z: 1.0 - 2.0 * (x * x + y * y) },
+    ]
+}
+
+/// A solid as it is sorted: its axes, half its size along each, how far each looks at the eye, and the rectangle it
+/// takes on the picture, in meters.
+@derive(Copy)
+priv struct Seen {
+    at: life.Way, axes: [life.Way; 3], half: [f32; 3], facing: [f32; 3], block: bool, dust: bool
+    left: f32, right: f32, top: f32, bottom: f32, depth: f32
+}
+
+priv fn seen_of(s: life.Solid) -> life.Seen {
+    let at = life.Way { x: s.x, y: s.y, z: s.z }
+    let axes = life.axes_of(s.turn)
+    let half: [f32; 3] = [s.wide, s.deep, s.high]
+    let block = s.shape == .Block
+    let (across, down) = (s.wide, s.wide)
+    if block {
+        across = 0.0
+        down = 0.0
+        for k in 0..3u64 {
+            across += life.size(axes[k].x - axes[k].y) * 0.7071068 * half[k]
+            down += life.size((axes[k].x + axes[k].y) * 0.3535534 - axes[k].z * 0.8660254) * half[k]
+        }
+    }
+    let x = (s.x - s.y) * 0.7071068
+    let y = (s.x + s.y) * 0.3535534 - s.z * 0.8660254
+    life.Seen {
+        at, axes, half, facing: [life.eye(axes[0]), life.eye(axes[1]), life.eye(axes[2])], block, dust: s.shape == .Dust
+        left: x - across, right: x + across, top: y - down, bottom: y + down, depth: life.eye(at)
+    }
+}
+
+/// Whether `b` hides part of `a` (1), `a` part of `b` (-1), or neither. Two that do not run into each other have a plane
+/// between them; whoever is on the eye's side of it is in front.
+priv fn hides(a: life.Seen, b: life.Seen) -> i32 {
+    if !a.block && !b.block { return if a.dust && b.dust { 0 } else if b.depth > a.depth { 1 } else { -1 } }
+    if !b.block { return life.round_hides(a, b.at) }
+    if !a.block { return 0 - life.round_hides(b, a.at) }
+    let to = life.from_to(a.at, b.at)
+    let (front, behind) = (false, false)
+    let best = -1000.0f32
+    let who = 0i32
+    for k in 0..6u64 {
+        let first = k < 3u64
+        let i = if first { k } else { k - 3u64 }
+        let (one, other) = if first { (a, b) } else { (b, a) }
+        let n = one.axes[i]
+        let d = if first { life.along(n, to) } else { 0.0 - life.along(n, to) }
+        let far = one.half[i]
+        for j in 0..3u64 { far += life.size(life.along(n, other.axes[j])) * other.half[j] }
+        let gap = life.size(d) - far
+        if gap <= best && gap < 0.0 - SLACK { continue }
+        let looks = if d < 0.0 { 0.0 - one.facing[i] } else { one.facing[i] }
+        // Seen edge on, that plane parts them on the picture too.
+        let says: i32 = if life.size(looks) < 0.02 { 0 } else if (looks > 0.0) == first { 1 } else { -1 }
+        if gap >= 0.0 - SLACK {
+            if says == 0 { return 0 }
+            if says > 0 { front = true } else { behind = true }
+        }
+        if gap > best { best = gap; who = says }
+    }
+    if front && behind { 0 } else if front { 1 } else if behind { -1 } else { who }
+}
+
+/// Whether something round at `p` is in front of block `a` (1) or behind it (-1).
+priv fn round_hides(a: life.Seen, p: life.Way) -> i32 {
+    let to = life.from_to(a.at, p)
+    let looks = 0.0f32
+    let outside = false
+    for k in 0..3u64 {
+        let d = life.along(a.axes[k], to)
+        let over = life.size(d) - a.half[k]
+        if over > 0.0 { outside = true; looks += (if d < 0.0 { 0.0 - over } else { over }) * a.facing[k] }
+    }
+    if !outside { looks = life.eye(to) }
+    if looks > 0.0 { 1 } else { -1 }
+}
+
+/// The numbers of `solids` from the far to the near, so that each can be painted over those behind it.
+fn far_to_near(solids: [life.Solid]) -> Vec<u32> {
+    let n = solids.len()
+    let all: Vec<life.Seen> = Vec.with_capacity<life.Seen>(n)
+    let across: Vec<(f32, u32)> = Vec.with_capacity<(f32, u32)>(n)
+    let deep: Vec<(f32, u32)> = Vec.with_capacity<(f32, u32)>(n)
+    for i in 0..n {
+        let s = life.seen_of(solids[i])
+        across.push((s.left, i.to_u32()))
+        deep.push((s.depth, i.to_u32()))
+        all.push(s)
+    }
+    life.order(mut across)
+    life.order(mut deep)
+    // Who must be painted before whom, for all that meet on the picture.
+    let pairs: Vec<(u32, u32)> = Vec.with_capacity<(u32, u32)>(n * 8u64)
+    let from: Vec<u32> = Vec.with_capacity<u32>(n + 1u64)
+    for _ in 0..=n { from.push(0u32) }
+    for i in 0..n {
+        let a = across[i].1
+        let one = all[a.to_u64()]
+        for j in (i + 1u64)..n {
+            let (left, b) = across[j]
+            if left > one.right - 0.004 { break }
+            let other = all[b.to_u64()]
+            if other.top > one.bottom - 0.004 || one.top > other.bottom - 0.004 { continue }
+            let who = life.hides(one, other)
+            if who == 0 { continue }
+            let (front, behind) = if who > 0 { (b, a) } else { (a, b) }
+            pairs.push((front, behind))
+            from[front.to_u64() + 1u64] += 1u32
+        }
+    }
+    for i in 0..n { from[i + 1u64] += from[i] }
+    let behind: Vec<u32> = Vec.with_capacity<u32>(pairs.len())
+    for _ in 0..pairs.len() { behind.push(0u32) }
+    let next: Vec<u32> = Vec.with_capacity<u32>(n)
+    for i in 0..n { next.push(from[i]) }
+    for (front, b) in pairs {
+        behind[next[front.to_u64()].to_u64()] = b
+        next[front.to_u64()] += 1u32
+    }
+    for i in 0..n { next[i] = from[i] }
+    // From the furthest on: first all that is behind it, then itself. Three that hide one another in a ring are painted
+    // as they come.
+    let out: Vec<u32> = Vec.with_capacity<u32>(n)
+    let met: Vec<bool> = Vec.with_capacity<bool>(n)
+    for _ in 0..n { met.push(false) }
+    let open: Vec<u32> = []
+    for (_, first) in deep {
+        if met[first.to_u64()] { continue }
+        met[first.to_u64()] = true
+        open.push(first)
+        while open.len() > 0u64 {
+            let i = open[open.len() - 1u64].to_u64()
+            if next[i] < from[i + 1u64] {
+                let b = behind[next[i].to_u64()]
+                next[i] += 1u32
+                if !met[b.to_u64()] { met[b.to_u64()] = true; open.push(b) }
+                continue
+            }
+            out.push(i.to_u32())
+            let _ = open.pop() ?? 0u32
+        }
+    }
+    out
+}
+
+/// The bytes of one record, as `solids.wgsl` reads them.
+const SOLID: u64 = 52u64
+
+fn solid_records(solids: [life.Solid]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(solids.len() * SOLID)
+    for i in life.far_to_near(solids) {
+        let s = solids[i.to_u64()]
+        let (qx, qy, qz, qw) = s.turn
+        for x in [s.x, s.y, s.z, (s.number & 0xFFFFu32).to_f32(), qx, qy, qz, qw, s.wide, s.deep, s.high] { out.push_u32_le(x.to_bits()) }
+        out.push_u32_le(match s.shape { .Block => 0u32, .Ball => 1u32, .Dust => 2u32 })
+        out.push_u32_le(life.bytes_of_color(s.tint))
+    }
+    out
+}
+
+/// What a solid's shadow is on the ground: its middle, and the half sides of the shape that the sun's light presses it
+/// flat to.
+@derive(Copy)
+priv struct Fallen { x: f32, y: f32, sides: [(f32, f32); 3], round: f32, reach_x: f32, reach_y: f32, soft: f32 }
+
+priv fn fallen(s: life.Solid) -> life.Fallen {
+    let (lean_x, lean_y) = (SUN_X / SUN_Z, SUN_Y / SUN_Z)
+    let f = life.Fallen {
+        x: s.x - lean_x * s.z, y: s.y - lean_y * s.z, sides: [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)], round: 0.0
+        reach_x: 0.0, reach_y: 0.0, soft: 0.24 + 0.05 * s.z
+    }
+    if s.shape == .Block {
+        let axes = life.axes_of(s.turn)
+        let half: [f32; 3] = [s.wide, s.deep, s.high]
+        for k in 0..3u64 {
+            let side = ((axes[k].x - lean_x * axes[k].z) * half[k], (axes[k].y - lean_y * axes[k].z) * half[k])
+            f.sides[k] = side
+            f.reach_x += life.size(side.0)
+            f.reach_y += life.size(side.1)
+        }
+    } else {
+        f.round = s.wide
+        f.reach_x = s.wide / SUN_Z
+        f.reach_y = s.wide / SUN_Z
+    }
+    f.reach_x += f.soft
+    f.reach_y += f.soft
+    f
+}
+
+/// The shadow of `solids` on the ground, as records of `shade.wgsl`: a square for each place that is not all in the sun.
+fn shade_of(solids: [life.Solid]) -> Vec<u8> {
+    let all: Vec<life.Fallen> = Vec.with_capacity<life.Fallen>(solids.len())
+    let (x0, y0, x1, y1) = (FAR, FAR, 0.0 - FAR, 0.0 - FAR)
+    for s in solids {
+        if s.shape == .Dust || s.tint.a < 0.5 { continue }
+        let f = life.fallen(s)
+        x0 = std.num.min<f32>(x0, f.x - f.reach_x)
+        y0 = std.num.min<f32>(y0, f.y - f.reach_y)
+        x1 = std.num.max<f32>(x1, f.x + f.reach_x)
+        y1 = std.num.max<f32>(y1, f.y + f.reach_y)
+        all.push(f)
+    }
+    let out: Vec<u8> = []
+    if all.len() == 0u64 { return out }
+    // Whole squares from 0, 0, so that what lies still has a shadow that lies still.
+    x0 = std.f32.floor(std.num.max<f32>(x0, 0.0 - FAR) / CELL) * CELL
+    y0 = std.f32.floor(std.num.max<f32>(y0, 0.0 - FAR) / CELL) * CELL
+    x1 = std.num.min<f32>(x1, FAR)
+    y1 = std.num.min<f32>(y1, FAR)
+    if x1 <= x0 || y1 <= y0 { return out }
+    let wide = ((x1 - x0) / CELL).to_u64() + 2u64
+    let high = ((y1 - y0) / CELL).to_u64() + 2u64
+    // How much of the sun reaches each corner.
+    let sun: Vec<f32> = Vec.with_capacity<f32>(wide * high)
+    for _ in 0..(wide * high) { sun.push(1.0) }
+    for f in all { life.darken(mut sun, f, x0, y0, wide, high) }
+    for j in 0..(high - 1u64) {
+        for i in 0..(wide - 1u64) {
+            let at = j * wide + i
+            let (a, b, c, d) = (sun[at], sun[at + 1u64], sun[at + wide], sun[at + wide + 1u64])
+            if a + b + c + d > 3.98 { continue }
+            out.push_u32_le((x0 + i.to_f32() * CELL).to_bits())
+            out.push_u32_le((y0 + j.to_f32() * CELL).to_bits())
+            out.push_u32_le(life.byte_of(1.0 - a, 255.0) | (life.byte_of(1.0 - b, 255.0) << 8u32) | (life.byte_of(1.0 - c, 255.0) << 16u32) | (life.byte_of(1.0 - d, 255.0) << 24u32))
+        }
+    }
+    out
+}
+
+priv fn darken(mut sun: Vec<f32>, f: life.Fallen, x0: f32, y0: f32, wide: u64, high: u64) {
+    // Each pair of sides is a strip; the shadow is where all strips meet. How far across it lies, and half its width.
+    let strips: [(f32, f32, f32); 3] = [(0.0, 0.0, 1000.0), (0.0, 0.0, 1000.0), (0.0, 0.0, 1000.0)]
+    if f.round == 0.0 {
+        for k in 0..3u64 {
+            let (ex, ey) = f.sides[k]
+            let long = std.f32.sqrt(ex * ex + ey * ey)
+            if long < 0.001 { continue }
+            let (nx, ny) = (0.0 - ey / long, ex / long)
+            let half = 0.0f32
+            for (sx, sy) in f.sides { half += life.size(sx * nx + sy * ny) }
+            strips[k] = (nx, ny, half)
+        }
+    }
+    let flat = std.f32.sqrt(SUN_X * SUN_X + SUN_Y * SUN_Y)
+    let (ux, uy) = (SUN_X / flat, SUN_Y / flat)
+    let (i0, i1) = (life.squares(f.x - f.reach_x - x0, wide), life.squares(f.x + f.reach_x - x0 + CELL, wide))
+    let (j0, j1) = (life.squares(f.y - f.reach_y - y0, high), life.squares(f.y + f.reach_y - y0 + CELL, high))
+    for j in j0..j1 {
+        let dy = y0 + j.to_f32() * CELL - f.y
+        for i in i0..i1 {
+            let dx = x0 + i.to_f32() * CELL - f.x
+            let in_ = if f.round > 0.0 {
+                let u = (dx * ux + dy * uy) * SUN_Z
+                let w = dx * uy - dy * ux
+                f.round - std.f32.sqrt(u * u + w * w)
+            } else {
+                let least = 1000.0f32
+                for (nx, ny, half) in strips { least = std.num.min<f32>(least, half - life.size(dx * nx + dy * ny)) }
+                least
+            }
+            let dark = std.num.clamp<f32>(0.5 + (in_ + 0.03) / f.soft, 0.0, 1.0)
+            if dark > 0.0 { sun[j * wide + i] = sun[j * wide + i] * (1.0 - dark) }
+        }
+    }
+}
+
+/// How many squares `x` meters are, from none to `most`.
+priv fn squares(x: f32, most: u64) -> u64 { if x <= 0.0 { 0u64 } else { std.num.min<u64>((x / CELL).to_u64(), most) } }
