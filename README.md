@@ -28,8 +28,8 @@ vein add ../life
 
 ## Where it stands
 
-- **Seen working in the browser.** Vein's door is also written for iPhone, Mac and Android, and builds there, but
-  nobody has yet looked at Life on any of them.
+- **Seen working** in the browser, and the siege in a Mac app and on an iPhone simulator. Not yet on a phone, nor on
+  Android, where the pixels of Vein's door are right on Google's emulator.
 - **Walkers** are sorted and written again on the processor each frame: `life.frame` does that.
 - **A rounded corner** of something that stands outside a turned part of the page cuts a surface or a world square.
 - **Vein 0.4 still has `View.sprites` of its own**, beside this package, until apps have moved.
