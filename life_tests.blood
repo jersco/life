@@ -242,5 +242,5 @@ test "who walks comes back from a door's note as they went in, and another's not
     let b = got.world.bends[0]
     assert b.x == 1.5 && b.y == -2.5 && b.lift == 3.0 && b.first == 4u32 && b.back == 5u32
     let other: [u8; 28] = [0u8; 28]
-    assert life.walking(other.view_of()) is .None && life.walking([]) is .None
+    assert life.walking(other) is .None && life.walking([]) is .None
 }
