@@ -1,0 +1,442 @@
+/// Many small pictures cut from one sheet, stood in a world and painted in one go under a camera: a game's map, a board,
+/// a plan with thousands of things on it. They are not boxes: nothing lays them out.
+///
+/// What stands still is sent to the graphics chip once. What walks is moved by `life.frame`, which an app with walkers
+/// calls from its `fn frame`.
+namespace life
+
+/// The picture sprites are cut from: what `View.picture` would take, its size in pixels, and how many of the world's
+/// points one of its pixels covers. Pieces need two clear pixels between them.
+pub struct Sheet { pub source: str, pub wide: u32, pub high: u32, pub px: f32 }
+
+/// A piece of the sheet, in its pixels, and the point of the piece that stands where a sprite is put.
+@derive(Copy, Eq)
+pub struct Cut {
+    pub x: u16
+    pub y: u16
+    pub w: u16
+    pub h: u16
+    pub foot_x: i16
+    pub foot_y: i16
+    /// The piece is drawn this many times as large as the sheet keeps it: a soft shadow kept at half its size says 2.
+    pub grow: u8 = 1
+    /// The piece is drawn turned left to right about its foot, so that a man walking east serves for one walking west.
+    pub mirrored: bool = false
+}
+
+@derive(Copy)
+pub struct Sprite {
+    pub cut: life.Cut
+    /// Where it stands, in the world's points.
+    pub x: f32
+    pub y: f32
+    /// How far above where it stands it is drawn: on a hill, in a jump. What covers what goes by `y` all the same.
+    pub lift: f32 = 0.0
+    /// Lies on the ground: under everything that stands.
+    pub flat: bool = false
+    /// Multiplied into its colours: a player's colour on a grey coat.
+    pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    /// Gives its own light: the world's `light` leaves it as it is.
+    pub glows: bool = false
+}
+
+/// A sprite on its way from where it stands to `to`, flipping through pieces as it goes. `life.frame` moves it, so that
+/// `draw` need not run for that.
+@derive(Copy)
+pub struct Walk {
+    pub sprite: life.Sprite
+    pub to_x: f32
+    pub to_y: f32
+    /// How far above its end it is drawn there, as `sprite.lift` above its start; on the way, in between.
+    pub to_lift: f32 = 0.0
+    /// Seconds the whole way takes, and the share of it gone when `draw` said this.
+    pub secs: f32
+    pub done: f32 = 0.0
+    /// The pieces it flips through: `steps` of `World.cuts` from `first`, each shown `beat` seconds. Once there it
+    /// stands as `sprite.cut` again.
+    pub first: u32
+    pub steps: u32
+    pub beat: f32 = 0.1
+    /// The pieces for the way back, as many as `first`'s. With them it goes to and fro for ever.
+    pub back: Option<u32> = .None
+    /// Where the way bends, when it is not straight: `bends` of `World.bends` from `bend`. It goes through them all at
+    /// one pace, `secs` for the whole of it.
+    pub bend: u32 = 0
+    pub bends: u32 = 0
+}
+
+/// A bend in a walk's way, and the pieces for the leg that begins here: `first` going, `back` coming, as a walk's own
+/// are for its first leg.
+@derive(Copy)
+pub struct Bend { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub first: u32, pub back: u32 = 0 }
+
+/// A finger tapped a world at `x`, `y` of it. `sprite` and `walk` name the frontmost thing that stands there, by its
+/// place in `World.sprites` or `World.walks`; the ground is never named, and one of the two at most. `time` is the
+/// engine's clock then, in seconds, as `World.within` takes it.
+@derive(Copy)
+pub struct Tap { pub x: f32, pub y: f32, pub sprite: Option<u64> = .None, pub walk: Option<u64> = .None, pub time: f64 = 0.0 }
+
+/// What stands where. Keep it in your state and change it when something changes: `life.sprites` takes a copy.
+pub struct World {
+    /// Its size in points. Give the camera the same: `View.zoom_by_fingers(..., wide: .., high: ..)`.
+    pub wide: f32
+    pub high: f32
+    pub sprites: Vec<life.Sprite> = []
+    pub walks: Vec<life.Walk> = []
+    pub cuts: Vec<life.Cut> = []
+    /// The bends of the walks that have any.
+    pub bends: Vec<life.Bend> = []
+}
+
+/// A box that shows `world` under `camera`, its middle in the box's middle until the fingers move it. Put it inside the
+/// container that `camera` belongs to. `light` is multiplied into all that does not glow: dusk is a colour here, and
+/// costs nothing but a paint. Gives where a finger tapped the world, in the draw that hears of it.
+///
+/// An app whose world has walks also writes, in its `impl ui.App`:
+/// `fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", s.world) }`
+pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet, world: life.World, camera: ui.Zoom,
+    light: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }) -> Option<life.Tap> {
+    let (ground, standing) = life.records_of(sheet, world)
+    let walks = world.walks.len() > 0u64
+    let numbers: Vec<f32> = [light.r, light.g, light.b, light.a, sheet.wide.to_f32(), sheet.high.to_f32(), 0.0, 0.0]
+    let same: Vec<f32> = [light.r, light.g, light.b, light.a, sheet.wide.to_f32(), sheet.high.to_f32(), 0.0, 0.0]
+    let flats = ui.Draw {
+        shader: life.sprites_shader(), records: ui.Kept.of(ground.view_of())
+        textures: [ui.Texture { source: sheet.source.clone(), wide: sheet.wide, high: sheet.high }], numbers
+    }
+    let upright = ui.Draw {
+        shader: life.sprites_shader(), records: ui.Kept.of(standing.view_of()), written: walks
+        textures: [ui.Texture { source: sheet.source.clone(), wide: sheet.wide, high: sheet.high }], numbers: same
+    }
+    let said = ui.View.door(mut v, key, b, ui.Door {
+        draws: [move flats, move upright], camera: .Some(camera), wide: world.wide, high: world.high
+        moving: if walks { 60u32 } else { 0u32 }
+    })
+    let .Some(t) = said.tap else { return .None }
+    .Some(life.tapped(world, sheet.px, t.x, t.y, t.time))
+}
+
+/// Moves the walkers of every `life.sprites` declared with `key`: they are put where they have got to, among what
+/// stands, and only those in view. Call it from your app's `fn frame` with the world you draw.
+pub fn frame(mut f: ui.Frame, key: str, world: life.World) {
+    if world.walks.len() == 0u64 { return }
+    for i in ui.Frame.named(f, key) {
+        let .Some(view) = ui.Frame.view(f, i) else { continue }
+        let since = ui.Frame.since(f, i)
+        let .Some((records, under_way)) = life.moved(ui.Frame.declared(f, i, 1u64), world, view, since, f.time) else { continue }
+        ui.Frame.write(mut f, i, 1u64, records.view_of())
+        // A still world, or one whose walkers are all off screen, asks for no frame.
+        if !under_way { ui.Frame.rest(mut f, i) }
+    }
+}
+
+/// Which sprites and walks of `w` stand in the rectangle from `x0`, `y0` to `x1`, `y1` of the world, numbered as a tap
+/// reports them: by their places in `World.sprites` and `World.walks`. What lies flat is the ground and is not named. A
+/// walk is taken where its `done` puts it, as the next draw would show it; one that goes to and fro, where it is at
+/// `time` on the engine's clock, which a `Tap` gives.
+pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64 = 0.0) -> (Vec<u64>, Vec<u64>) {
+    let (left, right) = (std.num.min<f32>(x0, x1), std.num.max<f32>(x0, x1))
+    let (top, bottom) = (std.num.min<f32>(y0, y1), std.num.max<f32>(y0, y1))
+    let sprites: Vec<u64> = []
+    let walks: Vec<u64> = []
+    for i in 0..w.sprites.len() {
+        let s = w.sprites[i]
+        let foot = s.y - s.lift
+        if !s.flat && s.x >= left && s.x <= right && foot >= top && foot <= bottom { sprites.push(i) }
+    }
+    for i in 0..w.walks.len() {
+        let s = life.walker(w.walks[i], w, 0.0, time)
+        let foot = s.y - s.lift
+        if s.x >= left && s.x <= right && foot >= top && foot <= bottom { walks.push(i) }
+    }
+    (sprites, walks)
+}
+
+/// The bytes of one record, as `sprites.wgsl` reads them.
+const RECORD: u64 = 36u64
+priv const GLOWS: u32 = 1u32
+priv const WALKER: u32 = 2u32
+priv const HEAD: u32 = 4u32
+
+/// How far a piece is drawn to the left, to the right, above and below its foot, in pixels of the sheet.
+priv fn sides(c: life.Cut) -> (f32, f32, f32, f32) {
+    let n = c.grow.to_f32()
+    let left = c.foot_x.to_f32() * n
+    let right = (c.w.to_f32() - c.foot_x.to_f32()) * n
+    let above = c.foot_y.to_f32() * n
+    let below = (c.h.to_f32() - c.foot_y.to_f32()) * n
+    if c.mirrored { (right, left, above, below) } else { (left, right, above, below) }
+}
+
+priv fn record(mut out: Vec<u8>, s: life.Sprite, px: f32, flags: u32) {
+    let c = s.cut
+    let (left, right, above, below) = life.sides(c)
+    out.push_u32_le((s.x - left * px).to_bits())
+    out.push_u32_le((s.y - s.lift - above * px).to_bits())
+    out.push_u32_le(((left + right) * px).to_bits())
+    out.push_u32_le(((above + below) * px).to_bits())
+    let far = c.x + c.w
+    out.push_u16_le(if c.mirrored { far } else { c.x })
+    out.push_u16_le(c.y)
+    out.push_u16_le(if c.mirrored { c.x } else { far })
+    out.push_u16_le(c.y + c.h)
+    out.push_u32_le(life.bytes_of_color(s.tint))
+    out.push_u32_le(s.y.to_bits())
+    out.push_u32_le(flags | (if s.glows { GLOWS } else { 0u32 }))
+}
+
+/// What lies flat, and what stands, each from the far end of the world to the near: `y`, and among those level with
+/// each other the order they are given in. What stands begins with a record that draws nothing and tells `life.frame`
+/// how far a still piece reaches above and below where it stands, and `px`.
+priv fn records_of(sheet: life.Sheet, world: life.World) -> (Vec<u8>, Vec<u8>) {
+    // (y, a walker, its number)
+    let flats: Vec<(f32, bool, u32)> = []
+    let upright: Vec<(f32, bool, u32)> = []
+    let (up, down) = (0.0f32, 0.0f32)
+    for i in 0..world.sprites.len() {
+        let s = world.sprites[i]
+        if s.flat {
+            flats.push((s.y, false, i.to_u32()))
+        } else {
+            upright.push((s.y, false, i.to_u32()))
+            let (_, _, above, below) = life.sides(s.cut)
+            up = std.num.max<f32>(up, above * sheet.px + s.lift)
+            down = std.num.max<f32>(down, below * sheet.px - s.lift)
+        }
+    }
+    let walkers: Vec<life.Sprite> = Vec.with_capacity<life.Sprite>(world.walks.len())
+    for i in 0..world.walks.len() {
+        let s = life.walker(world.walks[i], world, 0.0, 0.0)
+        walkers.push(s)
+        upright.push((s.y, true, i.to_u32()))
+    }
+    life.order(mut flats)
+    life.order(mut upright)
+    let ground: Vec<u8> = Vec.with_capacity<u8>(flats.len() * RECORD)
+    for (_, _, i) in flats { life.record(mut ground, world.sprites[i.to_u64()], sheet.px, 0u32) }
+    let standing: Vec<u8> = Vec.with_capacity<u8>((upright.len() + 1u64) * RECORD)
+    standing.push_u32_le(up.to_bits())
+    standing.push_u32_le(down.to_bits())
+    for _ in 0..5u64 { standing.push_u32_le(0u32) }
+    standing.push_u32_le(sheet.px.to_bits())
+    standing.push_u32_le(HEAD)
+    for (_, walks, i) in upright {
+        if walks { life.record(mut standing, walkers[i.to_u64()], sheet.px, WALKER) }
+        else { life.record(mut standing, world.sprites[i.to_u64()], sheet.px, 0u32) }
+    }
+    (ground, standing)
+}
+
+priv fn before(a: (f32, bool, u32), b: (f32, bool, u32)) -> bool {
+    if a.0 != b.0 { a.0 < b.0 } else if a.1 != b.1 { !a.1 } else { a.2 < b.2 }
+}
+
+/// Sorts only when what was given is not in order already.
+priv fn order(mut list: Vec<(f32, bool, u32)>) {
+    for i in 1..list.len() {
+        if life.before(list[i], list[i - 1u64]) {
+            list.sort_by({ a, b => if life.before(a, b) { std.Ordering.Less } else { std.Ordering.Greater } })
+            return
+        }
+    }
+}
+
+priv fn read(bytes: [u8], at: u64) -> f32 { f32.from_bits(std.bytes.load_u32_le(bytes, at)) }
+
+priv fn add(mut out: Vec<u8>, bytes: [u8], from: u64, count: u64) {
+    if count == 0u64 { return }
+    let at = out.len()
+    out.resize_u8(at + count, 0u8)
+    out.copy_from_slice(at, bytes, from, count)
+}
+
+/// What stands and what walks, in view, back to front, as records, and whether a walk still under way crosses the view:
+/// what stands is taken from what `life.sprites` declared, and the walkers are put where they are `since` seconds after
+/// that draw, at `now` on the engine's clock.
+priv fn moved(declared: [u8], world: life.World, view: ui.DoorView, since: f64, now: f64) -> Option<(Vec<u8>, bool)> {
+    if declared.len() < RECORD || std.bytes.load_u32_le(declared, 32u64) != HEAD { return .None }
+    let (up, down, px) = (life.read(declared, 0u64), life.read(declared, 4u64), life.read(declared, 28u64))
+    let (left, right) = (view.x, view.x + view.wide)
+    let (top, bottom) = (view.y, view.y + view.high)
+
+    let reach = 0.0f32
+    for c in world.cuts {
+        let (l, r, above, below) = life.sides(c)
+        reach = std.num.max<f32>(reach, std.num.max<f32>(std.num.max<f32>(l, r), std.num.max<f32>(above, below)) * px)
+    }
+    let under_way = false
+    let walkers: Vec<(f32, u32, life.Sprite)> = []
+    for i in 0..world.walks.len() {
+        let walk = world.walks[i]
+        let s = life.walker(walk, world, since, now)
+        let (l, r, above, below) = life.sides(s.cut)
+        let foot = s.y - s.lift
+        if s.x + r * px >= left && s.x - l * px <= right && foot + below * px >= top && foot - above * px <= bottom {
+            walkers.push((s.y, i.to_u32(), s))
+        }
+        if !under_way && (walk.back is .Some(_) || walk.done.to_f64() + since / std.num.max<f64>(walk.secs.to_f64(), 0.001) < 1.0) {
+            under_way = life.crosses(walk, world, reach, left, top, right, bottom)
+        }
+    }
+    walkers.sort_by({ a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { std.Ordering.Less } else { std.Ordering.Greater } })
+
+    // The first record that stands low enough to be seen.
+    let n = declared.len() / RECORD
+    let (lo, hi) = (1u64, n)
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        if life.read(declared, mid * RECORD + 28u64) < top - down { lo = mid + 1u64 } else { hi = mid }
+    }
+
+    let out: Vec<u8> = []
+    let next: u64 = 0
+    // Records in a row that are seen are copied together.
+    let (from, count) = (0u64, 0u64)
+    for k in lo..n {
+        let at = k * RECORD
+        let foot = life.read(declared, at + 28u64)
+        if foot > bottom + up { break }
+        if (std.bytes.load_u32_le(declared, at + 32u64) & WALKER) != 0u32 { continue }
+        let (x, y) = (life.read(declared, at), life.read(declared, at + 4u64))
+        if x > right || y > bottom || x + life.read(declared, at + 8u64) < left || y + life.read(declared, at + 12u64) < top { continue }
+        if next < walkers.len() && walkers[next].0 < foot {
+            life.add(mut out, declared, from, count)
+            count = 0u64
+            while next < walkers.len() && walkers[next].0 < foot {
+                life.record(mut out, walkers[next].2, px, WALKER)
+                next += 1u64
+            }
+        }
+        if count > 0u64 && from + count == at { count += RECORD }
+        else {
+            life.add(mut out, declared, from, count)
+            from = at
+            count = RECORD
+        }
+    }
+    life.add(mut out, declared, from, count)
+    while next < walkers.len() {
+        life.record(mut out, walkers[next].2, px, WALKER)
+        next += 1u64
+    }
+    .Some((out, under_way))
+}
+
+/// Whether the way of `walk`, taken as wide as the largest piece reaches, meets the view.
+priv fn crosses(walk: life.Walk, world: life.World, reach: f32, left: f32, top: f32, right: f32, bottom: f32) -> bool {
+    let (x0, x1) = (std.num.min<f32>(walk.sprite.x, walk.to_x), std.num.max<f32>(walk.sprite.x, walk.to_x))
+    let (y0, y1) = (std.num.min<f32>(walk.sprite.y, walk.to_y), std.num.max<f32>(walk.sprite.y, walk.to_y))
+    let lift = std.num.max<f32>(walk.sprite.lift, walk.to_lift)
+    let low = std.num.min<f32>(walk.sprite.lift, walk.to_lift)
+    for i in 0..life.bends_of(walk, world) {
+        let t = world.bends[walk.bend.to_u64() + i]
+        x0 = std.num.min<f32>(x0, t.x)
+        x1 = std.num.max<f32>(x1, t.x)
+        y0 = std.num.min<f32>(y0, t.y)
+        y1 = std.num.max<f32>(y1, t.y)
+        lift = std.num.max<f32>(lift, t.lift)
+        low = std.num.min<f32>(low, t.lift)
+    }
+    x1 + reach >= left && x0 - reach <= right && y1 + reach - low >= top && y0 - reach - lift <= bottom
+}
+
+/// How many bends a walk has: none when it names more than the world holds.
+priv fn bends_of(walk: life.Walk, world: life.World) -> u64 {
+    let n = walk.bends.to_u64()
+    if walk.bend.to_u64() + n <= world.bends.len() { n } else { 0u64 }
+}
+
+/// The leg of a walk that a share of the whole way is on: its ends, the share of the leg gone, and its pieces.
+@derive(Copy)
+priv struct Leg { ax: f32, ay: f32, bx: f32, by: f32, al: f32, bl: f32, f: f32, first: u32, back: u32 }
+
+priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
+    let back = walk.back ?? walk.first
+    let whole = Leg { ax: walk.sprite.x, ay: walk.sprite.y, bx: walk.to_x, by: walk.to_y, al: walk.sprite.lift, bl: walk.to_lift, f: share, first: walk.first, back }
+    let n = life.bends_of(walk, world)
+    if n == 0u64 { return whole }
+    let from = walk.bend.to_u64()
+    let total = 0.0f32
+    let (x, y) = (walk.sprite.x, walk.sprite.y)
+    for i in 0..=n {
+        let (bx, by) = if i < n { (world.bends[from + i].x, world.bends[from + i].y) } else { (walk.to_x, walk.to_y) }
+        total += std.f32.sqrt((bx - x) * (bx - x) + (by - y) * (by - y))
+        x = bx
+        y = by
+    }
+    let left = share * total
+    let on = whole
+    for i in 0..=n {
+        let (bx, by) = if i < n { (world.bends[from + i].x, world.bends[from + i].y) } else { (walk.to_x, walk.to_y) }
+        let long = std.f32.sqrt((bx - on.ax) * (bx - on.ax) + (by - on.ay) * (by - on.ay))
+        on.bx = bx
+        on.by = by
+        on.bl = if i < n { world.bends[from + i].lift } else { walk.to_lift }
+        if left <= long || i == n {
+            on.f = if long > 0.0 { std.num.min<f32>(left / long, 1.0) } else { 1.0 }
+            break
+        }
+        left -= long
+        on.ax = bx
+        on.ay = by
+        on.al = on.bl
+        on.first = world.bends[from + i].first
+        on.back = world.bends[from + i].back
+    }
+    on
+}
+
+/// Where a walker is `since` seconds after the draw that said its `done`, at `now` on the engine's clock, and the piece
+/// that shows it.
+priv fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.Sprite {
+    let secs = std.num.max<f64>(walk.secs.to_f64(), 0.001)
+    let (share, returning, there): (f64, bool, bool) = if walk.back is .Some(_) {
+        // To and fro goes by the engine's clock, so that a new draw moves nobody.
+        let turns = now / secs + walk.done.to_f64()
+        let part = turns - std.f64.floor(turns / 2.0) * 2.0
+        if part < 1.0 { (part, false, false) } else { (2.0 - part, true, false) }
+    } else {
+        let gone = walk.done.to_f64() + since / secs
+        if gone < 1.0 { (gone, false, false) } else { (1.0, false, true) }
+    }
+    let s = walk.sprite
+    let on = life.leg(walk, world, share.to_f32())
+    let cut = if !there && walk.steps > 0u32 {
+        let beat = std.num.max<f64>(walk.beat.to_f64(), 0.001)
+        let step = (std.f64.floor(now / beat) - std.f64.floor(now / beat / walk.steps.to_f64()) * walk.steps.to_f64()).to_u64()
+        let at = (if returning { on.back } else { on.first }).to_u64() + step
+        if at < world.cuts.len() { world.cuts[at] } else { s.cut }
+    } else { s.cut }
+    life.Sprite { cut, x: on.ax + (on.bx - on.ax) * on.f, y: on.ay + (on.by - on.ay) * on.f, lift: on.al + (on.bl - on.al) * on.f, tint: s.tint, glows: s.glows }
+}
+
+/// What stands at `x`, `y` of the world, the frontmost first. The box of a piece is taken as wide as the narrower side of
+/// where it stands, so that a shadow to one side of it takes no finger.
+priv fn tapped(world: life.World, px: f32, x: f32, y: f32, time: f64) -> life.Tap {
+    let tap = life.Tap { x, y, time }
+    let front = 0.0f32 - std.f32.MAX
+    for i in 0..world.sprites.len() {
+        let s = world.sprites[i]
+        if !s.flat && s.y > front && life.holds(s, px, x, y) {
+            front = s.y
+            tap.sprite = .Some(i)
+        }
+    }
+    for i in 0..world.walks.len() {
+        let s = life.walker(world.walks[i], world, 0.0, time)
+        if s.y > front && life.holds(s, px, x, y) {
+            front = s.y
+            tap.sprite = .None
+            tap.walk = .Some(i)
+        }
+    }
+    tap
+}
+
+priv fn holds(s: life.Sprite, px: f32, x: f32, y: f32) -> bool {
+    let (left, right, above, below) = life.sides(s.cut)
+    let half = std.num.min<f32>(left, right) * px
+    let under = std.num.min<f32>(below * px, 6.0)
+    let foot = s.y - s.lift
+    std.f32.abs(x - s.x) <= half && y >= foot - above * px && y <= foot + under
+}

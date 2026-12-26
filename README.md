@@ -1,11 +1,89 @@
 # Life
 
 A game engine for apps made with [Vein](https://github.com/jersco/vein), in [Blood](https://blood-lang.org): sprites by
-the thousand, smooth ground, a camera under the fingers, light, and people who walk. On iPhone, Android, Mac and the web.
+the thousand, smooth ground, a camera under the fingers, light, and people who walk.
 
-It is being built. Nothing here can be used yet.
+It is young. Today it has two things:
 
-- Life stands on Vein and uses only what is public there, as any package does.
-- It knows nothing of physics: that is [Osmosis](https://github.com/jersco/osmosis). A game puts the two together.
+- `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
+  they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
+- `life.mesh`: a textured surface of triangles under the same camera: ground, a relief, a floor plan. Layers meet with
+  soft or ragged edges, and water drifts.
+
+Life stands on Vein and uses only what is public there, as any package does: its pictures are painted by shaders of its
+own through Vein's door (`View.door`). It knows nothing of physics. That is
+[Osmosis](https://github.com/jersco/osmosis), and a game puts the two together.
+
+## What it needs
+
+A Vein with `View.door`, which is not in a release yet. Until it is released, keep a checkout of this repository beside
+your app and add the folder:
+
+```sh
+vein add ../life
+```
+
+## Where it stands
+
+- **Seen working in the browser.** Vein's door is also written for iPhone, Mac and Android, and builds there, but
+  nobody has yet looked at Life on any of them.
+- **No keys.** The camera moves by touch and pointer only.
+- **Walkers** are sorted and written again by the app each frame: `life.frame` does that.
+- **A rounded corner** of something that stands outside a turned part of the page cuts a surface or a world square.
+- **Vein 0.4 still has `View.sprites` of its own**, beside this package, until apps have moved.
+
+## Use
+
+```blood
+// In your state:
+world: life.World = my_world()
+
+// In draw:
+v.stack("map", ui.Box.fill()) { mut v =>
+    let camera = v.zoom_by_fingers(2.5, false, 0.35, s.world.wide, s.world.high)
+    let sheet = life.Sheet { source: "asset:sheet.png", wide: 2048u32, high: 742u32, px: 0.375 }
+    if life.sprites(mut v, "world", ui.Box.fill(), sheet, s.world, camera) is .Some(tap) { v.answer(.Tapped(tap)) }
+}
+
+// In your `impl ui.App`, for worlds with walks: they move by this, and `draw` does not run for them.
+fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", s.world) }
+```
+
+`example/` is a small land with a lake, trees and people; `vein dev` in this folder runs it.
+
+- **A sheet** is one picture with all the pieces in it. A **cut** names a piece by its pixels, and the point of the piece
+  that stands where the sprite is put (a tree's foot). Pieces need two clear pixels between them. A cut with `grow: 2` is
+  drawn twice as large as the sheet keeps it; a `mirrored` cut is turned left to right about its foot.
+- **A sprite** is a cut at a place in the world, with a tint. A flat one lies on the ground and is under all that stands;
+  the others are painted from the top of the world down. A **lift** draws it that far above where it stands.
+- **A walk** is a sprite on its way, flipping through cuts. With `back` it goes to and fro. A way that bends names its
+  `bends` in `World.bends`, each with the cuts for the leg that begins there.
+- **A tap** gives the point of the world and the frontmost sprite or walk there.
+- **`world.within(x0, y0, x1, y1)`** gives the sprites and walks that stand in a rectangle of the world, numbered as a
+  tap numbers them: for picking many at once.
+- **`light`** multiplies everything that does not glow: dusk without a second set of pictures.
+
+A surface is a `life.Mesh`: `put` pieces of `life.Patch` into it and show it with `life.mesh`, under the sprites, with
+the same camera. The graphics chip keeps each piece until it changes. `life.mesh` says what is in view, so that a land
+too large to keep is made piece by piece.
+
+## Coming from `View.sprites` of Vein 0.4
+
+The types have the same names and fields. In your app:
+
+1. `vein add ../life`, and write `life.World`, `life.Sprite`, `life.Walk`, `life.Cut`, `life.Sheet`, `life.Bend` and
+   `life.Tap` where you wrote `ui.…`.
+2. `v.sprites(…)` becomes `life.sprites(mut v, …)`.
+3. Add `fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", s.world) }` with the key and the world you
+   draw. Without it the walkers stand still, and a test says so.
+
+## Shaders
+
+`sprites.wgsl` and `surface.wgsl` are the shaders; `shaders.gen.blood` is what they translate to, and is committed, so
+that nobody who uses Life needs a tool. After a change, with `bnaga` (the shader compiler of bgpu, MIT):
+
+```sh
+BNAGA=path/to/bnaga node path/to/vein/scripts/shaders.mjs . --namespace life
+```
 
 MIT licence.

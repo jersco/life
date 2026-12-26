@@ -1,0 +1,10 @@
+/// Uses the example the way a person does. `vein test` runs it.
+namespace life_example.app_tests
+
+test "a tap on the land says where" {
+    let p = testing.phone<life_example.Msg>()
+    let app = life_example.App { system: p.system }
+    p.show(mut app)
+    p.tap_at(mut app, 201.0, 300.0)
+    assert p.sees("Tapped") && app.said.len() > 0u64
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Life Example",
+  "bundle": "com.example.life",
+  "fonts": [
+    {
+      "file": "assets/fonts/Inter.ttf",
+      "family": "Inter"
+    }
+  ]
+}

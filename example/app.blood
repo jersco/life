@@ -1,0 +1,129 @@
+/// A small land under the fingers: ground with a lake (`life.mesh`), trees and people who walk (`life.sprites`), and
+/// dusk. `vein dev` in the folder above runs it, and changes it as you save.
+namespace life_example
+
+const WIDE: f32 = 1920.0
+const HIGH: f32 = 960.0
+
+pub enum Msg { Tapped(life.Tap), Night(bool) }
+
+pub struct App {
+    night: bool = false
+    /// What was tapped, in words.
+    said: str = ""
+    world: life.World = life_example.people()
+    ground: life.Mesh = life_example.land()
+    /// Dark mode, text size, the time and more, kept up to date for you.
+    system: vein.System = vein.System {}
+}
+
+impl ui.App<Msg> for App {
+    fn draw(s: Self, mut v: ui.View<Msg>) { s.screen(mut v) }
+    fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) { s.update(msg, mut cmds) }
+    // The walkers move by this, not by `draw`.
+    fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", s.world) }
+    fn system_event(mut s: Self, mut w: ui.Scene<Msg>, ev: ui.engine.HostEvent) { s.system.follow(mut w, ev) }
+}
+
+pub fn App.screen(s: App, mut v: ui.View<Msg>) {
+    let e = s.system.env(vein.Theme {})
+    v.stack("all", ui.Box.fill()) { mut v =>
+        v.stack("map", ui.Box.fill()) { mut v =>
+            let camera = v.zoom_by_fingers(3.0, false, 0.4, WIDE, HIGH)
+            let sheet = life.Sheet { source: "asset:tiles.png", wide: 268u32, high: 66u32, px: 0.5 }
+            let light = if s.night { ui.Color.srgb(120u8, 135u8, 190u8, 1.0) } else { life.white() }
+            let _ = life.mesh(mut v, "ground", ui.Box.fill(), s.ground, camera, light)
+            if life.sprites(mut v, "world", ui.Box.fill(), sheet, s.world, camera, light) is .Some(tap) { v.answer(.Tapped(tap)) }
+        }
+        v.col("foot", ui.Box.fill()) { mut v =>
+            v.spacer("space", .Fill, .Fill)
+            vein.section(mut v, e, "panel", "", "") { mut v =>
+                vein.toggle(mut v, e, "night", "Night", s.night) { on => .Night(on) }
+                vein.row(mut v, e, "said", vein.Row { title: "Tapped", value: s.said.clone() })
+            }
+        }
+    }
+}
+
+pub fn App.update(mut s: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Night(on) => s.night = on
+        .Tapped(tap) => {
+            let said: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(_) { "A tree" } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
+            s.said = said
+        }
+    }
+}
+
+/// Trees over the land, and twelve people walking to and fro in the middle of it.
+pub fn people() -> life.World {
+    let tree = life.Cut { x: 200u16, y: 0u16, w: 36u16, h: 66u16, foot_x: 19i16, foot_y: 60i16 }
+    let step = life.Cut { x: 240u16, y: 0u16, w: 12u16, h: 32u16, foot_x: 6i16, foot_y: 30i16 }
+    let w = life.World { wide: WIDE, high: HIGH }
+    for row in 0..19u64 {
+        for col in 0..39u64 {
+            let x = 40.0 + col.to_f32() * 48.0 + (row % 2u64).to_f32() * 24.0
+            let y = 60.0 + row.to_f32() * 48.0
+            if (col * 7u64 + row * 13u64) % 5u64 == 0u64 && !life_example.in_lake(x, y) { w.sprites.push(life.Sprite { cut: tree, x, y }) }
+        }
+    }
+    w.cuts.push(step)
+    w.cuts.push(life.Cut { x: 254u16, ..step })
+    for i in 0..12u64 {
+        let y = HIGH / 2.0 + (i % 5u64).to_f32() * 22.0 - 66.0
+        let x = WIDE / 2.0 - 160.0 + (i * 47u64 % 320u64).to_f32()
+        let coat: ui.Color = if i % 2u64 == 0u64 { life.white() } else { ui.Color.srgb(120u8, 170u8, 255u8, 1.0) }
+        let stand = life.Sprite { cut: step, x, y, tint: coat }
+        w.walks.push(life.Walk { sprite: stand, to_x: x + 90.0, to_y: y + 45.0, secs: 5.0, done: (i % 7u64).to_f32() / 7.0, first: 0u32, steps: 2u32, beat: 0.2, back: .Some(0u32) })
+    }
+    w
+}
+
+/// How far into the lake a point of the land is: over a half is water.
+priv fn water(x: f32, y: f32) -> f32 {
+    let dx = (x - 620.0) / 320.0
+    let dy = (y - 300.0) / 190.0
+    std.num.clamp<f32>(0.5 + (1.0 - std.f32.sqrt(dx * dx + dy * dy)) * 1.5, 0.0, 1.0)
+}
+
+priv fn in_lake(x: f32, y: f32) -> bool { life_example.water(x, y) > 0.35 }
+
+priv fn point(x: f32, y: f32, a: f32) -> life.Point {
+    life.Point { x, y, u: x / 128.0, v: y / 128.0, color: ui.Color { r: 1.0, g: 1.0, b: 1.0, a } }
+}
+
+/// Grass everywhere, and water over it where the lake is: a grid of squares 40 across, in pieces of 8 by 8.
+pub fn land() -> life.Mesh {
+    let m = life.Mesh.new(WIDE, HIGH)
+    m.textures = life.Textures { source: "asset:ground.png", side: 128u32, across: 2u32 }
+    m.paints.push(life.Paint { texture: 0u32 })
+    m.paints.push(life.Paint { texture: 1u32, soft: 0.03, ragged: 0.5, drift_x: 0.02, drift_y: 0.01 })
+    for down in 0..3u32 {
+        for across in 0..6u32 {
+            let grass: Vec<life.Patch> = []
+            let lake: Vec<life.Patch> = []
+            for j in 0..8u32 {
+                for i in 0..8u32 {
+                    let x = (across * 8u32 + i).to_f32() * 40.0
+                    let y = (down * 8u32 + j).to_f32() * 40.0
+                    let corners: [(f32, f32); 4] = [(x, y), (x + 40.0, y), (x, y + 40.0), (x + 40.0, y + 40.0)]
+                    let points: Vec<life.Point> = []
+                    for (px, py) in corners { points.push(life_example.point(px, py, 1.0)) }
+                    grass.push(life.Patch { paint: 0u32, points, triangles: [0u16, 1u16, 2u16, 2u16, 1u16, 3u16] })
+                    let wet: Vec<life.Point> = []
+                    let any = false
+                    for (px, py) in corners {
+                        let a = life_example.water(px, py)
+                        if a > 0.0 { any = true }
+                        wet.push(life_example.point(px, py, a))
+                    }
+                    if any { lake.push(life.Patch { paint: 1u32, points: wet, triangles: [0u16, 1u16, 2u16, 2u16, 1u16, 3u16] }) }
+                }
+            }
+            // All the grass under all the water.
+            m.put(down * 6u32 + across, grass)
+            m.put(100u32 + down * 6u32 + across, lake)
+        }
+    }
+    m
+}
