@@ -28,7 +28,7 @@ vein add ../life
 - **Seen working in the browser.** Vein's door is also written for iPhone, Mac and Android, and builds there, but
   nobody has yet looked at Life on any of them.
 - **No keys.** The camera moves by touch and pointer only.
-- **Walkers** are sorted and written again by the app each frame: `life.frame` does that.
+- **Walkers** are sorted and written again on the processor each frame: `life.frame` does that.
 - **A rounded corner** of something that stands outside a turned part of the page cuts a surface or a world square.
 - **Vein 0.4 still has `View.sprites` of its own**, beside this package, until apps have moved.
 
@@ -46,7 +46,7 @@ v.stack("map", ui.Box.fill()) { mut v =>
 }
 
 // In your `impl ui.App`, for worlds with walks: they move by this, and `draw` does not run for them.
-fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", s.world) }
+fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
 ```
 
 `example/` is a small land with a lake, trees and people; `vein dev` in this folder runs it.
@@ -74,8 +74,8 @@ The types have the same names and fields. In your app:
 1. `vein add ../life`, and write `life.World`, `life.Sprite`, `life.Walk`, `life.Cut`, `life.Sheet`, `life.Bend` and
    `life.Tap` where you wrote `ui.…`.
 2. `v.sprites(…)` becomes `life.sprites(mut v, …)`.
-3. Add `fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", s.world) }` with the key and the world you
-   draw. Without it the walkers stand still, and a test says so.
+3. Add `fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }`: one line for all your worlds. Without it nobody
+   who walks is shown, and a test says so.
 
 ## Shaders
 

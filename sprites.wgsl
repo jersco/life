@@ -4,7 +4,7 @@ struct Sprite {
     @location(1) uv: vec4<u32>,  // u16: from and to, in the sheet's pixels
     @location(2) tint: vec4<f32>,  // unorm8
     @location(3) foot: f32,  // where it stands: what `life.frame` sorts by
-    @location(4) flags: u32,  // 1 gives its own light, 2 a walker, 4 what the records begin with
+    @location(4) flags: u32,  // 1 gives its own light
 }
 
 struct Numbers {

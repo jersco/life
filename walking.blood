@@ -1,0 +1,91 @@
+/// What `life.sprites` leaves with its door for `life.frame`: who walks where, and what it takes to put them among those
+/// who stand. Four bytes after another, numbers as their bits.
+namespace life
+
+/// What a note of ours begins with, so that no other package's is taken for one.
+priv const OURS: u32 = 0x4546494Cu32
+priv const HEAD: u64 = 7u64
+priv const CUT: u64 = 4u64
+priv const BEND: u64 = 5u64
+/// Before the cut that a walker stands as.
+priv const WALK: u64 = 16u64
+/// `Walk.back` when there is none.
+priv const NEVER: u32 = 0xFFFF_FFFFu32
+
+/// The walks of a world with their cuts and bends, and nothing that stands still; how far that reaches above and below
+/// where it stands; and the points one pixel of the sheet covers.
+struct Walking { world: life.World, px: f32, up: f32, down: f32 }
+
+fn note_of(world: life.World, px: f32, up: f32, down: f32) -> Vec<u8> {
+    let words = HEAD + world.walks.len() * (WALK + CUT) + world.bends.len() * BEND + world.cuts.len() * CUT
+    let out: Vec<u8> = Vec.with_capacity<u8>(words * 4u64)
+    for x in [OURS, px.to_bits(), up.to_bits(), down.to_bits(), world.walks.len().to_u32(), world.bends.len().to_u32(), world.cuts.len().to_u32()] { out.push_u32_le(x) }
+    for w in world.walks {
+        let s = w.sprite
+        for x in [s.x, s.y, s.lift, w.to_x, w.to_y, w.to_lift, w.secs, w.done, w.beat] { out.push_u32_le(x.to_bits()) }
+        for x in [w.first, w.steps, w.back ?? NEVER, w.bend, w.bends, life.bytes_of_color(s.tint), if s.glows { 1u32 } else { 0u32 }] { out.push_u32_le(x) }
+        life.put_cut(mut out, s.cut)
+    }
+    for b in world.bends {
+        for x in [b.x.to_bits(), b.y.to_bits(), b.lift.to_bits(), b.first, b.back] { out.push_u32_le(x) }
+    }
+    for c in world.cuts { life.put_cut(mut out, c) }
+    out
+}
+
+/// What `note_of` wrote, or `.None` for a note that is not ours.
+fn walking(note: [u8]) -> Option<life.Walking> {
+    if note.len() < HEAD * 4u64 || life.word(note, 0u64) != OURS { return .None }
+    let (walks, bends, cuts) = (life.word(note, 4u64).to_u64(), life.word(note, 5u64).to_u64(), life.word(note, 6u64).to_u64())
+    if note.len() != (HEAD + walks * (WALK + CUT) + bends * BEND + cuts * CUT) * 4u64 { return .None }
+    let w = life.World { wide: 0.0, high: 0.0 }
+    let at = HEAD
+    for _ in 0..walks {
+        let back = life.word(note, at + 11u64)
+        let sprite = life.Sprite {
+            cut: life.cut_at(note, at + WALK), x: life.number(note, at), y: life.number(note, at + 1u64), lift: life.number(note, at + 2u64)
+            tint: life.color_of(life.word(note, at + 14u64)), glows: life.word(note, at + 15u64) == 1u32
+        }
+        w.walks.push(life.Walk {
+            sprite, to_x: life.number(note, at + 3u64), to_y: life.number(note, at + 4u64), to_lift: life.number(note, at + 5u64)
+            secs: life.number(note, at + 6u64), done: life.number(note, at + 7u64), beat: life.number(note, at + 8u64)
+            first: life.word(note, at + 9u64), steps: life.word(note, at + 10u64), back: if back == NEVER { .None } else { .Some(back) }
+            bend: life.word(note, at + 12u64), bends: life.word(note, at + 13u64)
+        })
+        at += WALK + CUT
+    }
+    for _ in 0..bends {
+        w.bends.push(life.Bend {
+            x: life.number(note, at), y: life.number(note, at + 1u64), lift: life.number(note, at + 2u64)
+            first: life.word(note, at + 3u64), back: life.word(note, at + 4u64)
+        })
+        at += BEND
+    }
+    for _ in 0..cuts { w.cuts.push(life.cut_at(note, at)); at += CUT }
+    .Some(life.Walking { world: w, px: life.number(note, 1u64), up: life.number(note, 2u64), down: life.number(note, 3u64) })
+}
+
+priv fn word(note: [u8], at: u64) -> u32 { std.bytes.load_u32_le(note, at * 4u64) }
+priv fn number(note: [u8], at: u64) -> f32 { f32.from_bits(life.word(note, at)) }
+
+priv fn put_cut(mut out: Vec<u8>, c: life.Cut) {
+    out.push_u32_le(c.x.to_u32() | (c.y.to_u32() << 16u32))
+    out.push_u32_le(c.w.to_u32() | (c.h.to_u32() << 16u32))
+    out.push_u32_le((c.foot_x.to_i32() + 32768).to_u32() | ((c.foot_y.to_i32() + 32768).to_u32() << 16u32))
+    out.push_u32_le(c.grow.to_u32() | (if c.mirrored { 256u32 } else { 0u32 }))
+}
+
+priv fn cut_at(note: [u8], at: u64) -> life.Cut {
+    let (place, size, foot, how) = (life.word(note, at), life.word(note, at + 1u64), life.word(note, at + 2u64), life.word(note, at + 3u64))
+    life.Cut {
+        x: (place & 0xFFFFu32).to_u16(), y: (place >> 16u32).to_u16(), w: (size & 0xFFFFu32).to_u16(), h: (size >> 16u32).to_u16()
+        foot_x: ((foot & 0xFFFFu32).to_i32() - 32768).to_i16(), foot_y: ((foot >> 16u32).to_i32() - 32768).to_i16()
+        grow: (how & 255u32).to_u8(), mirrored: how >= 256u32
+    }
+}
+
+priv fn color_of(bytes: u32) -> ui.Color {
+    ui.Color { r: life.part(bytes, 0u32), g: life.part(bytes, 8u32), b: life.part(bytes, 16u32), a: life.part(bytes, 24u32) }
+}
+
+priv fn part(bytes: u32, shift: u32) -> f32 { ((bytes >> shift) & 255u32).to_f32() / 255.0 }

@@ -58,7 +58,7 @@ impl ui.App<Msg> for App {
             if life.sprites(mut v, "world", ui.Box.fill(), sheet, shown, camera) is .Some(tap) { v.answer(.Tapped(tap)) }
         }
     }
-    fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f, "world", world(s.walks, s.away)) }
+    fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
     fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { match msg { .Tapped(t) => s.tapped = .Some(t) } }
 }
 
@@ -86,9 +86,9 @@ priv fn calls(bytes: Vec<u8>) -> Vec<(u32, bool, u64, u64)> {
     all
 }
 
-/// A record of `sprites.wgsl`: its place in the world, its ends on the sheet, where it stands, and whether it walks.
+/// A record of `sprites.wgsl`: its place in the world, its ends on the sheet, and where it stands.
 @derive(Copy)
-struct Seen { x: f32, y: f32, w: f32, h: f32, u0: u32, u1: u32, foot: f32, flags: u32 }
+struct Seen { x: f32, y: f32, w: f32, h: f32, u0: u32, u1: u32, foot: f32 }
 
 priv fn records(bytes: Vec<u8>, at: u64, length: u64) -> Vec<Seen> {
     let all: Vec<Seen> = []
@@ -96,7 +96,7 @@ priv fn records(bytes: Vec<u8>, at: u64, length: u64) -> Vec<Seen> {
         let r = at + i * 36u64
         all.push(Seen {
             x: float(bytes, r), y: float(bytes, r + 4), w: float(bytes, r + 8), h: float(bytes, r + 12)
-            u0: word(bytes, r + 16) & 0xFFFFu32, u1: word(bytes, r + 20) & 0xFFFFu32, foot: float(bytes, r + 28), flags: word(bytes, r + 32)
+            u0: word(bytes, r + 16) & 0xFFFFu32, u1: word(bytes, r + 20) & 0xFFFFu32, foot: float(bytes, r + 28)
         })
     }
     all
@@ -110,7 +110,7 @@ priv fn standing(p: testing.Phone<Msg>) -> Vec<Seen> {
 }
 
 priv fn walker_at(all: Vec<Seen>) -> f32 {
-    for s in all { if s.flags == 2u32 { return s.x + 5.0 } }
+    for s in all { if s.foot == 600.0 { return s.x + 5.0 } }
     0.0
 }
 
@@ -122,7 +122,7 @@ test "what stands and walks is written back to front, the walker between the two
     p.show(mut app)
     let all = standing(p)
     assert p.check(all.len() == 3u64, "${all.len()} records")
-    assert all[0].foot == 590.0 && all[1].flags == 2u32 && all[2].foot == 610.0
+    assert all[0].foot == 590.0 && all[1].foot == 600.0 && all[2].foot == 610.0
     assert all[0].x == 1195.0 && all[0].y == 572.0 && all[0].w == 10.0 && all[0].h == 20.0 && all[0].u0 == 50u32 && all[0].u1 == 60u32
 }
 
@@ -192,9 +192,9 @@ test "a cut kept small is drawn larger, and a mirrored one turned about its foot
     p.show(mut app)
     let bytes = ui.ios.frame_bytes(p.w, false)
     let all: Vec<Seen> = []
-    for c in calls(bytes) { if c.0 == 1u32 && c.3 == 108u64 { all = records(bytes, c.2, c.3) } }
-    assert all.len() == 3u64
-    let (plain, turned) = (all[1], all[2])
+    for c in calls(bytes) { if c.0 == 1u32 && c.3 == 72u64 { all = records(bytes, c.2, c.3) } }
+    assert all.len() == 2u64
+    let (plain, turned) = (all[0], all[1])
     assert plain.x == 1148.0 && plain.y == 591.0 && plain.w == 16.0 && plain.u0 == 16u32 && plain.u1 == 32u32
     // Twice as large, and what was 14 right of the foot is 28 left of it.
     assert turned.x == 1222.0 && turned.y == 582.0 && turned.w == 32.0 && turned.h == 20.0 && turned.u0 == 32u32 && turned.u1 == 16u32
@@ -219,4 +219,28 @@ test "a surface sends each piece's place, points and triangles" {
     // A piece's points count from its own place, so three squares alike are one set of bytes, kept once.
     assert p.check(places == 3u64 && points == 1u64 && triangles == 1u64, "${places} places, ${points} of points, ${triangles} of triangles")
     assert !p.moving()
+}
+
+test "who walks comes back from a door's note as they went in, and another's note is nobody's" {
+    let w = life.World { wide: 10.0, high: 10.0 }
+    let cut = life.Cut { x: 4000u16, y: 7u16, w: 65535u16, h: 9u16, foot_x: -3i16, foot_y: 12i16, grow: 2u8, mirrored: true }
+    w.cuts.push(cut)
+    w.bends.push(life.Bend { x: 1.5, y: -2.5, lift: 3.0, first: 4u32, back: 5u32 })
+    let stand = life.Sprite { cut, x: 1.0, y: 2.0, lift: 3.0, tint: ui.Color { r: 1.0, g: 0.0, b: 0.2, a: 0.6 }, glows: true }
+    w.walks.push(life.Walk { sprite: stand, to_x: 4.0, to_y: 5.0, to_lift: 6.0, secs: 7.0, done: 0.25, first: 8u32, steps: 9u32, beat: 0.5, back: .Some(10u32), bend: 0u32, bends: 1u32 })
+    w.walks.push(life.Walk { sprite: life.Sprite { cut, x: 0.0, y: 0.0 }, to_x: 0.0, to_y: 0.0, secs: 1.0, first: 0u32, steps: 0u32 })
+    let note = life.note_of(w, 0.5, 20.0, 4.0)
+    let .Some(got) = life.walking(note.view_of()) else { assert false; return }
+    assert got.px == 0.5 && got.up == 20.0 && got.down == 4.0
+    assert got.world.walks.len() == 2u64 && got.world.bends.len() == 1u64 && got.world.cuts.len() == 1u64
+    let a = got.world.walks[0]
+    assert a.sprite.cut == cut && a.sprite.x == 1.0 && a.sprite.y == 2.0 && a.sprite.lift == 3.0 && a.sprite.glows
+    assert life.bytes_of_color(a.sprite.tint) == life.bytes_of_color(stand.tint)
+    assert a.to_x == 4.0 && a.to_y == 5.0 && a.to_lift == 6.0 && a.secs == 7.0 && a.done == 0.25 && a.beat == 0.5
+    assert a.first == 8u32 && a.steps == 9u32 && a.back is .Some(10) && a.bend == 0u32 && a.bends == 1u32
+    assert got.world.walks[1].back is .None && got.world.cuts[0] == cut
+    let b = got.world.bends[0]
+    assert b.x == 1.5 && b.y == -2.5 && b.lift == 3.0 && b.first == 4u32 && b.back == 5u32
+    let other: [u8; 28] = [0u8; 28]
+    assert life.walking(other.view_of()) is .None && life.walking([]) is .None
 }
