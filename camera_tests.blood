@@ -1,0 +1,73 @@
+/// The camera's keys, on a phone 402 by 874 with a world 2400 by 1200, whose middle starts at 1200, 600.
+namespace life.camera_tests
+
+enum Msg { Tapped(life.Tap), Moved(life.Move) }
+
+struct App { moves: life.Moves = life.Moves {}, tapped: life.Tap = life.Tap { x: 0.0, y: 0.0 } }
+
+impl ui.App<Msg> for App {
+    fn draw(s: Self, mut v: ui.View<Msg>) {
+        v.stack("map", ui.Box.fill()) { mut v =>
+            let camera = life.camera(mut v, life.Camera { wide: 2400.0, high: 1200.0, most: 2.0, least: 0.5 }, s.moves) { by => .Moved(by) }
+            let sheet = life.Sheet { source: "asset:sheet.png", wide: 64u32, high: 32u32, px: 1.0 }
+            let world = life.World { wide: 2400.0, high: 1200.0 }
+            if life.sprites(mut v, "world", ui.Box.fill(), sheet, world, camera) is .Some(tap) { v.answer(.Tapped(tap)) }
+        }
+    }
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg { .Tapped(t) => s.tapped = t, .Moved(by) => s.moves.take(by) }
+    }
+}
+
+/// The place in the world that is seen at `x`, `y`.
+priv fn seen(mut p: testing.Phone<Msg>, mut app: App, x: f32, y: f32) -> (f32, f32) {
+    p.rest(mut app, 2.0)
+    p.tap_at(mut app, x, y)
+    (app.tapped.x, app.tapped.y)
+}
+
+priv fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 2.0 }
+
+test "an arrow moves the camera, and plus brings it closer to what is in the middle" {
+    let p = testing.phone<Msg>()
+    let app = App {}
+    p.show(mut app)
+    let _ = p.key(mut app, "right")
+    let (x, y) = seen(mut p, mut app, 201.0, 437.0)
+    assert p.check(near(x, 1272.4) && near(y, 600.0), "right: $x, $y")
+    let _ = p.key(mut app, "=")
+    let (mx, _my) = seen(mut p, mut app, 201.0, 437.0)
+    let (ax, _ay) = seen(mut p, mut app, 241.0, 437.0)
+    assert p.check(near(mx, 1272.4) && near(ax, 1303.1), "closer: $mx, $ax")
+    let _ = p.key(mut app, "-")
+    let _ = p.key(mut app, "left")
+    let (bx, by) = seen(mut p, mut app, 241.0, 437.0)
+    assert p.check(near(bx, 1240.0) && near(by, 600.0), "back: $bx, $by")
+}
+
+test "presses add up, and stop at the edge of the world" {
+    let p = testing.phone<Msg>()
+    let app = App {}
+    p.show(mut app)
+    let _ = p.key(mut app, "left")
+    let _ = p.key(mut app, "left")
+    let (x, _y) = seen(mut p, mut app, 201.0, 437.0)
+    assert p.check(near(x, 1055.3), "twice: $x")
+    for _ in 0..30u64 { let _ = p.key(mut app, "left") }
+    let (far, _far_y) = seen(mut p, mut app, 201.0, 437.0)
+    assert p.check(near(far, 201.0), "the edge: $far")
+}
+
+test "a finger's way is not undone by the keys that were pressed before" {
+    let p = testing.phone<Msg>()
+    let app = App {}
+    p.show(mut app)
+    let _ = p.key(mut app, "right")
+    let (before, _y) = seen(mut p, mut app, 201.0, 437.0)
+    p.fling(mut app, .Left, 200.0)
+    let (moved, _z) = seen(mut p, mut app, 201.0, 437.0)
+    assert p.check(moved > before + 100.0, "$before, then $moved")
+    let _ = p.key(mut app, "left")
+    let (after, _w) = seen(mut p, mut app, 201.0, 437.0)
+    assert p.check(near(after, moved - 72.4), "$moved, then $after")
+}

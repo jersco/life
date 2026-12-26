@@ -3,7 +3,7 @@
 A game engine for apps made with [Vein](https://github.com/jersco/vein), in [Blood](https://blood-lang.org): sprites by
 the thousand, smooth ground, a camera under the fingers, light, and people who walk.
 
-It is young. Today it has three things:
+It is young. Today it has these things:
 
 - `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
   they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
@@ -11,6 +11,7 @@ It is young. Today it has three things:
   soft or ragged edges, and water drifts.
 - `life.solids`: blocks, round stones and dust, turned any way, with their shadow on the ground. Something else says each
   frame where they are: a physics package, say.
+- `life.camera`: one camera for them all, under the fingers, the wheel and the keys.
 
 Life stands on Vein and uses only what is public there, as any package does: its pictures are painted by shaders of its
 own through Vein's door (`View.door`). It knows nothing of physics. That is
@@ -29,7 +30,6 @@ vein add ../life
 
 - **Seen working in the browser.** Vein's door is also written for iPhone, Mac and Android, and builds there, but
   nobody has yet looked at Life on any of them.
-- **No keys.** The camera moves by touch and pointer only.
 - **Walkers** are sorted and written again on the processor each frame: `life.frame` does that.
 - **A rounded corner** of something that stands outside a turned part of the page cuts a surface or a world square.
 - **Vein 0.4 still has `View.sprites` of its own**, beside this package, until apps have moved.
@@ -39,13 +39,17 @@ vein add ../life
 ```blood
 // In your state:
 world: life.World = my_world()
+moves: life.Moves = life.Moves {}
 
 // In draw:
 v.stack("map", ui.Box.fill()) { mut v =>
-    let camera = v.zoom_by_fingers(2.5, false, 0.35, s.world.wide, s.world.high)
+    let camera = life.camera(mut v, life.Camera { wide: s.world.wide, high: s.world.high }, s.moves) { by => .Moved(by) }
     let sheet = life.Sheet { source: "asset:sheet.png", wide: 2048u32, high: 742u32, px: 0.375 }
     if life.sprites(mut v, "world", ui.Box.fill(), sheet, s.world, camera) is .Some(tap) { v.answer(.Tapped(tap)) }
 }
+
+// In your `on`:
+.Moved(by) => s.moves.take(by)
 
 // In your `impl ui.App`, for worlds with walks: they move by this, and `draw` does not run for them.
 fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
@@ -64,6 +68,8 @@ reckons how it falls; `vein dev` in this folder runs them.
 - **A tap** gives the point of the world and the frontmost sprite or walk there.
 - **`world.within(x0, y0, x1, y1)`** gives the sprites and walks that stand in a rectangle of the world, numbered as a
   tap numbers them: for picking many at once.
+- **The camera** goes by the arrow keys, `+` and `-` as well as by fingers. `v.zoom_by_fingers` gives the same camera
+  without the keys, and `v.slide_to(camera.x, …)` sends either of them somewhere.
 - **`light`** multiplies everything that does not glow: dusk without a second set of pictures.
 
 A surface is a `life.Mesh`: `put` pieces of `life.Patch` into it and show it with `life.mesh`, under the sprites, with

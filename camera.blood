@@ -1,0 +1,78 @@
+/// A camera that also goes by keys: arrows move it, `+` and `-` bring it closer and take it away.
+namespace life
+
+/// One press of a key.
+@derive(Copy, Eq)
+pub enum Move { Left, Right, Up, Down, Closer, Away }
+
+/// The presses so far, kept in the app's state. The camera goes by those it has not yet seen, so a finger that moves it
+/// in between is not undone.
+@derive(Copy)
+pub struct Moves { right: i32 = 0, down: i32 = 0, closer: i32 = 0 }
+
+/// For the app's `on`.
+pub fn Moves.take(mut m: life.Moves, by: life.Move) {
+    match by {
+        .Left => m.right -= 1
+        .Right => m.right += 1
+        .Up => m.down -= 1
+        .Down => m.down += 1
+        .Closer => m.closer += 1
+        .Away => m.closer -= 1
+    }
+}
+
+/// What the camera looks at: a world `wide` by `high`, at most `most` and at least `least` times as large as it is.
+/// `at` is where it starts, and the middle without it.
+pub struct Camera { wide: f32, high: f32, most: f32 = 2.5, least: f32 = 0.35, at: Option<(f32, f32)> = .None, bounds: ui.Bounds = .Box }
+
+/// How much of the page one press goes, and how much closer one press comes.
+const STRIDE: f32 = 0.18
+const NEARER: f32 = 1.3
+
+/// `View.zoom_by_fingers` that takes keys too. The box it is called in fills the page. While a text field has the
+/// keyboard, the keys are the field's.
+pub fn camera<Msg>(mut v: ui.View<Msg>, c: life.Camera, moves: life.Moves, send: |life.Move| -> Msg) -> ui.Zoom {
+    let z = ui.View.zoom_by_fingers(mut v, c.most, false, c.least, c.wide, c.high, c.at, c.bounds)
+    let none = ui.Mods {}
+    let shift = ui.Mods { shift: true }
+    ui.View.key(mut v, .Left, none, send(.Left))
+    ui.View.key(mut v, .Right, none, send(.Right))
+    ui.View.key(mut v, .Up, none, send(.Up))
+    ui.View.key(mut v, .Down, none, send(.Down))
+    // The plus is over the equals sign on some keyboards and a key of its own on others.
+    ui.View.key(mut v, .Char { ch: 43u32 }, shift, send(.Closer))
+    ui.View.key(mut v, .Char { ch: 43u32 }, none, send(.Closer))
+    ui.View.key(mut v, .Char { ch: 61u32 }, none, send(.Closer))
+    ui.View.key(mut v, .Char { ch: 45u32 }, none, send(.Away))
+
+    let right = ui.View.slide(mut v, "keys.right", moves.right.to_f32())
+    let down = ui.View.slide(mut v, "keys.down", moves.down.to_f32())
+    let closer = ui.View.slide(mut v, "keys.closer", moves.closer.to_f32())
+    let (dx, dy, dz) = (moves.right.to_f32() - right.x, moves.down.to_f32() - down.x, moves.closer.to_f32() - closer.x)
+    if dx == 0.0 && dy == 0.0 && dz == 0.0 { return z }
+    ui.View.slide_note(mut v, right, moves.right.to_f32())
+    ui.View.slide_note(mut v, down, moves.down.to_f32())
+    ui.View.slide_note(mut v, closer, moves.closer.to_f32())
+    // The fingers have it.
+    if z.x.held || z.y.held || z.scale.held { return z }
+    let (page_w, page_h) = (ui.View.width(mut v), ui.View.height(mut v))
+    let from = if z.scale.to > 0.0 { z.scale.to } else { 1.0f32 }
+    let scale = std.num.clamp<f32>(from * std.f32.pow(NEARER, dz), c.least, c.most)
+    // What is in the middle stays there while it comes closer.
+    let x = z.x.to * scale / from - dx * page_w * STRIDE
+    let y = z.y.to * scale / from - dy * page_h * STRIDE
+    let (far_x, far_y) = (std.num.max<f32>(scale * c.wide - page_w, 0.0) / 2.0, std.num.max<f32>(scale * c.high - page_h, 0.0) / 2.0)
+    let (to_x, to_y) = life.kept(c, scale, std.num.clamp<f32>(x, 0.0 - far_x, far_x), std.num.clamp<f32>(y, 0.0 - far_y, far_y))
+    if scale != from { ui.View.slide_to(mut v, z.scale, scale, ui.motion.SETTLE) }
+    ui.View.slide_to(mut v, z.x, to_x, ui.motion.SETTLE)
+    ui.View.slide_to(mut v, z.y, to_y, ui.motion.SETTLE)
+    z
+}
+
+/// On a diamond the middle of what is seen stays on it: drawn in toward the diamond's middle until it does.
+priv fn kept(c: life.Camera, scale: f32, x: f32, y: f32) -> (f32, f32) {
+    if c.bounds == .Box { return (x, y) }
+    let out = std.f32.abs(x) / (scale * c.wide / 2.0) + std.f32.abs(y) / (scale * c.high / 2.0)
+    if out <= 1.0 { (x, y) } else { (x / out, y / out) }
+}

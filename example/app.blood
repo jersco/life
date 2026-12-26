@@ -5,10 +5,11 @@ namespace life_example
 const WIDE: f32 = 1920.0
 const HIGH: f32 = 960.0
 
-pub enum Msg { Tapped(life.Tap), Night(bool) }
+pub enum Msg { Tapped(life.Tap), Night(bool), Moved(life.Move) }
 
 pub struct App {
     night: bool = false
+    moves: life.Moves = life.Moves {}
     /// What was tapped, in words.
     said: str = ""
     world: life.World = life_example.people()
@@ -29,7 +30,7 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
     let e = s.system.env(vein.Theme {})
     v.stack("all", ui.Box.fill()) { mut v =>
         v.stack("map", ui.Box.fill()) { mut v =>
-            let camera = v.zoom_by_fingers(3.0, false, 0.4, WIDE, HIGH)
+            let camera = life.camera(mut v, life.Camera { wide: WIDE, high: HIGH, most: 3.0, least: 0.4 }, s.moves) { by => .Moved(by) }
             let sheet = life.Sheet { source: "asset:tiles.png", wide: 268u32, high: 66u32, px: 0.5 }
             let light = if s.night { ui.Color.srgb(120u8, 135u8, 190u8, 1.0) } else { life.white() }
             let _ = life.mesh(mut v, "ground", ui.Box.fill(), s.ground, camera, light)
@@ -48,6 +49,7 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
 pub fn App.update(mut s: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     match msg {
         .Night(on) => s.night = on
+        .Moved(by) => s.moves.take(by)
         .Tapped(tap) => {
             let said: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(_) { "A tree" } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
             s.said = said

@@ -10,7 +10,7 @@ const HIGH: f32 = 4.5
 const FLIGHT: f32 = 0.85
 const AWAY: f32 = 27.0
 
-pub enum Msg { Tapped((f32, f32)), Again }
+pub enum Msg { Tapped((f32, f32)), Again, Moved(life.Move) }
 
 pub struct App {
     ground: life.Mesh = siege.land()
@@ -19,6 +19,7 @@ pub struct App {
     solids: Vec<life.Solid> = []
     /// The engine's clock in the last frame, or below 0 before there was one.
     last: f64 = -1.0
+    moves: life.Moves = life.Moves {}
     /// Dark mode, text size, the time and more, kept up to date for you.
     system: vein.System = vein.System {}
 }
@@ -28,6 +29,7 @@ impl ui.App<Msg> for App {
     fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         match msg {
             .Tapped((x, y)) => s.throw_at(x, y),
+            .Moved(by) => s.moves.take(by),
             .Again => { s.physics = siege.built(); s.solids.clear() }
         }
     }
@@ -49,7 +51,7 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
     let e = s.system.env(vein.Theme {})
     v.stack("all", ui.Box.fill()) { mut v =>
         v.stack("map", ui.Box.fill()) { mut v =>
-            let camera = v.zoom_by_fingers(3.0, false, 0.4, STAGE.wide, STAGE.high)
+            let camera = life.camera(mut v, life.Camera { wide: STAGE.wide, high: STAGE.high, most: 3.0, least: 0.4 }, s.moves) { by => .Moved(by) }
             let _ = life.mesh(mut v, "ground", ui.Box.fill(), s.ground, camera)
             if life.solids(mut v, "wall", ui.Box.fill(), STAGE, camera, s.solids.view_of()) is .Some(spot) { v.answer(.Tapped(spot)) }
         }
