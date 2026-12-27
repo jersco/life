@@ -80,6 +80,7 @@ priv fn search(g: Window, start: u64, goal: u64, step: |(u64, u64), (u64, u64)| 
     let cells = g.wide * g.high
     let came: Vec<u64> = Vec.filled<u64>(cells, FAR)
     let paid: Vec<u64> = Vec.filled<u64>(cells, FAR)
+    let done: Vec<bool> = Vec.filled<bool>(cells, false)
     came[start] = start
     paid[start] = 0u64
     let q = Queue { at: [] }
@@ -89,21 +90,26 @@ priv fn search(g: Window, start: u64, goal: u64, step: |(u64, u64), (u64, u64)| 
     loop {
         let .Some(at) = q.pop() else { return [] }
         if at == goal { break }
+        // A square is put here again whenever a cheaper way to it is found; the first time it comes up is the cheapest.
+        if done[at] { continue }
+        done[at] = true
         let (x, y) = ((at % g.wide).to_i64(), (at / g.wide).to_i64())
         let here = g.place(at)
         for (dx, dy) in ways {
             let (nx, ny) = (x + dx, y + dy)
             if nx < 0i64 || ny < 0i64 || nx >= g.wide.to_i64() || ny >= g.high.to_i64() { continue }
             let n = ny.to_u64() * g.wide + nx.to_u64()
-            if !g.open[n] { continue }
-            let .Some(more) = step(here, g.place(n)) else { continue }
             let corner = dx != 0i64 && dy != 0i64
+            let least = paid[at] + (if corner { 14u64 } else { 10u64 })
+            // The game is asked last, and only of what could be better than what is known.
+            if done[n] || !g.open[n] || least >= paid[n] { continue }
+            let .Some(more) = step(here, g.place(n)) else { continue }
+            let total = least + more
+            if total >= paid[n] { continue }
             if corner {
                 let (a, b) = (y.to_u64() * g.wide + nx.to_u64(), ny.to_u64() * g.wide + x.to_u64())
                 if !g.open[a] || !g.open[b] || step(here, g.place(a)) is .None || step(here, g.place(b)) is .None { continue }
             }
-            let total = paid[at] + more + (if corner { 14u64 } else { 10u64 })
-            if total >= paid[n] { continue }
             paid[n] = total
             came[n] = at
             let (ex, ey) = (apart(nx.to_u64(), gx), apart(ny.to_u64(), gy))
