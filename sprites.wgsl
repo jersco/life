@@ -285,7 +285,7 @@ const SPRING_SWING: f32 = 21.0; // 0..30 how much it goes past its place on the 
 fn sprung(t: f32) -> f32 { return 1.0 - exp(-SPRING_STIFF * t) * cos(SPRING_SWING * t); }
 
 // What shows who is chosen and where they go: 1 a ring under somebody, 2 the edge of a lot, 3 where they are bound, 4 an
-// arrow over it, 5 what a mouse is over, 6 a wave from what was put down. All of it moves by the door's clock, and
+// arrow over it, 5 what a mouse is over, 6 a wave from what was put down, 7 a light under one of many, 8 a ring round all. All of it moves by the door's clock, and
 // springs in from when it came.
 fn marked(v: Varying) -> vec4<f32> {
     let p = v.uv.zw;
@@ -333,6 +333,20 @@ fn marked(v: Varying) -> vec4<f32> {
         let far = half * mix(0.95, 0.30, clamp(into, 0.0, 1.2));
         let dart_ = max(line_of(q.x, 5.0) * step(abs(q.y - far), half * 0.13), line_of(q.y, 5.0) * step(abs(q.x - far), half * 0.13)) * exp(-4.0 * age);
         return inked(v.tint.rgb, max(max(ring.x, dot_.x), max(snap.x, dart_.x)), max(max(ring.y, dot_.y), max(snap.y, dart_.y))) * a;
+    }
+    if (kind > 7.5) {
+        // One thin ring round a whole company, that closes on it once and then lies still, and the least of light in it.
+        let d = length(p) * half;
+        let r = half * mix(1.0, 0.93, into);
+        let ring = line_of(d - r, 1.7);
+        let rim = smoothstep(r * 0.72, r, d) * step(d, r);
+        return inked(v.tint.rgb, max(ring.x * 0.85, rim * 0.13 + step(d, r) * (0.03 + 0.12 * flash)), ring.y * 0.45) * a;
+    }
+    if (kind > 6.5) {
+        // One of many: a little light under their feet, and no line that moves.
+        let d = length(p);
+        let pool = 1.0 - smoothstep(0.30, 0.92 * into, d);
+        return inked(v.tint.rgb, pool * (0.34 + 0.30 * flash), 0.0) * a;
     }
     if (kind > 5.5) {
         // One wave along the ground, from the edge of what was put down.
