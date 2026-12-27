@@ -191,7 +191,7 @@ look: how few, how large, how thick.
 `life.ways` lies in `ways/` and has no dependencies. In the `deps` of the package that has your rules:
 
 ```blood
-Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.7.0", path: "ways" } }
+Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.8.0", path: "ways" } }
 ```
 
 and then `vein update life.ways`. Write the address as `vein add` writes that of Life, without `.git`: the two must be the same.
@@ -217,23 +217,26 @@ mix the numbers of two for what lies between. Under a sky
 - a point of the ground has four shares in place of a colour, and may lean (`life.Point`), and a layer may be water, rock or
   a meadow (`life.Paint`). What lies over grass with an edge of its own, a path or a field, says so with `tufts`, and the
   blades reach into it;
-- the shaders read a picture of chance: copy `grain.png` of this package into your app's `assets/`.
 
 ## Parts for your shaders
 
-A shader cannot name another file, so what yours share with Life's is copied into them: put the marks `// ---- The light:`
-and `// ---- End of the light.` where a part is to be, and run `node path/to/life/scripts/parts.mjs FOLDER`. After a new
-version of Life, run it again. A part of your own works the same way: `NAME.part.wgsl.txt` in that folder goes between the
-marks `// ---- The NAME:` and `// ---- End of the NAME.` The parts of Life are
+What your shaders share with Life's they take from it, each part on a line of its own:
 
-| Mark | Gives you | Needs |
+```wgsl
+#include "life/light.part.wgsl"
+#include "life/lamps.part.wgsl"
+```
+
+A part uses what your shader declares, and has no others in it: take those it needs as well. The parts are
+
+| Part | Gives you | Needs |
 | --- | --- | --- |
-| `The light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | numbers that begin with `sun, sky, ground, haze, how` (five `vec4<f32>`) |
-| `The lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
-| `The herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
-| `The bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
+| `light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | numbers that begin with `sun, sky, ground, haze, how` (five `vec4<f32>`) |
+| `lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
+| `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
+| `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
 
-Each file `NAME.part.wgsl.txt` begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use all four.
+Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use all four.
 
 ## A shape's file
 
@@ -308,6 +311,15 @@ seen through: water and soft edges, shadows, whatever is faded, pictures. You ne
 
 A `life.Mesh` whose pieces you number yourself is painted in the order of their numbers, as it always was.
 
+## Coming from 0.7
+
+- The marks `// ---- The light:` … `// ---- End of the light.` with what stands between them become
+  `#include "life/light.part.wgsl"`, and so with the other parts; `shapes` no longer has the light and the lamps in it.
+  `scripts/parts.mjs` is gone. A part of your own is a file `NAME.part.wgsl` beside your shaders.
+- `grain.png` comes with the package: take your copy out of your `assets/`.
+- `Ground.jumped` is new: say it when the eye goes to another place at once.
+- `life.Tap.mods` are the keys held with a tap.
+
 ## Coming from 0.6
 
 - `drift` of `life.clouds` is a `life.Drift`: how much, how few, how large and how thick. Without it they are smaller, fewer and
@@ -348,8 +360,6 @@ The types have the same names and fields. In your app:
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh
-node scripts/parts.mjs     # after one of NAME.part.wgsl.txt
-node scripts/parts.mjs example
 vein shaders "$PWD"
 vein shaders "$PWD/example"
 ```

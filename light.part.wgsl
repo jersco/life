@@ -1,5 +1,4 @@
-// ---- The light: the same in every shader that has it. Change it in Life's light.part.wgsl.txt and run its scripts/parts.mjs.
-
+// The light of a land, as every shader of Life has it: `#include "life/light.part.wgsl"`.
 const EYE_OPEN: f32 = 1.0; // 0.4..2 how wide the eye is open
 const NIGHT_BLUE: f32 = 0.62; // 0..1 how far colour is lost in the dark
 const CONTRAST: f32 = 0.14; // 0.02..0.4 how much light white takes
@@ -56,4 +55,3 @@ fn how_deep(p: vec2<f32>, lift: f32) -> f32 {
     let y = dot(door.orbit.zw, laid(p)) + (door.origin.y - door.box_rect.y - door.box_rect.w * 0.5) / max(door.zoom, 0.0001);
     return clamp(0.5 - (y + lift / 3.0) / how_far(), 0.001, 0.999);
 }
-// ---- End of the light.

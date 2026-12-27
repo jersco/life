@@ -1,5 +1,5 @@
-// ---- The herd: the same in every shader that has it. Change it in Life's herd.part.wgsl.txt and run its scripts/parts.mjs.
-// It needs the light (light.part.wgsl.txt) and the numbers of a crowd (README.md). A herd's record:
+// Where one of a herd is.
+// It needs the light (light.part.wgsl) and the numbers of a crowd (README.md). A herd's record:
 struct Roamer {
     @location(0) place: vec4<f32>,  // the middle of its home on the ground, how far that is lifted, points to a metre
     @location(1) home: vec4<f32>,   // how far from its herd it keeps, across and down; which herd, 0 to 1; how far the herd roams
@@ -115,4 +115,3 @@ fn herd_place(s: Roamer, r: Roamed, p: vec3<f32>, lift: f32) -> vec3<f32> {
     // A little nearer than the ground it stands on, which is painted after it.
     return vec3<f32>(on_screen(g.xy) - vec2<f32>(0.0, high * door.zoom), how_deep(g.xy, high + 0.3));
 }
-// ---- End of the herd.

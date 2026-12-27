@@ -1,4 +1,12 @@
 // Written by `vein shaders` from the .wgsl files beside it. Do not edit.
+// from hero.wgsl a7328399357880dc
+// from life/bones.part.wgsl d2c119b7b8f1ea23
+// from life/herd.part.wgsl efa7269f5c139137
+// from life/lamps.part.wgsl 37264946e9afd598
+// from life/light.part.wgsl c1cfd0707b1bed01
+// from sheep.wgsl 8bc135a8a175f025
+// from sheep_shadow.wgsl ce2d95a022cfefd6
+// from ui/door.wgsl 3148597ac961c9c4
 namespace life_example
 
 pub fn hero_shader() -> ui.Shader {

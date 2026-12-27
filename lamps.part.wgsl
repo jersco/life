@@ -1,4 +1,4 @@
-// ---- The lamps: the same in every shader that has it. Change it in Life's lamps.part.wgsl.txt and run its scripts/parts.mjs.
+// The lamps of a land.
 // The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lamps` are lit.
 
 // What the lamps throw on a point of the ground, as light to add.
@@ -19,4 +19,3 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
     }
     return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * now.x;
 }
-// ---- End of the lamps.

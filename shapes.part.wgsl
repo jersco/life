@@ -1,4 +1,4 @@
-// ---- The shapes: the same in every shader that has it. Change it in Life's shapes.part.wgsl.txt and run its scripts/parts.mjs.
+// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light and the lamps beside it.
 // What is built, as shapes: houses, walls, ruins and rocks. One record is one of them where it stands; its shape is a
 // file of the app's (README.md, "A shape's file"), and each corner knows how open the sky over it is and how high the sun must stand to
 // reach it. It needs a depth buffer.
@@ -48,90 +48,7 @@ fn lit(c: vec3<f32>) -> vec3<f32> {
     return select(c / 12.92, pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c > vec3<f32>(0.04045));
 }
 
-// ---- The light: the same in every shader that has it. Change it in Life's light.part.wgsl.txt and run its scripts/parts.mjs.
-
-const EYE_OPEN: f32 = 1.0; // 0.4..2 how wide the eye is open
-const NIGHT_BLUE: f32 = 0.62; // 0..1 how far colour is lost in the dark
-const CONTRAST: f32 = 0.14; // 0.02..0.4 how much light white takes
-// Toward the sun. x and y run along the tiles, both toward whoever looks; z is up. It comes from the left and from this side.
-fn to_sun() -> vec3<f32> { return normalize(vec3<f32>(-0.28, 0.96, max(numbers.sun.w, 0.02))); }
-
-// How much of the sun is over the horizon that a place has: `dark` is how high it must stand, over 2.5.
-fn over_ridge(dark: f32) -> f32 {
-    let soft = 0.05 + 0.10 * min(numbers.sun.w, 1.0);
-    return smoothstep(-soft, soft * 0.6, numbers.sun.w - dark * 2.5);
-}
-
-// Amounts of light as a screen shows them: bright things run softly into white, and in the dark the eye loses hue and sees blue.
-fn as_seen(light_: vec3<f32>) -> vec3<f32> {
-    let light = light_ * EYE_OPEN;
-    let much = dot(light, vec3<f32>(0.25, 0.60, 0.15));
-    let blind = NIGHT_BLUE * numbers.sky.w * (1.0 - smoothstep(0.03, 0.30, much));
-    let x = mix(light, much * vec3<f32>(0.66, 0.96, 1.42), blind);
-    let y = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + CONTRAST), vec3<f32>(0.0), vec3<f32>(1.0));
-    return pow(y, vec3<f32>(1.0 / 2.2));
-}
-
-// What was painted, as amounts of light.
-fn as_light(c: vec3<f32>) -> vec3<f32> { return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2)); }
-
-// Ground that fingers turn (`door.orbit`) keeps its places; the eye goes round it. Toward the eye, as `to_sun` has it.
-fn to_eye() -> vec3<f32> {
-    let c = door.orbit.x;
-    let s = door.orbit.z * 2.0;
-    return vec3<f32>((s + c) * 0.6123724, (c - s) * 0.6123724, 0.5);
-}
-
-// A way over the ground as it is before the eye: x to the right, y toward it, and no shorter for that.
-fn seen_way(v: vec2<f32>) -> vec2<f32> {
-    let s = door.orbit.z * 2.0;
-    return vec2<f32>(door.orbit.x * v.x - s * v.y, s * v.x + door.orbit.x * v.y);
-}
-
-// The land's numbers are of a picture, whose points down are half as far as those across; the door's ground is flat and
-// tilts by itself. A floor that is not tilted is as it is painted.
-fn laid(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x, p.y / max(length(door.orbit.zw), 0.01)); }
-
-// The place on the screen of a place of the land.
-fn on_screen(p: vec2<f32>) -> vec2<f32> { return door_on_screen(vec3<f32>(laid(p), 0.0)); }
-
-// From where on the screen the sun comes: x to the right, y toward the eye.
-fn sun_side() -> vec2<f32> { return seen_way(vec2<f32>(-0.877, 0.481)); }
-
-// How many points of ground, away from the eye, a door with `depth` tells apart: all that shows, and what is hidden by it.
-fn how_far() -> f32 { return door.box_rect.w / max(door.zoom, 0.0001) * 1.3 + 1800.0; }
-
-// How deep in it a place of the ground is, `lift` points over it.
-fn how_deep(p: vec2<f32>, lift: f32) -> f32 {
-    let y = dot(door.orbit.zw, laid(p)) + (door.origin.y - door.box_rect.y - door.box_rect.w * 0.5) / max(door.zoom, 0.0001);
-    return clamp(0.5 - (y + lift / 3.0) / how_far(), 0.001, 0.999);
-}
-// ---- End of the light.
-
 fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
-// ---- The lamps: the same in every shader that has it. Change it in Life's lamps.part.wgsl.txt and run its scripts/parts.mjs.
-// The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lamps` are lit.
-
-// What the lamps throw on a point of the ground, as light to add.
-fn lamplight(p: vec2<f32>) -> vec3<f32> {
-    var sum = 0.0;
-    let now = lamps_now();
-    let n = i32(now.y + 0.5);
-    for (var i = 0; i < 40; i++) {
-        if (i >= n) { break; }
-        let l = numbers.lamps[i];
-        let d = (p - l.xy) * vec2<f32>(1.0, 2.0);
-        let r = dot(d, d) / (l.z * l.z);
-        if (r < 1.0) {
-            let f = 1.0 - r;
-            let flick = 0.93 + 0.07 * sin(door.time * (7.0 + f32(i % 5)) + f32(i) * 1.7) * sin(door.time * 3.1 + f32(i));
-            sum += f * f * (0.35 + 0.65 * f) * l.w * flick;
-        }
-    }
-    return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * now.x;
-}
-// ---- End of the lamps.
-
 const FALLS: f32 = 0.42;   // seconds a piece takes to fall into its place
 
 const ANSWERS: f32 = 0.52;  // seconds until a shape that was touched is still again
@@ -286,4 +203,3 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     }
     return vec4<f32>(as_seen(light), 1.0) * a;
 }
-// ---- End of the shapes.

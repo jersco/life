@@ -225,6 +225,8 @@ pub struct Tap {
     pub sprite: Option<u64> = .None
     pub walk: Option<u64> = .None
     pub time: f64 = 0.0
+    /// The keys held with it: with Shift, a game may add to what is chosen.
+    pub mods: ui.Mods = ui.Mods {}
     /// Which of the layers of a land it is that `sprite` or `walk` is in, when that hears taps for itself.
     pub layer: Option<u64> = .None
     /// What of a land was in view when it was tapped.
@@ -268,7 +270,9 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
         moving: if walks { 60u32 } else { 0u32 }, note: move note, taps
     })
     let .Some(t) = said.tap else { return .None }
-    .Some(life.tapped(world, world, sheet.px, t.x, if tilted { t.y / life.DEEP } else { t.y }, t.time, camera.turn.x))
+    let tap = life.tapped(world, world, sheet.px, t.x, if tilted { t.y / life.DEEP } else { t.y }, t.time, camera.turn.x)
+    tap.mods = t.mods
+    .Some(tap)
 }
 
 /// Somebody whom nothing that stands may hide: what stands before them is seen through. Of a fire (`cleared`) the
@@ -296,8 +300,8 @@ fn sprite_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: 
     numbers
 }
 
-/// The picture of chance that the shaders read under a sky: `grain.png`, which an app has in its `assets/`.
-fn grain() -> ui.Texture { ui.Texture { source: "asset:grain.png", wide: 256u32, high: 256u32, across: 1u32, down: 1u32 } }
+/// The picture of chance that the shaders read under a sky.
+fn grain() -> ui.Texture { ui.Texture { source: "asset:life/grain.png", wide: 256u32, high: 256u32, across: 1u32, down: 1u32 } }
 
 /// One draw of records cut from `sheet`, with the picture of chance or without.
 fn sprite_draw(sheet: life.Sheet, move records: ui.Kept, numbers: Vec<f32>, grain: bool) -> ui.Draw {

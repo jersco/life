@@ -30,7 +30,7 @@ pub struct App {
     people: life.World = life_example.people()
     ground: life.Mesh = life_example.ground()
     hero: life_example.Hero = life_example.Hero {}
-    models: Vec<life.Model> = [life.Model.asset(life_example.hero_shader(), "hero", "asset:grain.png", 256u32)]
+    models: Vec<life.Model> = [life.Model.asset(life_example.hero_shader(), "hero", "asset:life/grain.png", 256u32)]
     /// Dark mode, text size, the time and more, kept up to date for you.
     system: vein.System = vein.System {}
 }

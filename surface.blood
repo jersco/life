@@ -171,7 +171,7 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
             draws.push(ui.Draw {
                 shader: life.copied(shader)
                 records: ui.View.held(v, surface.pieces[i].place), vertices: ui.View.held(v, surface.pieces[i].points)
-                indices: if run { ui.View.held(v, surface.pieces[i].solid) } else { ui.View.held(v, surface.pieces[i].rest) }, textures, numbers: numbers.clone()
+                indices: if run { ui.View.held(v, surface.pieces[i].solid) } else { ui.View.held(v, surface.pieces[i].rest) }, textures, numbers: numbers.clone(), blend: !solid
             })
         }
     }

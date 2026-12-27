@@ -130,6 +130,9 @@ pub fn Ground.coarse(g: life.Ground, scale: f32) -> u32 { if g.whole { level_for
 /// `Show.from`: the coarse sheet under it all is left out while there is something finer everywhere.
 pub fn Ground.from(g: life.Ground) -> u32 { if g.whole { UNDER_ALL } else { 0u32 } }
 
+/// Say so when the eye goes to another place at once: the sheet beneath is seen until what lies there is made.
+pub fn Ground.jumped(mut g: life.Ground) { g.whole = false }
+
 priv fn Ground.along(g: life.Ground, level: u64) -> u64 { (g.size + 2u64 * g.margin + span(level) - 1u64) / span(level) }
 
 priv fn Ground.area(g: life.Ground, level: u64, across: u64, down: u64, number: u32) -> life.Area {

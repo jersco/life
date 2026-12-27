@@ -1,4 +1,4 @@
-// ---- The bones: the same in every shader that has it. Change it in Life's bones.part.wgsl.txt and run its scripts/parts.mjs.
+// A body with bones.
 // A figure's body is a mesh hung on bones, in metres: x to its left, y up, z ahead of it, the ground at 0. The shader says
 //   fn pivot(i: i32) -> vec3<f32>    where bone `i` turns, as the mesh stands (20 bones at most)
 //   fn parent(i: i32) -> i32         the bone it hangs from, a lower one, or -1
@@ -117,4 +117,3 @@ fn stood(f: Figure, p: vec3<f32>, nth: u32) -> vec3<f32> {
     let y = dot(door.orbit.zw, laid(f.at.xy)) + (door.origin.y - door.box_rect.y - door.box_rect.w * 0.5) / max(door.zoom, 0.0001);
     return vec3<f32>(s, clamp(0.5 - (y + f.lift.x / 3.0 + 1.5 + (p.z * DOWN + p.y * FLAT / 3.0) * f.at.z) / far, 0.001, 0.999));
 }
-// ---- End of the bones.

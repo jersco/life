@@ -60,7 +60,7 @@ fn crowd_draws(mut draws: Vec<ui.Draw>, turn: Turn, crowds: Vec<life.Crowd>, fol
         let file = crowds[k].file
         let (shader, triangles) = if turn == .Shadows && crowds[k].shadow is .Some(own) { (life.copied(own), "$file.s.i") } else { (life.copied(crowds[k].shader), "$file.i") }
         at[k] = draws.len().to_u32()
-        draws.push(ui.Draw { shader, records: ui.Kept.of(records.view_of()), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset(triangles), numbers: life.own_numbers(numbers, true), written, cull_back: true })
+        draws.push(ui.Draw { shader, records: ui.Kept.of(records.view_of()), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset(triangles), numbers: life.own_numbers(numbers, true), written, cull_back: true, blend: turn != .First })
     }
     at
 }
