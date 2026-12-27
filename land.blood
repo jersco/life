@@ -307,6 +307,9 @@ pub struct Show {
     pub smooth: bool = false
     /// So many pixels to a point at most (`ui.Door.dots`): on a phone of 3, 2 paints fewer than half as many.
     pub dots: f32 = 0.0
+    /// The land stands still while something scrolls over it (`ui.Door.holds`), so that on the web a list or a sheet has the
+    /// chip to itself. Whoever walks takes a small step when it goes on.
+    pub holds: bool = false
     /// From how far things are left out: at 2 the eye must be twice as near to see people, herds and what `Sprite.afar`
     /// lets go. For a weak machine.
     pub far: f32 = 1.0
@@ -519,7 +522,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for n in notes { note.append_copy(n) }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws: move draws, camera: .Some(camera), wide: world.wide, high: world.high * life.DEEP, moving: if show.rate > 0u32 { show.rate } else if moves || live { 60u32 } else { 30u32 }
-        follow: true, depth: true, smooth: show.smooth, coarser: true, dots: show.dots, note: move note
+        follow: true, depth: true, smooth: show.smooth, coarser: true, dots: show.dots, holds: show.holds, note: move note
     })
     let view: Option<life.MeshView> = if said.view is .Some(s) { .Some(life.MeshView { x: s.x, y: s.y / life.DEEP, wide: s.wide, high: s.high / life.DEEP, scale: s.zoom, turn: s.turn }) } else { .None }
     let .Some(t) = said.tap else { return life.Seen { view, tap: .None } }

@@ -134,6 +134,15 @@ test "a tap names what stands on the land, and what is on a layer that hears" {
     p.tap_at(mut app, 261.0, 387.0)
     let sign = app.tapped ?? life.Tap { x: 0.0, y: 0.0 }
     assert p.check(sign.sprite is .Some(0) && sign.layer is .Some(1), "${sign.x}, ${sign.y}")
+    assert !sign.mods.shift
+    // With Shift held, both say so.
+    p.holding(ui.Mods { shift: true })
+    for (x, y) in [(201.0f32, 467.0f32), (261.0f32, 387.0f32)] {
+        p.rest(mut app, 1.0)
+        p.tap_at(mut app, x, y)
+        let held = app.tapped ?? life.Tap { x: 0.0, y: 0.0 }
+        assert p.check(held.mods.shift && !held.mods.cmd && held.sprite is .Some(0), "${held.x}, ${held.y}")
+    }
 }
 
 test "ground that is turned keeps its places, and a square is ordered anew for the side it is seen from" {

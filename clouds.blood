@@ -53,5 +53,5 @@ pub fn clouds<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, noise: str, sky: li
         shader: life.clouds_shader(), vertices: ui.View.held(v, sky.points), indices: ui.View.held(v, sky.indices)
         textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers
     }
-    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [move draw], camera: .Some(camera), wide, high: high * life.DEEP, moving: if drift.much > 0.0 { 30u32 } else { 0u32 }, taps: false, coarser: true, dots: 1.0 })
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [move draw], camera: .Some(camera), wide, high: high * life.DEEP, moving: if drift.much > 0.0 { 30u32 } else { 0u32 }, taps: false, coarser: true, dots: 1.0, holds: true })
 }

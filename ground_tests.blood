@@ -115,6 +115,19 @@ test "ground is made where one looks, the rest is let go, and what changed is ma
     assert g.held()[0u64].made == 9u64
 }
 
+test "an eye that went elsewhere sees the sheet beneath until what lies there is made" {
+    let g = life.Ground.new(200u64, LIES, life.Mesh.new(9600.0, 4800.0))
+    for a in g.beneath() { g.put(a, piece(a)) }
+    let here = life.MeshView { x: 1000.0, y: 2000.0, wide: 390.0, high: 844.0, scale: 1.0 }
+    let there = life.MeshView { x: 6000.0, y: 1500.0, wide: 390.0, high: 844.0, scale: 1.0 }
+    while g.lacks(here) { for a in g.wants(here) { g.put(a, piece(a)) } }
+    assert g.from() > 0u32
+    g.jumped()
+    assert g.from() == 0u32 && g.coarse(1.0) == 0u32
+    while g.lacks(there) { for a in g.wants(there) { g.put(a, piece(a)) } }
+    assert g.from() > 0u32
+}
+
 test "over the sheet beneath, pieces come a few at a time, and what is seen comes first" {
     let near = life.MeshView { x: 1000.0, y: 2000.0, wide: 390.0, high: 844.0, scale: 1.0 }
     let far = life.MeshView { x: 0.0, y: 0.0, wide: 9600.0, high: 4800.0, scale: 0.05 }

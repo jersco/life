@@ -139,7 +139,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   land, order its sprites by their square (`life.square`) and give each with `Packed.grown`: a change then sends one square.
   A square is packed when it comes into view, so nothing stands there before `face` was called.
 - **From afar** a wood need not have all its trees: `Sprite.afar` says of each that it stays, goes, or grows in place of
-  those that go. `Show.far`, `Show.dots` and `Show.smooth` say how finely a land is drawn, for a weak machine.
+  those that go. `Show.far`, `Show.dots` and `Show.smooth` say how finely a land is drawn, for a weak machine, and `Show.holds`
+  lets it stand still while a list scrolls over it.
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through.
@@ -235,8 +236,9 @@ A part uses what your shader declares, and has no others in it: take those it ne
 | `lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
 | `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
 | `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
+| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light and the lamps |
 
-Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use all four.
+Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last.
 
 ## A shape's file
 
@@ -319,6 +321,7 @@ A `life.Mesh` whose pieces you number yourself is painted in the order of their 
 - `grain.png` comes with the package: take your copy out of your `assets/`.
 - `Ground.jumped` is new: say it when the eye goes to another place at once.
 - `life.Tap.mods` are the keys held with a tap.
+- `Show.holds` is new, for a land with lists over it. Clouds hold without being asked.
 
 ## Coming from 0.6
 
