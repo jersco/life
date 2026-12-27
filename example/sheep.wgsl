@@ -26,7 +26,7 @@ struct Out {
     @location(0) screen: vec2<f32>,
     @location(1) n: vec4<f32>,
     @location(2) c: vec3<f32>,
-    @location(3) own: vec4<f32>,  // where on it; 1 for its shadow
+    @location(3) own: vec3<f32>,  // where on it
     @location(4) lamp: vec3<f32>,
 }
 
@@ -245,14 +245,6 @@ fn vs(s: Roamer, shape: Corner) -> Out {
     var p = shape.p;
     var n = shape.n.xyz;
     var out: Out;
-    if (shape.b.x == 3u) {
-        let g = herd_ground(s, r.at, herd_faces(r.way, vec3<f32>(p.x * 0.34, 0.0, p.z * 0.62)).xy);
-        out.screen = on_screen(g.xy) - vec2<f32>(0.0, g.z * door.zoom);
-        out.place = door_place(out.screen);
-        out.place.z = how_deep(g.xy, g.z + 0.6);
-        out.own = vec4<f32>(p, 1.0);
-        return out;
-    }
     let swing = max(r.moves * 0.45, r.afraid * 0.65);
     if (shape.b.x == 2u) {
         let a = HERD_ROUND * (r.steps + f32(shape.b.y) / 255.0);
@@ -272,7 +264,7 @@ fn vs(s: Roamer, shape: Corner) -> Out {
     out.screen = at.xy;
     out.n = vec4<f32>(herd_faces(r.way, n), shape.n.w);
     out.c = as_light(shape.c.rgb) * as_light(s.tint.rgb * 2.0);
-    out.own = vec4<f32>(shape.p, 0.0);
+    out.own = shape.p;
     out.lamp = lamplight(r.at);
     return out;
 }
@@ -280,11 +272,10 @@ fn vs(s: Roamer, shape: Corner) -> Out {
 @fragment
 fn fs(v: Out) -> @location(0) vec4<f32> {
     let k = door_cover(v.screen);
-    if (v.own.w > 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 0.42 * (1.0 - smoothstep(0.3, 1.0, length(v.own.xz)))) * k; }
     let n = normalize(v.n.xyz);
     // Its wool is in locks.
     let curl = sin(v.own.x * 46.0 + sin(v.own.z * 31.0) * 1.6) * sin(v.own.z * 43.0 + sin(v.own.y * 37.0) * 1.6);
-    let own = v.c * (1.0 + 0.16 * curl * (1.0 - smoothstep(0.01, 0.05, length(fwidth(v.own.xyz)))));
+    let own = v.c * (1.0 + 0.16 * curl * (1.0 - smoothstep(0.01, 0.05, length(fwidth(v.own)))));
     let face = max(dot(n, to_sun()) * 0.85 + 0.15, 0.0);
     let light = own * (numbers.sun.rgb * face + numbers.sky.rgb * (0.5 + 0.5 * n.z) * v.n.w * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) + v.lamp * 0.8);
     return vec4<f32>(as_seen(light), 1.0) * k;

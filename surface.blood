@@ -100,7 +100,12 @@ pub fn Mesh.new(wide: f32, high: f32) -> life.Mesh { life.Mesh { wide, high } }
 /// does not have.
 /// In a door with depth a piece that is `coarser` than another lies under it wherever both are.
 pub fn Mesh.put(mut m: life.Mesh, piece: u32, patches: Vec<life.Patch>, coarser: u32 = 0) {
-    let .Some(packed) = life.pack(piece, patches, coarser) else { m.remove(piece); return }
+    m.lay(piece, life.pack(piece, patches, coarser, []))
+}
+
+/// Has the piece numbered `piece`, or nothing, in place of what it was.
+fn Mesh.lay(mut m: life.Mesh, piece: u32, move packed: Option<life.Piece>) {
+    let .Some(packed) = packed else { m.remove(piece); return }
     let at = life.place_of(m.pieces, piece)
     if at < m.pieces.len() && m.pieces[at].id == piece { m.pieces[at] = packed; return }
     m.pieces.push(packed)
@@ -123,7 +128,8 @@ pub fn Mesh.remove(mut m: life.Mesh, piece: u32) {
 pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, camera: ui.Zoom,
     light: life.Sky = life.Sky {}, lamps: life.Lamps = life.Lamps {}) -> Option<life.MeshView> {
     let textured = surface.textures.source.len() > 0u64
-    let draws = life.ground_draws(v, surface, light, lamps, 0u32, 0u32)
+    let draws: Vec<ui.Draw> = []
+    life.ground_draws(mut draws, v, surface, light, lamps, 0u32, 0u32, false)
     let drifts = false
     for p in surface.paints { if p.water || textured && (p.drift_x != 0.0 || p.drift_y != 0.0) { drifts = true } }
     let said = ui.View.door(mut v, key, b, ui.Door {
@@ -135,40 +141,53 @@ pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, c
 }
 
 /// The pieces of `surface` as a door draws them, where what is seen now is `coarse`, without those numbered from 1 to
-/// under `from`.
-fn ground_draws<Msg>(v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32) -> Vec<ui.Draw> {
+/// under `from`: what of them is `solid`, from the nearest to the farthest, so that what stands before them hides them; or
+/// the rest, in their order.
+fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32, solid: bool) {
     let textured = surface.textures.source.len() > 0u64
     let numbers = life.numbers_of(surface, light, textured, lamps, coarse)
-    let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(surface.pieces.len() + 24u64)
     let shader = life.surface_shader()
     let across = std.num.max<u32>(surface.textures.across, 1u32)
     let down = std.num.max<u32>(surface.textures.down, 1u32)
-    for i in 0..surface.pieces.len() {
+    // The paints that hide what is under them now: they may have changed since a piece was put.
+    let whole = 0u32
+    for i in 0..surface.paints.len() { if i < PAINTS && life.covers(surface.paints[i]) { whole = whole | (1u32 << i.to_u32()) } }
+    let n = surface.pieces.len()
+    for k in 0..n {
+        let i = if solid { n - 1u64 - k } else { k }
         if surface.pieces[i].id > 0u32 && surface.pieces[i].id < from { continue }
-        let textures: Vec<ui.Texture> = []
-        if textured {
-            let side = surface.textures.side
-            textures.push(ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down })
-            if light.is_there() { textures.push(life.grain()) }
+        let still = surface.pieces[i].by & whole == surface.pieces[i].by
+        if solid && !still { continue }
+        for run in [true, false] {
+            // What was solid when it was put, and is no more, comes before the rest of its piece.
+            if run != solid && (solid || still) { continue }
+            if ui.Kept.len(if run { surface.pieces[i].solid } else { surface.pieces[i].rest }) == 0u64 { continue }
+            let textures: Vec<ui.Texture> = []
+            if textured {
+                let side = surface.textures.side
+                textures.push(ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down })
+                if light.is_there() { textures.push(life.grain()) }
+            }
+            draws.push(ui.Draw {
+                shader: life.copied(shader)
+                records: ui.View.held(v, surface.pieces[i].place), vertices: ui.View.held(v, surface.pieces[i].points)
+                indices: if run { ui.View.held(v, surface.pieces[i].solid) } else { ui.View.held(v, surface.pieces[i].rest) }, textures, numbers: numbers.clone()
+            })
         }
-        let same: Vec<f32> = Vec.with_capacity<f32>(numbers.len())
-        same.append_copy(numbers)
-        draws.push(ui.Draw {
-            shader: life.copied(shader)
-            records: ui.View.held(v, surface.pieces[i].place), vertices: ui.View.held(v, surface.pieces[i].points)
-            indices: ui.View.held(v, surface.pieces[i].indices), textures, numbers: same
-        })
     }
-    draws
 }
+
+/// Whether nothing under such a paint shows, where a point's `color.a` is 1.
+fn covers(p: life.Paint) -> bool { !p.water && p.soft <= 0.0 && p.ragged <= 0.0 && p.tint.a >= 1.0 && p.cover >= 0.0 }
 
 /// The bytes of one point, as `surface.wgsl` reads them.
 const POINT: u64 = 20u64
 priv const POINTS: u64 = 65536u64
 priv const PAINTS: u64 = 16u64
 
-/// A packed piece: where its points count from and in what steps (the record), its points and its triangles.
-struct Piece { id: u32, place: ui.Kept, points: ui.Kept, indices: ui.Kept }
+/// A packed piece: where its points count from and in what steps (the record), its points and its triangles. The `solid` ones
+/// hide whatever is under them as long as the paints they are painted `by`, one bit each, do; the rest are over those.
+struct Piece { id: u32, place: ui.Kept, points: ui.Kept, solid: ui.Kept, rest: ui.Kept, by: u32 }
 
 /// The texture that is seen under a paint, or how wide its band is.
 priv fn under_of(p: life.Paint, last: u32, lit: bool) -> f32 {
@@ -218,8 +237,9 @@ priv fn steps(v: f32, from: f32, step: f32) -> u32 {
     if x >= 65535.0 { 65535u32 } else if x > 0.0 { x.to_u32() } else { 0u32 }
 }
 
-/// `patches` as piece `id`, or `.None` when nothing of them is left.
-priv fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32) -> Option<life.Piece> {
+/// `patches` as piece `id`, or `.None` when nothing of them is left. What hides the ground under it is told apart by `paints`,
+/// for a piece that lies over no other of its own fineness; without paints nothing is.
+fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32, paints: Vec<life.Paint>) -> Option<life.Piece> {
     let far = std.f32.MAX
     let (x0, y0, x1, y1) = (far, far, 0.0 - far, 0.0 - far)
     let (u0, v0, u1, v1) = (far, far, 0.0 - far, 0.0 - far)
@@ -251,23 +271,26 @@ priv fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32) -> Option<life.Pie
     u0 = std.f32.floor(u0 / fine) * fine
     v0 = std.f32.floor(v0 / fine) * fine
 
-    let indices: Vec<u8> = []
+    let (solid, rest): (Vec<u8>, Vec<u8>) = ([], [])
+    let by = 0u32
     let first: u64 = 0
     for i in taken {
         let n = patches[i].points.len()
         let corners = patches[i].triangles.len() / 3u64 * 3u64
+        let paint = patches[i].paint.to_u64()
+        // Only while nothing that shows what is under it came before: the layers keep their order.
+        let hides = rest.len() == 0u64 && paint < paints.len() && paint < PAINTS && life.covers(paints[paint]) && (for p in patches[i].points { if life.byte_of(p.color.a, 255.0) < 255u32 { break false } } else { true })
+        if hides { by = by | (1u32 << paint.to_u32()) }
         let t: u64 = 0
         while t < corners {
             let (a, b, c) = (patches[i].triangles[t].to_u64(), patches[i].triangles[t + 1u64].to_u64(), patches[i].triangles[t + 2u64].to_u64())
             t += 3u64
             if a >= n || b >= n || c >= n { continue }
-            indices.push_u16_le((first + a).to_u16())
-            indices.push_u16_le((first + b).to_u16())
-            indices.push_u16_le((first + c).to_u16())
+            for x in [a, b, c] { if hides { solid.push_u16_le((first + x).to_u16()) } else { rest.push_u16_le((first + x).to_u16()) } }
         }
         first += n
     }
-    if indices.len() == 0u64 { return .None }
+    if solid.len() + rest.len() == 0u64 { return .None }
 
     let data: Vec<u8> = Vec.with_capacity<u8>(points * POINT)
     for i in taken {
@@ -285,5 +308,5 @@ priv fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32) -> Option<life.Pie
     let place: Vec<u8> = []
     // A texture repeats, so only where in it the first place falls matters.
     for x in [x0, y0, step, fine, u0 - std.f32.floor(u0), v0 - std.f32.floor(v0), coarser.to_f32(), 0.0f32] { place.push_u32_le(x.to_bits()) }
-    .Some(life.Piece { id, place: ui.Kept.of(place.view_of()), points: ui.Kept.of(data.view_of()), indices: ui.Kept.of(indices.view_of()) })
+    .Some(life.Piece { id, place: ui.Kept.of(place.view_of()), points: ui.Kept.of(data.view_of()), solid: ui.Kept.of(solid.view_of()), rest: ui.Kept.of(rest.view_of()), by })
 }

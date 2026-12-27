@@ -77,8 +77,10 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
 pub fn App.update(mut s: App, msg: Msg) {
     match msg {
         .Viewed(view) => {
-            for a in s.all.ground.wants(view) { s.all.ground.put(a, s.all.land.piece(a)) }
-            s.all.packed.face(wilds.sheet(), s.all.woods, view)
+            // A piece of ground takes as long as packing two squares of woods.
+            let spent = 0u64
+            for a in s.all.ground.wants(view) { s.all.ground.put(a, s.all.land.piece(a)); spent += 2u64 }
+            s.all.packed.face(wilds.sheet(), s.all.woods, view, spent)
         }
         .Tapped(tap) => {
             // What is seen under the finger stands higher than it lies.

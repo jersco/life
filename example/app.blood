@@ -122,7 +122,7 @@ pub fn standing() -> life.World {
 
 /// The same as the screen keeps it, with the shapes that stand for its huts.
 priv fn kept() -> life.Packed {
-    let p = life.Packed.new(life_example.shapes(), [], [life.Crowd { shader: life_example.sheep_shader(), file: "sheep", least: 0.4 }])
+    let p = life.Packed.new(life_example.shapes(), [], [life.Crowd { shader: life_example.sheep_shader(), shadow: .Some(life_example.sheep_shadow_shader()), file: "sheep", least: 0.4 }])
     let world = life_example.standing()
     // Each herd with the square of the land its home is in, before what stands is put there.
     for i in 0..HERDS.len() {

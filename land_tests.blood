@@ -204,3 +204,74 @@ test "a wood seen from afar is the one tree of it" {
     let left = life.staying(w, 0u32, all)
     assert left.len() == 1u64 && left[0u64] == 0u32
 }
+
+test "only what stands near somebody to be seen is cut open, whichever way the land is turned" {
+    assert (for b in life.before_spots(WIDE, HIGH, [], 48.0) { if b { break false } } else { true })
+    let near = life.before_spots(WIDE, HIGH, [life.Spot { x: 1210.0, y: 600.0 }], 48.0)
+    let many = 0u64
+    for b in near { if b { many += 1u64 } }
+    // It stands where four squares of 300 by 150 points meet, so all four are near; and no others.
+    assert many == 4u64 && near[life.square(WIDE, HIGH, 1190.0, 590.0)] && near[life.square(WIDE, HIGH, 1210.0, 610.0)]
+    // At the land's end there is nothing beyond.
+    let end = life.before_spots(WIDE, HIGH, [life.Spot { x: 5.0, y: 5.0 }], 48.0)
+    assert end[0u64] && !end[63u64]
+}
+
+test "a shape is drawn first when it is whole, and after the ground when it is faded" {
+    let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
+    s.shape(tree(), "hall")
+    s.done()
+    let w = life.World { wide: WIDE, high: HIGH }
+    for _ in 0..4u64 { w.sprites.push(life.Sprite { cut: tree(), x: 10.0, y: 10.0 }) }
+    w.sprites[3u64].moves = .Apart
+    let p = life.Piles.new(s)
+    for i in 0..4u64 {
+        let .Shape(one) = life.stands_for(s, w.sprites[i], i) else { assert false; return }
+        p.put(w, one, if i == 1u64 { 0.5 } else { 1.0 }, i == 2u64)
+    }
+    assert p.whole[0u64].len() == 44u64 && p.faded[0u64].len() == 44u64 && p.cut[0u64].len() == 88u64
+}
+
+priv const PAINTED: u64 = 48u64
+
+/// The draws of one turn for a crowd with a shadow of its own and one without.
+priv fn turn(turn: life.Turn, written: bool, fades: bool) -> (u64, Vec<u32>) {
+    let folk = life.Folk.of(2u64)
+    for k in 0..2u64 { folk.whole[k].resize_u8(PAINTED * 2u64, 1u8); folk.faded[k].resize_u8(PAINTED, 1u8) }
+    let crowds: Vec<life.Crowd> = [life.Crowd { shader: life.sprites_shader(), shadow: .Some(life.sprites_shader()), file: "a" }, crowd("b", 0.0)]
+    let draws: Vec<ui.Draw> = []
+    let at = life.crowd_draws(mut draws, turn, crowds, folk, written, fades, [1.0])
+    (draws.len(), at)
+}
+
+test "a crowd whose shadow has its own shader is drawn before the ground, one without it after" {
+    let none = 0xFFFF_FFFFu32
+    for written in [false, true] {
+        for (t, a, b) in [(life.Turn.First, 0u32, none), (life.Turn.Shadows, 0u32, none), (life.Turn.Faded, 0u32, none), (life.Turn.Rest, none, 0u32)] {
+            let (n, at) = turn(t, written, true)
+            assert n == 1u64 && at[0u64] == a && at[1u64] == b
+        }
+    }
+    // Nobody who walks fades: no draw waits for them.
+    let (n, _) = turn(.Faded, true, false)
+    assert n == 0u64
+}
+
+test "whoever fades on their way is not among those who hide the ground" {
+    let s = life.Sprite { cut: life.person(3u8, 0.0, 0.0), x: 0.0, y: 0.0 }
+    let w = life.Walk { sprite: s, to_x: 9.0, to_y: 0.0, secs: 1.0, first: 0u32, steps: 1u32 }
+    assert !life.fades(w) && life.fades(life.Walk { fade: 0.5, ..w })
+    let folk = life.Folk.of(1u64)
+    life.put_one(mut folk, s, 1.0, put)
+    life.put_one(mut folk, life.Sprite { tint: ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.4 }, ..s }, 1.0, put)
+    assert folk.whole[0u64].len() == PAINTED && folk.faded[0u64].len() == PAINTED && folk.both(0u64).len() == 2u64 * PAINTED
+}
+
+test "a square is packed even when the step is spent" {
+    let world = stood()
+    let p = life.Packed.new()
+    p.stood(world)
+    let rounds = 0u64
+    while p.lacks(world, WHOLE) { p.face(sheet(), world, WHOLE, 9u64); rounds += 1u64; assert rounds < 80u64 }
+    assert rounds > 30u64
+}

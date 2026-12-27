@@ -87,8 +87,9 @@ pub fn Area.patches(a: life.Area, layers: Vec<Vec<u8>>, point: |u64, u64| -> lif
 /// The ground of a land. Keep it in your state and give `ground.mesh` to `life.land`, with `ground.from()` and
 /// `ground.coarse(…)` for its `Show`.
 pub struct Ground {
-    /// Its paints and textures are yours to set, and to change at any time: no point is sent again. So is piece 0, which
-    /// lies under all others: an open sea.
+    /// Its paints and textures are yours to set, and to change at any time: no point is sent again. Set the paints before the
+    /// first piece is put: where one hides all that is under it, less is painted. Yours is also piece 0, which lies under
+    /// all others: an open sea.
     pub mesh: life.Mesh = life.Mesh { wide: 0.0, high: 0.0 }
     pub tiles: life.Tiles = life.Tiles {}
     /// Tiles along a side of the land, and how many more are made round it.
@@ -217,7 +218,7 @@ pub fn Ground.beneath(g: life.Ground) -> Vec<life.Area> {
 /// changed and nothing else.
 pub fn Ground.put(mut g: life.Ground, a: life.Area, patches: Vec<life.Patch>, made: u64 = 0u64) {
     let beneath = a.number < UNDER_ALL
-    g.mesh.put(a.number, patches, if beneath { 6u32 } else { a.level.to_u32() })
+    g.mesh.lay(a.number, life.pack(a.number, patches, if beneath { 6u32 } else { a.level.to_u32() }, g.mesh.paints))
     if beneath { g.sheet = g.sheet || a.number >= 1024u32; return }
     if g.holds(a.number) is .Some(i) { g.held[i].made = made } else { g.held.push(life.Area { made, ..a }) }
 }

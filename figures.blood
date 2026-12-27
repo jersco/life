@@ -5,7 +5,12 @@ namespace life
 
 /// A model: the shader that bends it, its corners, its triangles and its paint. Keep it in your state; the screen has it
 /// once.
-pub struct Model { shader: ui.Shader, points: ui.Kept, indices: ui.Kept, source: str, side: u32 }
+pub struct Model {
+    shader: ui.Shader, points: ui.Kept, indices: ui.Kept, source: str, side: u32
+    /// What paints it while a figure of it is faded (`Figure.tint`), or throws a shadow of its own (`life.figures`). With it
+    /// `shader` need not leave out pixels for either, and the graphics chip does less.
+    pub faded: Option<ui.Shader> = .None
+}
 
 /// The model in the files `file.v` (its corners, as `shader` takes them) and `file.i` (its triangles) of `assets/`, painted
 /// with a square picture of `side` pixels.
@@ -136,17 +141,27 @@ fn shown(note: [u8]) -> Vec<u32> {
     out
 }
 
+/// Whether a figure of model `k` is not all there.
+priv fn some_faded(note: [u8], k: u32) -> bool {
+    for i in 0..life.word(note, 1u64).to_u64() {
+        let at = BEFORE + i * WORDS
+        if life.number(note, at + 19u64).to_u32() == k && life.word(note, at + 21u64) >> 24u32 < 255u32 { return true }
+    }
+    false
+}
+
 /// One draw for each of `shapes` that somebody has. With `shades` each throws its own shadow, on a flat floor.
 fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.Model>, note: [u8], shine: life.Shine, shades: bool) {
-    for own in life.shown(note) {
-        let k = own.to_u64()
+    for which in life.shown(note) {
+        let k = which.to_u64()
         let numbers: Vec<f32> = []
         for x in shine.light { numbers.push(x) }
         for x in shine.key { numbers.push(x) }
         for x in shine.toward { numbers.push(x) }
         for x in [0.0f32, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
+        let shader = if shapes[k].faded is .Some(own) && (shades || life.some_faded(note, which)) { life.copied(own) } else { life.copied(shapes[k].shader) }
         draws.push(ui.Draw {
-            shader: life.copied(shapes[k].shader), records: ui.Kept.of(life.posed(note, own, 0.0, if shades { 0u64 } else { 1u64 }).view_of())
+            shader, records: ui.Kept.of(life.posed(note, which, 0.0, if shades { 0u64 } else { 1u64 }).view_of())
             vertices: ui.View.held(v, shapes[k].points), indices: ui.View.held(v, shapes[k].indices)
             textures: [ui.Texture { source: shapes[k].source.clone(), wide: shapes[k].side, high: shapes[k].side, across: 1u32, down: 1u32 }], numbers, written: true
         })

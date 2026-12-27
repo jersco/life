@@ -259,6 +259,9 @@ Each is a shape bent by a shader of yours. `life.land_with` and `life.frame_with
 - **A herd** is given as records once, with its square (`Packed.grown`), for one of `Packed.herds`. `life.Roamer` is such a
   record: where its home is, how far it roams, how fast it goes. Its shader moves it by the clock, with the part `The herd`:
   a thousand cost no more than one, and nothing is sent for them. They keep away from the land's `spots`.
+- **A crowd's shadow** may have a shader of its own: `life.Crowd { shader, shadow: .Some(…), file }`, whose triangles are in
+  `file.s.i`. Then the land draws the crowd before its ground, and the ground under it is not painted at all. `shader` must
+  then paint no shadow and `discard` nothing; whoever's `tint` lets something through is drawn after the ground.
 - **A figure** (`life.Figure`, for `life.land` or alone with `life.figures`) goes from where it was to where it is and from
   what it did to what it does, between two draws. Its shader has the part `The bones`, which reads its record.
 - **A gait** makes figures of beats. Keep a `life.Gait` for each, and tell it each beat what your rules say:
@@ -277,6 +280,18 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
 
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
 lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire).
+
+## What is drawn first
+
+A graphics chip skips what is hidden by something it has drawn already, if the shader leaves nothing out. So a land draws its
+shapes and crowds first, then the ground that hides all under it, from the nearest piece to the farthest, and then what is
+seen through: water and soft edges, shadows, whatever is faded, pictures. You need do nothing for it but three things:
+
+- Set the paints of a `life.Ground` before the first piece is put.
+- Give a crowd's shadow its own shader, as above.
+- Give a model whose figures fade a second shader, `Model.faded`; `shader` then need not `discard` for it.
+
+A `life.Mesh` whose pieces you number yourself is painted in the order of their numbers, as it always was.
 
 ## Coming from 0.3
 
@@ -308,7 +323,7 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `clouds.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
+`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh

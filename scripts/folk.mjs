@@ -1,4 +1,4 @@
-// Draws the example's hero and its sheep: example/assets/hero.v, hero.i, sheep.v and sheep.i. Both are rings, one over (or
+// Draws the example's hero and its sheep: example/assets/hero.v, hero.i, sheep.v, sheep.i and sheep.s.i. Both are rings, one over (or
 // behind) another, with a skin between them. hero.wgsl and sheep.wgsl say what a corner has. Run it after a change.
 //   node scripts/folk.mjs
 import { writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ const to = join(dirname(fileURLToPath(import.meta.url)), '..', 'example', 'asset
 // flat, one over another; else they stand, one before another. `put(point, normal, ring)` gives a corner's bytes.
 function body(put) {
     const corners = [], triangles = []
-    let count = 0
+    let count = 0, last = Infinity
     return {
         skin(rings, up, sides = 10) {
             const first = count
@@ -35,8 +35,11 @@ function body(put) {
             for (let k = 0; k + 1 < rings.length; k++) for (let i = 0; i < sides; i++) { add(ring(k, i), ring(k + 1, i), ring(k, i + 1)); add(ring(k, i + 1), ring(k + 1, i), ring(k + 1, i + 1)) }
             for (let i = 2; i < sides; i++) { add(ring(0, 0), ring(0, i - 1), ring(0, i)); add(ring(rings.length - 1, 0), ring(rings.length - 1, i), ring(rings.length - 1, i - 1)) }
         },
+        // What follows is its shadow, whose triangles have a file of their own.
+        shadow() { last = triangles.length },
         save(name) {
-            writeFileSync(join(to, `${name}.v`), Buffer.concat(corners)); writeFileSync(join(to, `${name}.i`), Buffer.from(Uint16Array.from(triangles).buffer))
+            const file = (end, list) => writeFileSync(join(to, `${name}.${end}`), Buffer.from(Uint16Array.from(list).buffer))
+            writeFileSync(join(to, `${name}.v`), Buffer.concat(corners)); file('i', triangles.slice(0, last)); if (last < Infinity) file('s.i', triangles.slice(last))
             console.log(name, count, 'corners,', triangles.length / 3, 'triangles')
         },
     }
@@ -100,5 +103,6 @@ for (const [x, z, when] of [[0.12, 0.30, 0], [-0.12, 0.30, 0.5], [0.12, -0.32, 0
     const leg = { part: 2, when, about: [0.52, z] }
     sheep.skin([[0.50, 0.055, WOOL], [0.36, 0.036, FACE], [0.04, 0.026, FACE], [0.0, 0.032, FACE]].map(([y, r, c]) => ({ at: [x, y, z], r: [r, r], c, ...leg })), true, 6)
 }
+sheep.shadow()
 sheep.skin([{ at: [0, 0, 0], r: [1, 1], c: [0, 0, 0], part: 3 }, { at: [0, 0.001, 0], r: [0.001, 0.001], c: [0, 0, 0], part: 3 }], true, 14)
 sheep.save('sheep')

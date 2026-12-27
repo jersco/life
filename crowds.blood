@@ -9,7 +9,10 @@ namespace life
 /// One shape that many have.
 pub struct Crowd {
     pub shader: ui.Shader
-    /// Its corners are `file.v` of `assets/`, and its triangles `file.i`.
+    /// What paints their shadows: with it `shader` paints no shadow and leaves nothing out, so a land draws them before its
+    /// ground, which is not painted where one of them hides it. Without it they come after the ground.
+    pub shadow: Option<ui.Shader> = .None
+    /// Its corners are `file.v` of `assets/`, and its triangles `file.i`; those of its shadow, among the same corners, `file.s.i`.
     pub file: str
     /// Seen smaller than this, nobody makes them out and none is drawn. Of walkers all are drawn if one of their crowds is.
     pub least: f32 = 0.0
@@ -29,14 +32,35 @@ fn own_numbers(numbers: Vec<f32>, shows: bool) -> Vec<f32> {
     own
 }
 
-/// The draws of all piles that have somebody, by `crowds`. `written` ones are filled frame by frame, and are all there.
-fn crowd_draws(mut draws: Vec<ui.Draw>, crowds: Vec<life.Crowd>, piles: Vec<Vec<u8>>, written: bool, numbers: Vec<f32>) {
+/// Who is to be drawn, by crowd: those who are all there, and those who are faded.
+struct Folk { whole: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [] }
+
+fn Folk.of(n: u64) -> Folk { Folk { whole: life.piles_of(n), faded: life.piles_of(n) } }
+
+fn Folk.both(f: Folk, k: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(f.whole[k].len() + f.faded[k].len())
+    out.append_copy(f.whole[k])
+    out.append_copy(f.faded[k])
+    out
+}
+
+/// When in a land crowds are drawn: before the ground those that are solid, on it their shadows, then who of them is
+/// faded, and at last the crowds that bring their shadows themselves.
+@derive(Copy, Eq)
+enum Turn { First, Shadows, Faded, Rest }
+
+/// The draws of one turn, by `crowds`, and which draw each of them has. `written` ones are filled frame by frame, and are
+/// all there, but for the faded when nobody `fades`.
+fn crowd_draws(mut draws: Vec<ui.Draw>, turn: Turn, crowds: Vec<life.Crowd>, folk: life.Folk, written: bool, fades: bool, numbers: Vec<f32>) -> Vec<u32> {
+    let at: Vec<u32> = Vec.filled<u32>(crowds.len(), NONE)
     for k in 0..crowds.len() {
-        if !written && piles[k].len() == 0u64 { continue }
+        if (crowds[k].shadow is .None) != (turn == .Rest) { continue }
+        let records = match turn { .First => folk.whole[k].clone(), .Faded => folk.faded[k].clone(), _ => folk.both(k) }
+        if if written { turn == .Faded && !fades } else { records.len() == 0u64 } { continue }
         let file = crowds[k].file
-        draws.push(ui.Draw {
-            shader: life.copied(crowds[k].shader), records: ui.Kept.of(piles[k].view_of()), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
-            numbers: life.own_numbers(numbers, true), written, cull_back: true
-        })
+        let (shader, triangles) = if turn == .Shadows && crowds[k].shadow is .Some(own) { (life.copied(own), "$file.s.i") } else { (life.copied(crowds[k].shader), "$file.i") }
+        at[k] = draws.len().to_u32()
+        draws.push(ui.Draw { shader, records: ui.Kept.of(records.view_of()), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset(triangles), numbers: life.own_numbers(numbers, true), written, cull_back: true })
     }
+    at
 }

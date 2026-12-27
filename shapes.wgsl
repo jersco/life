@@ -1,3 +1,6 @@
+// Shapes that are whole. Nothing of them is left out here, so the graphics chip need not paint what another hides.
+
+// ---- The shapes: the same in every shader that has it. Change it in Life's shapes.part.wgsl.txt and run its scripts/parts.mjs.
 // What is built, as shapes: houses, walls, ruins and rocks. One record is one of them where it stands; its shape is a
 // file of the app's (README.md, "A shape's file"), and each corner knows how open the sky over it is and how high the sun must stand to
 // reach it. It needs a depth buffer.
@@ -194,27 +197,9 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     return out;
 }
 
-// A pattern of the screen's pixels, 0 to 1: with it a thing is seen through by leaving some of them out.
-fn sieve(p: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(floor(p), vec2<f32>(0.06711056, 0.00583715)))); }
-
-@fragment
-fn fs(v: Varying) -> @location(0) vec4<f32> {
-    let dx = dpdx(v.uv);
-    let dy = dpdy(v.uv);
-    let wx = dpdx(v.world);
-    let wy = dpdy(v.world);
+// The colour of a place on it. `dx` and `dy` are how its place in its stuff changes over a pixel, `wx` and `wy` how that in the world does.
+fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32>) -> vec4<f32> {
     let px = door.zoom * door.scale;
-    // Whoever stands behind it is seen through a round opening in it.
-    var left_ = v.at.w;
-    let spots_ = i32(numbers.more.y + 0.5);
-    for (var k = 0; k < 8; k++) {
-        if (k >= spots_ || left_ <= 0.1) { break; }
-        let who = numbers.spots[k];
-        if (v.position.z >= how_deep(who.xy, who.z) - 0.0004) { continue; }
-        let d = (v.at.xy - on_screen(who.xy)) / door.zoom + vec2<f32>(0.0, who.z + 9.0);
-        left_ = min(left_, 0.10 + 0.90 * smoothstep(17.0, 34.0, length(d)));
-    }
-    if (left_ < 0.995 && sieve(v.position.xy) >= left_) { discard; }
     let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
     if (a <= 0.0) { return vec4<f32>(0.0); }
 
@@ -272,4 +257,10 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.30 + 0.24 * sin(door.time * 4.2));
     }
     return vec4<f32>(as_seen(light), 1.0) * a;
+}
+// ---- End of the shapes.
+
+@fragment
+fn fs(v: Varying) -> @location(0) vec4<f32> {
+    return painted(v, dpdx(v.uv), dpdy(v.uv), dpdx(v.world), dpdy(v.world));
 }

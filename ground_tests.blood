@@ -144,3 +144,19 @@ test "a piece paints no layer where another hides it" {
     assert patches.len() == 2u64 && patches[0u64].triangles.len() == 6u64 && patches[0u64].points.len() == 4u64
     assert patches[1u64].paint == 1u32 && patches[1u64].triangles.len() == 12u64 && patches[1u64].points.len() == 6u64
 }
+
+test "ground that hides all under it is told apart, and is no longer when its paint lets something through" {
+    let g = life.Ground.new(32u64, LIES, life.Mesh.new(2400.0, 1200.0))
+    g.mesh.paints = [life.Paint {}, life.Paint { texture: 1u32, soft: 0.1 }, life.Paint { texture: 2u32 }]
+    let a = life.Area { x: 0.0, y: 0.0, to_x: 1.0, to_y: 0.5, across: 2u64, down: 1u64, apart: 0.5, level: 0u64 }
+    let all: Vec<u8> = [1u8, 1u8, 1u8, 1u8, 1u8, 1u8]
+    let under = a.patches([all], { _n, i => life.Point { x: i.to_f32(), y: 0.0, u: 0.0, v: 0.0, color: life.white() } })
+    let three: Vec<life.Patch> = [life.Patch { paint: 0u32, points: under[0u64].points.clone(), triangles: under[0u64].triangles.clone() }, life.Patch { paint: 1u32, points: under[0u64].points.clone(), triangles: under[0u64].triangles.clone() }, life.Patch { paint: 2u32, points: under[0u64].points.clone(), triangles: under[0u64].triangles.clone() }]
+    let .Some(p) = life.pack(1u32, three, 0u32, g.mesh.paints) else { assert false; return }
+    // Twelve corners a layer. The third would hide too, but comes after one that does not.
+    assert ui.Kept.len(p.solid) == 24u64 && ui.Kept.len(p.rest) == 48u64 && p.by == 1u32
+    assert life.covers(g.mesh.paints[0u64]) && !life.covers(life.Paint { tint: ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.5 } }) && !life.covers(life.Paint { water: true })
+    // A surface whose pieces are numbered by hand keeps their order: nothing of it goes first.
+    let .Some(own) = life.pack(1u32, three, 0u32, []) else { assert false; return }
+    assert ui.Kept.len(own.solid) == 0u64 && ui.Kept.len(own.rest) == 72u64
+}
