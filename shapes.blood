@@ -10,6 +10,10 @@ pub struct Shapes {
     names: Vec<str> = []
     /// One of a shape's own units is as long as a tile of the ground: that many points of the world from corner to corner.
     pub tile: f32 = 48.0
+    /// Shaders of your own for them: one that leaves no pixel out, and one that cuts them open and fades them. They are given
+    /// what `shapes.wgsl` and `shapes_cut.wgsl` are; begin with copies of those.
+    pub shader: Option<ui.Shader> = .None
+    pub cut: Option<ui.Shader> = .None
     /// Their stuffs, one picture of squares, and how many there are of them.
     source: str = ""
     side: u32 = 256
@@ -73,7 +77,8 @@ fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left
     let t = s.tint
     out.push_u32_le(life.bytes_of_color(ui.Color { r: life.halved(t.r), g: life.halved(t.g), b: life.halved(t.b), a: t.a * left }))
     out.push_u32_le(life.bytes_of_color(ui.Color { a: std.num.min<f32>(s.dark / 2.5, 1.0), ..own }))
-    out.push_u32_le((if red { 1.0f32 } else { 0.0f32 }).to_bits())
+    let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y) } }
+    for x in [if red { 1.0f32 } else { 0.0f32 }, answers, across, down] { out.push_u32_le(x.to_bits()) }
 }
 
 /// The records of what is to be drawn, by shape: what is whole, what may be cut open or comes apart, and what is faded.
@@ -135,7 +140,7 @@ priv fn shape_draw(s: Shapes, i: u64, near: bool, move records: ui.Kept, numbers
     if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile }
     let file = "${s.names[i]}.${if near { 0u64 } else { 1u64 }}"
     ui.Draw {
-        shader: if cut { life.shapes_cut_shader() } else { life.shapes_shader() }, records, vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
+        shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
         textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: true
     }
 }

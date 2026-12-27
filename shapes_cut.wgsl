@@ -24,7 +24,7 @@ struct Solid {
     @location(1) when: vec4<f32>,   // on the door's clock when it begins to move, seconds from its first piece to its last, which way (1 comes together, 2 comes apart, 3 sinks), how much nearer it counts
     @location(2) tint: vec4<f32>,   // unorm8, over 2
     @location(3) own: vec4<f32>,    // unorm8: its town's colour; the last how high the sun must stand to be seen from there
-    @location(4) red: f32,          // 1 in red stone
+    @location(4) more: vec4<f32>,   // 1 in red stone; how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, from when it began
 }
 struct Corner {
     @location(5) p: vec4<i32>,  // i16: in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
@@ -136,6 +136,16 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
 
 const FALLS: f32 = 0.42;   // seconds a piece takes to fall into its place
 
+const ANSWERS: f32 = 0.52;  // seconds until a shape that was touched is still again
+const SHAKES: f32 = 0.25;   // seconds a shape shakes
+const COMES: f32 = 0.085;   // seconds a shape takes to come after a hand
+
+// How far something sprung is from its rest, `age` seconds after it was let go, once to and fro in `beat` seconds.
+fn sprung(age: f32, slows: f32, beat: f32) -> f32 {
+    if (age < 0.0 || age >= ANSWERS) { return 0.0; }
+    return exp(-slows * age) * cos(6.2831853 * age / beat) * (1.0 - smoothstep(0.75, 1.0, age / ANSWERS));
+}
+
 @vertex
 fn vs(s: Solid, shape: Corner) -> Varying {
     let c = shape;
@@ -173,7 +183,27 @@ fn vs(s: Solid, shape: Corner) -> Varying {
         let w = sin(door.time * 2.6 + p.x * 9.0 + p.y * 6.0 + s.place.x * 0.13) * 0.6 + sin(door.time * 4.3 + p.z * 11.0) * 0.4;
         p += vec3<f32>(c.n.x, 0.0, c.n.z) * w * 0.018;
     }
-    let flat_ = s.place.xy + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * numbers.sheet.y;
+    // How it answers a hand: pressed down it springs back, done it pops up, refused it shakes, held it comes after.
+    var off = vec2<f32>(0.0);
+    let age = door.time - s.when.x;
+    if (s.more.y > 0.5 && age >= 0.0 && door.time > 0.0) {
+        if (s.more.y < 1.5) {
+            let k = smoothstep(0.0, 0.05, age) * sprung(max(age - 0.05, 0.0), 7.5, 0.27) * 0.12;
+            p *= vec3<f32>(1.0 + 0.45 * k, 1.0 - k, 1.0 + 0.45 * k);
+        } else if (s.more.y < 2.5) {
+            p *= 1.0 - 0.18 * sprung(age, 8.0, 0.30);
+        } else if (s.more.y < 3.5) {
+            let lean = 0.032 * sin(6.2831853 * min(age / SHAKES, 1.0)) * p.y;
+            p += vec3<f32>(lean, 0.0, -lean);
+        } else {
+            off = s.more.zw * pow(1.0 - clamp(age / COMES, 0.0, 1.0), 3.0);
+            // Its top is a little behind its foot.
+            let way = vec2<f32>(off.x + 2.0 * off.y, 2.0 * off.y - off.x) / numbers.sheet.y;
+            let far = way * (min(length(way), 1.2) / max(length(way), 0.001)) * 0.16 * p.y;
+            p += vec3<f32>(far.x, 0.0, far.y);
+        }
+    }
+    let flat_ = s.place.xy + off + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * numbers.sheet.y;
     let lift = s.place.z + p.y * 0.612375 * numbers.sheet.y;
     let at = on_screen(flat_) - vec2<f32>(0.0, lift * door.zoom);
     out.position = door_place(at);
@@ -191,7 +221,7 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     out.own = vec4<f32>(lit(s.own.rgb), over_ridge(s.own.a));
     var of_ = c.b.x;
     // Its pale stone stands first among the stuffs, and the same in red last.
-    if (s.red > 0.5 && of_ < 3u) { of_ += u32(numbers.sheet.x + 0.5); }
+    if (s.more.x > 0.5 && of_ < 3u) { of_ += u32(numbers.sheet.x + 0.5); }
     let chosen = numbers.more.z > 0.0 && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6;
     out.what = vec4<u32>(of_, c.b.z, piece, select(0u, 1u, chosen));
     return out;

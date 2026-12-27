@@ -391,6 +391,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for at in both {
         for own in packed.plots[at].built {
             let one = Stands { sprite: packed.plots[at].from + own.sprite, ..own }
+            if world.sprites[one.sprite.to_u64()].answers is .Still {} else { moves = true }
             let left = 1.0f32
             for (n, a) in show.faint { if n == one.sprite.to_u64() { left = a } }
             piles.put(world, one, left, hiding[at % SQUARES])

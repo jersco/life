@@ -29,17 +29,29 @@ pub fn Clouds.of(across: u64, down: u64, crossings: Vec<life.Cover>) -> life.Clo
     life.Clouds { points: ui.Kept.of(points.view_of()), indices: ui.Kept.of(indices.view_of()) }
 }
 
-/// Paints them over a world `wide` by `high` under `camera`, over the box that shows the land. With `drift`, 0 to 1, some go
-/// over the open land as well: their shadows from near by, and themselves from high up. `noise` is a square picture that
+/// What goes over the open land as well: its shadows from near by, and itself from high up.
+@derive(Copy)
+pub struct Drift {
+    /// How much is seen of them, 0 to 1; 0 for a clear sky.
+    pub much: f32 = 1.0
+    /// How few there are: 0 for a closed sky, 1 for none.
+    pub few: f32 = 0.56
+    /// How large they are, 1 for a few hundred points of the world.
+    pub large: f32 = 1.0
+    /// How much they hide of the land from high up, 0 to 1.
+    pub thick: f32 = 0.55
+}
+
+/// Paints them over a world `wide` by `high` under `camera`, over the box that shows the land. `noise` is a square picture that
 /// repeats, `side` pixels a side: how bright the heads of the clouds are in its red, how high they stand in its green, and in
 /// its blue how torn their rims are. The example's is made by `scripts/wilds.mjs`.
 pub fn clouds<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, noise: str, sky: life.Clouds, wide: f32, high: f32, camera: ui.Zoom,
-    light: life.Sky, drift: f32 = 1.0, side: u32 = 1024u32) {
+    light: life.Sky, drift: life.Drift = life.Drift {}, side: u32 = 1024u32) {
     let numbers = light.numbers()
-    for x in [drift, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
+    for x in [drift.much, drift.few, 1.0f32 / std.num.max<f32>(drift.large, 0.01), drift.thick] { numbers.push(x) }
     let draw = ui.Draw {
         shader: life.clouds_shader(), vertices: ui.View.held(v, sky.points), indices: ui.View.held(v, sky.indices)
         textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers
     }
-    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [move draw], camera: .Some(camera), wide, high: high * life.DEEP, moving: if drift > 0.0 { 30u32 } else { 0u32 }, taps: false, coarser: true, dots: 1.0 })
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [move draw], camera: .Some(camera), wide, high: high * life.DEEP, moving: if drift.much > 0.0 { 30u32 } else { 0u32 }, taps: false, coarser: true, dots: 1.0 })
 }

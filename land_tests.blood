@@ -229,7 +229,7 @@ test "a shape is drawn first when it is whole, and after the ground when it is f
         let .Shape(one) = life.stands_for(s, w.sprites[i], i) else { assert false; return }
         p.put(w, one, if i == 1u64 { 0.5 } else { 1.0 }, i == 2u64)
     }
-    assert p.whole[0u64].len() == 44u64 && p.faded[0u64].len() == 44u64 && p.cut[0u64].len() == 88u64
+    assert p.whole[0u64].len() == 56u64 && p.faded[0u64].len() == 56u64 && p.cut[0u64].len() == 112u64
 }
 
 priv const PAINTED: u64 = 48u64
@@ -274,4 +274,70 @@ test "a square is packed even when the step is spent" {
     let rounds = 0u64
     while p.lacks(world, WHOLE) { p.face(sheet(), world, WHOLE, 9u64); rounds += 1u64; assert rounds < 80u64 }
     assert rounds > 30u64
+}
+
+test "a shape answers a hand, unless its pieces are on their way" {
+    let s = life.Sprite { cut: tree(), x: 1.0, y: 2.0, begun: 3.0, answers: .Comes(4.0, 5.0) }
+    let still: Vec<u8> = []
+    life.shape_record(mut still, s, life.white(), false, 1.0)
+    let last = [life.number(still.view_of(), k) for k in 10..14u64]
+    assert last[0u64] == 0.0 && last[1u64] == 4.0 && last[2u64] == 4.0 && last[3u64] == 5.0
+    let built: Vec<u8> = []
+    life.shape_record(mut built, life.Sprite { moves: .Together, ..s }, life.white(), true, 1.0)
+    assert life.number(built.view_of(), 10u64) == 1.0 && life.number(built.view_of(), 11u64) == 0.0
+}
+
+test "an app's own shaders paint its shapes, in the order that Life's do" {
+    let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
+    s.shape(tree(), "hall")
+    s.done()
+    s.shader = .Some(life.shade_shader())
+    s.cut = .Some(life.clouds_shader())
+    let p = life.Piles.new(s)
+    for cut in [false, true] {
+        let draws: Vec<ui.Draw> = []
+        life.shape_draws(mut draws, s, p, 1.0, [], cut)
+        assert draws.len() == 1u64 && draws[0u64].shader.id == (if cut { life.clouds_shader().id } else { life.shade_shader().id })
+    }
+}
+
+/// What the record of one sprite says of how it goes from afar.
+priv fn goes(s: life.Sprite) -> u32 {
+    let out: Vec<u8> = []
+    life.record(mut out, s, 1.0)
+    life.word(out.view_of(), 11u64) >> 16u32
+}
+
+test "the shadow of what goes from afar goes with it" {
+    let s = life.Sprite { cut: tree(), x: 0.0, y: 0.0, flat: true, shadow: true }
+    assert goes(life.Sprite { afar: .Goes, ..s }) == 65534u32 && goes(s) == 0u32
+}
+
+/// Figures on a floor of their own; the second model paints its shadows by themselves.
+struct Floor { models: Vec<life.Model> = floor_models() }
+
+priv fn floor_models() -> Vec<life.Model> {
+    let two: Vec<life.Model> = [life.Model.asset(life.sprites_shader(), "one", "asset:paint.png", 64u32), life.Model.asset(life.sprites_shader(), "two", "asset:paint.png", 64u32)]
+    two[1u64].faded = .Some(life.sprites_shader())
+    two
+}
+
+impl ui.App<Msg> for Floor {
+    fn draw(s: Self, mut v: ui.View<Msg>) {
+        let one = life.Figure { shape: 0u32, x: 10.0, y: 10.0, to_x: 20.0, to_y: 10.0, secs: 1.0, size: 7.0, way: 0.0, to_way: 0.0, act: 1.0, phase: 0.0, rate: 1.0, go: 0.0, was_act: 0.0, was_phase: 0.0, was_go: 0.0, gone: 1.0 }
+        let camera = life.eye(mut v, 4.0, 0.2, 400.0, 400.0)
+        life.figures(mut v, "floor", ui.Box.fill(), s.models, [one, life.Figure { shape: 1u32, ..one }], 400.0, 400.0, camera, life.Sky {}.shine())
+    }
+    fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
+    fn on(mut s: Self, _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
+}
+
+test "a figure on a floor has its shadow with it, or in a draw of its own" {
+    let p = testing.phone<Msg>()
+    let app = Floor {}
+    p.show(mut app)
+    p.wait(mut app, 0.5)
+    let sizes = [run.len() for run in records(p, true)]
+    // Fourteen words and a colour a record: both of the first model together, then the shadow and the body of the second.
+    assert p.check(sizes.len() == 3u64 && sizes[0u64] == 2u64 * sizes[1u64] && sizes[1u64] == sizes[2u64], "${sizes.len()} runs")
 }

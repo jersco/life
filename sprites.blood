@@ -102,6 +102,8 @@ pub struct Sprite {
     pub begun: f32 = 0.0
     pub spread: f32 = 0.0
     pub moves: life.Pieces = .Not
+    /// And how all of it answers from `begun` on, if its pieces do not move.
+    pub answers: life.Answer = .Still
 }
 
 /// What shows who is chosen: a ring under somebody, the edge of a lot, where they are bound, an arrow over it; what a mouse is
@@ -131,6 +133,11 @@ pub enum Afar { Stays, Goes, Grows }
 /// all of it goes into the ground.
 @derive(Copy, Eq)
 pub enum Pieces { Not, Together, Apart, Down }
+
+/// How a shape answers a hand, each once and in about half a second: it gives under a touch and springs back; it pops up,
+/// done; it shakes, for no; or it comes to where it stands from so far off, across and down, as what is carried does.
+@derive(Copy)
+pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32) }
 
 /// A light on the ground at `x`, `y`: how far it reaches, in the world's points, and how strong it is, about 1.
 @derive(Copy)
@@ -381,7 +388,7 @@ fn record(mut out: Vec<u8>, s: life.Sprite, px: f32) {
     // The upper half says how far it is turned; its last two numbers, what becomes of it from afar.
     let high = match s.afar { .Grows => 65535u32, .Goes => 65534u32, .Stays => std.num.min<u32>(life.share(s.turn).to_u32(), 65533u32) }
     out.push_u32_le((if s.glows { GLOWS } else { 0u32 }) | (if s.sways { SWAYS } else { 0u32 }) | (if s.about_middle { MIDDLE } else { 0u32 }) | (if s.dusty { DUSTY } else { 0u32 })
-        | (if s.late { LATE } else { 0u32 }) | (life.byte_of(s.dark / 2.5, 255.0) << 8u32) | (if s.flat { LIES } else { 0u32 }) | (if s.mark != .Not { MARK | (life.mark_number(s.mark) << 16u32) } else if s.shadow { SHADOW } else { high << 16u32 }))
+        | (if s.late { LATE } else { 0u32 }) | (life.byte_of(s.dark / 2.5, 255.0) << 8u32) | (if s.flat { LIES } else { 0u32 }) | (if s.mark != .Not { MARK | (life.mark_number(s.mark) << 16u32) } else if s.shadow { SHADOW | (if s.afar == .Goes { 65534u32 << 16u32 } else { 0u32 }) } else { high << 16u32 }))
 }
 
 /// What lies flat, and what stands still, each from the far end of the world to the near: `y`, and among those level with

@@ -224,7 +224,8 @@ fn herd_faces(way: f32, n: vec3<f32>) -> vec3<f32> {
 fn herd_place(s: Roamer, r: Roamed, p: vec3<f32>, lift: f32) -> vec3<f32> {
     let g = herd_ground(s, r.at, herd_faces(r.way, p).xy);
     let high = g.z + lift + p.y * s.place.w / 33.94 * 29.394;
-    return vec3<f32>(on_screen(g.xy) - vec2<f32>(0.0, high * door.zoom), how_deep(g.xy, high));
+    // A little nearer than the ground it stands on, which is painted after it.
+    return vec3<f32>(on_screen(g.xy) - vec2<f32>(0.0, high * door.zoom), how_deep(g.xy, high + 0.3));
 }
 // ---- End of the herd.
 

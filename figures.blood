@@ -96,10 +96,10 @@ priv fn Figure.words(f: life.Figure) -> [f32; 21] {
 }
 
 /// The records of all of one shape, `since` seconds after they were declared: their shadows, and then themselves.
-fn posed(note: [u8], shape: u32, since: f32, from: u64 = 0) -> Vec<u8> {
+fn posed(note: [u8], shape: u32, since: f32, from: u64 = 0, to: u64 = 2) -> Vec<u8> {
     let out: Vec<u8> = []
     let n = life.word(note, 1u64).to_u64()
-    for pass in from..2u64 {
+    for pass in from..to {
         for i in 0..n {
             let at = BEFORE + i * WORDS
             let w: Vec<f32> = [life.number(note, at + k) for k in 0..WORDS]
@@ -150,21 +150,27 @@ priv fn some_faded(note: [u8], k: u32) -> bool {
     false
 }
 
-/// One draw for each of `shapes` that somebody has. With `shades` each throws its own shadow, on a flat floor.
+/// The draws of `shapes` that somebody has, one for each. With `shades` each throws its own shadow, on a flat floor: in the
+/// same draw, or in one before it if its model has a shader for that.
 fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.Model>, note: [u8], shine: life.Shine, shades: bool) {
+    let numbers: Vec<f32> = []
+    for x in shine.light { numbers.push(x) }
+    for x in shine.key { numbers.push(x) }
+    for x in shine.toward { numbers.push(x) }
+    for x in [0.0f32, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
     for which in life.shown(note) {
         let k = which.to_u64()
-        let numbers: Vec<f32> = []
-        for x in shine.light { numbers.push(x) }
-        for x in shine.key { numbers.push(x) }
-        for x in shine.toward { numbers.push(x) }
-        for x in [0.0f32, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
-        let shader = if shapes[k].faded is .Some(own) && (shades || life.some_faded(note, which)) { life.copied(own) } else { life.copied(shapes[k].shader) }
-        draws.push(ui.Draw {
-            shader, records: ui.Kept.of(life.posed(note, which, 0.0, if shades { 0u64 } else { 1u64 }).view_of())
-            vertices: ui.View.held(v, shapes[k].points), indices: ui.View.held(v, shapes[k].indices)
-            textures: [ui.Texture { source: shapes[k].source.clone(), wide: shapes[k].side, high: shapes[k].side, across: 1u32, down: 1u32 }], numbers, written: true
-        })
+        let two = shades && shapes[k].faded is .Some(_)
+        if two { draws.push(life.figure_draw(v, shapes[k], life.posed(note, which, 0.0, 0u64, 1u64), numbers, true)) }
+        draws.push(life.figure_draw(v, shapes[k], life.posed(note, which, 0.0, if shades && !two { 0u64 } else { 1u64 }), numbers, life.some_faded(note, which)))
+    }
+}
+
+priv fn figure_draw<Msg>(v: ui.View<Msg>, m: life.Model, records: Vec<u8>, numbers: Vec<f32>, faded: bool) -> ui.Draw {
+    ui.Draw {
+        shader: if faded && m.faded is .Some(own) { life.copied(own) } else { life.copied(m.shader) }, records: ui.Kept.of(records.view_of())
+        vertices: ui.View.held(v, m.points), indices: ui.View.held(v, m.indices)
+        textures: [ui.Texture { source: m.source.clone(), wide: m.side, high: m.side, across: 1u32, down: 1u32 }], numbers: numbers.clone(), written: true
     }
 }
 
@@ -172,6 +178,8 @@ fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.
 /// `tilted` says that `camera` is a land's (`life.eye`).
 pub fn figures<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, list: Vec<life.Figure>, wide: f32, high: f32, camera: ui.Zoom, shine: life.Shine, tilted: bool = false) {
     let note = life.note_of_figures(list, shapes.len())
+    // Which of them have a draw for their shadow, for `frame`.
+    for i in 0..shapes.len() { note.push(if shapes[i].faded is .Some(_) { 1u8 } else { 0u8 }) }
     let draws: Vec<ui.Draw> = []
     life.figure_draws(v, mut draws, shapes, note.view_of(), shine, true)
     let _ = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false, depth: true, note })
@@ -196,8 +204,17 @@ fn frame_figures(mut f: ui.Frame, i: u64) {
     let since = ui.Frame.since(f, i).to_f32()
     if ui.Frame.note(f, i).len() < BEFORE * 4u64 || life.word(ui.Frame.note(f, i), 0u64) != FIGURES { return }
     let shown = life.shown(ui.Frame.note(f, i))
-    for k in 0..shown.len() {
-        let records = life.posed(ui.Frame.note(f, i), shown[k], since)
-        ui.Frame.write(mut f, i, k, records.view_of())
+    let last = (BEFORE + life.word(ui.Frame.note(f, i), 1u64).to_u64() * WORDS) * 4u64
+    let at = 0u64
+    for which in shown {
+        let two = ui.Frame.note(f, i)[last + which.to_u64()] == 1u8
+        if two {
+            let under = life.posed(ui.Frame.note(f, i), which, since, 0u64, 1u64)
+            ui.Frame.write(mut f, i, at, under.view_of())
+            at += 1u64
+        }
+        let records = life.posed(ui.Frame.note(f, i), which, since, if two { 1u64 } else { 0u64 })
+        ui.Frame.write(mut f, i, at, records.view_of())
+        at += 1u64
     }
 }

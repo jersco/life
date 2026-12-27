@@ -115,7 +115,7 @@ fn how_deep(p: vec2<f32>, lift: f32) -> f32 {
 const MEADOW_ZOOM: f32 = 0.45; // below this zoom of the eye only the grade of the meadow is worked out, no patches
 const MEADOW_FULL: f32 = 0.9; // and from this one its patches are all there: they come in little by little
 const MEADOW_SAT: f32 = 0.80; // 0..1 how much of grass's own colour stays: a quarter less than painted
-const MEADOW_DIM: f32 = 0.86; 
+const MEADOW_DIM: f32 = 0.86;
 const PATCH_WIDE: f32 = 27.0; // 15..60 how broad the meadow patches are, in points over the grain's own size
 const PATCH_FINE: f32 = 6.0; // 4..12 the smaller break-up inside them, likewise
 const PATCH_WIDTH: f32 = 0.65; // 0.5..0.8 how much the broad patches weigh against the smaller ones

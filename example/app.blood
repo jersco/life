@@ -77,6 +77,8 @@ pub fn App.update(mut s: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tapped(tap) => {
             let what: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(i) { if s.world.sprites[i].cut == life_example.HUT { "A hut" } else { "A tree" } } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
             s.said = what
+            // A hut gives under a finger.
+            if tap.sprite is .Some(i) { s.world.sprites[i].begun = (tap.time % 3600.0).to_f32(); s.world.sprites[i].answers = .Gives }
             s.chosen = if tap.sprite is .Some(i) && s.world.sprites[i].cut == life_example.HUT { .Some(i) } else { .None }
             if s.hero.goes_to(tap.x, tap.y, tap.time) { cmds.after(BEAT, .Beat) }
         }

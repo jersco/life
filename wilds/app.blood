@@ -59,7 +59,7 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
             let camera = life.eye(mut v, 4.0, 0.16, wide, high, .Some((wide / 2.0, high / 2.0)))
             let show = life.Show { light, layers: [life.Layer { sheet: wilds.sheet(), world: s.goal(), lit: false }], dots: 2.0, from: s.all.ground.from(), coarse: s.all.ground.coarse(camera.scale.x) }
             let seen = life.land(mut v, "land", ui.Box.fill(), s.all.ground.mesh, wilds.sheet(), s.all.woods, s.all.packed, camera, show)
-            life.clouds(mut v, "clouds", ui.Box.fill(), "asset:clouds.png", s.all.clouds, wide, high, camera, light, 1.0, 256u32)
+            life.clouds(mut v, "clouds", ui.Box.fill(), "asset:clouds.png", s.all.clouds, wide, high, camera, light, life.Drift {}, 256u32)
             // Something in view is still to be made: `on` makes some of it, and `draw` asks again.
             if seen.view is .Some(view) && (s.all.ground.lacks(view) || s.all.packed.lacks(s.all.woods, view)) { v.answer(.Viewed(view)) }
             if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }

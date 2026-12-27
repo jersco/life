@@ -183,14 +183,15 @@ if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
 
 Clouds go over the box of the land, with its camera: `life.clouds(mut v, "clouds", ui.Box.fill(), "asset:clouds.png", sky, wide,
 high, camera, light)`. `life.Clouds.of` takes how closed they are at the crossings of a grid, one every four tiles or so. They are
-painted with a picture of chance of yours; `scripts/wilds.mjs` makes one.
+painted with a picture of chance of yours; `scripts/wilds.mjs` makes one. `life.Drift` says how those that pass over the open land
+look: how few, how large, how thick.
 
 ## Ways round what stands in the way
 
 `life.ways` lies in `ways/` and has no dependencies. In the `deps` of the package that has your rules:
 
 ```blood
-Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.5.0", path: "ways" } }
+Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.7.0", path: "ways" } }
 ```
 
 and then `vein update life.ways`. Write the address as `vein add` writes that of Life, without `.git`: the two must be the same.
@@ -222,7 +223,8 @@ mix the numbers of two for what lies between. Under a sky
 
 A shader cannot name another file, so what yours share with Life's is copied into them: put the marks `// ---- The light:`
 and `// ---- End of the light.` where a part is to be, and run `node path/to/life/scripts/parts.mjs FOLDER`. After a new
-version of Life, run it again. The parts are
+version of Life, run it again. A part of your own works the same way: `NAME.part.wgsl.txt` in that folder goes between the
+marks `// ---- The NAME:` and `// ---- End of the NAME.` The parts of Life are
 
 | Mark | Gives you | Needs |
 | --- | --- | --- |
@@ -248,6 +250,18 @@ sprite has that cut. `scripts/hut.mjs` makes the example's, and is short. A corn
 
 The `.i` file is its triangles, three u16 each, anticlockwise from outside. The stuffs are squares of one picture, with how high
 each place is in the alpha.
+
+What a shape does is a matter of its sprite: `moves` takes its pieces together or apart, and `answers` is for a hand. It
+`.Gives` when it is touched, `.Pops` when it is done, `.Shakes` for no, and `.Comes(x, y)` from there while it is carried:
+
+```blood
+.Tapped(tap) => if tap.sprite is .Some(i) { s.world.sprites[i].begun = (tap.time % 3600.0).to_f32(); s.world.sprites[i].answers = .Gives }
+```
+
+Set it back to `.Still` when you like: while one answers, the land is painted 60 times a second.
+
+If your shapes need more than Life's shaders have, crops that sway or glass, give `Shapes.shader` and `Shapes.cut` your own.
+Begin with copies of `shapes.wgsl` and `shapes_cut.wgsl`; who is drawn when, and with what, stays Life's.
 
 ## People, herds and heroes
 
@@ -289,9 +303,16 @@ seen through: water and soft edges, shadows, whatever is faded, pictures. You ne
 
 - Set the paints of a `life.Ground` before the first piece is put.
 - Give a crowd's shadow its own shader, as above.
-- Give a model whose figures fade a second shader, `Model.faded`; `shader` then need not `discard` for it.
+- Give a model whose figures fade, or throw shadows of their own, a second shader, `Model.faded`; `shader` then need not
+  `discard` for it.
 
 A `life.Mesh` whose pieces you number yourself is painted in the order of their numbers, as it always was.
+
+## Coming from 0.6
+
+- `drift` of `life.clouds` is a `life.Drift`: how much, how few, how large and how thick. Without it they are smaller, fewer and
+  thinner than they were; as before is `life.Drift { few: 0.5, large: 2.82, thick: 0.92 }`.
+- A shape's record is 56 bytes, not 44: after 1 for red stone come how it answers and two numbers for that.
 
 ## Coming from 0.3
 

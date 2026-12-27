@@ -1,6 +1,6 @@
 /// Ways round what stands in the way, over squares. No screen, clock or network: an app and its server may both have it.
 Package {
     name: "life.ways"
-    version: "0.5.0"
+    version: "0.7.0"
     deps: []
 }
