@@ -1,4 +1,4 @@
 Package {
     name: "siege"
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "vein", allow_ffi: true }, Dep { name: "native", allow_ffi: true }, Dep { name: "testing", allow_ffi: true }, Dep { name: "life", allow_ffi: true }, Dep { name: "osmosis", source: .Git { url: "https://github.com/jersco/osmosis.git", rev: "244cb3f1bbfc17e29db08c0afcec5d8eacc73e75", path: "pkg/osmosis" } }]
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "vein", allow_ffi: true }, Dep { name: "native", allow_ffi: true }, Dep { name: "testing", allow_ffi: true }, Dep { name: "life", allow_ffi: true }, Dep { name: "osmosis", source: .Git { url: "https://github.com/jersco/osmosis.git", tag: "v0.1.0", path: "pkg/osmosis" } }]
 }

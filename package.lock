@@ -4,7 +4,8 @@ Lock {
       name: "osmosis"
       url: "https://github.com/jersco/osmosis.git"
       version: "0.1.0"
-      commit: "244cb3f1bbfc17e29db08c0afcec5d8eacc73e75"
+      ref: "refs/tags/v0.1.0"
+      commit: "69492032b8410c30c6b6ceb7628b30291118ef68"
       hash: "blake3:8a5b3558f9ac5cfcd553ce558a38a36d847898e1d442f93a4637b482dd038ce3"
       path: "pkg/osmosis"
     }
