@@ -8,7 +8,7 @@ priv const HEAD: u64 = 8u64
 priv const CUT: u64 = 4u64
 priv const BEND: u64 = 5u64
 /// Before the cut that a walker stands as.
-priv const WALK: u64 = 31u64
+priv const WALK: u64 = 38u64
 /// `Walk.back` when there is none.
 priv const NEVER: u32 = 0xFFFF_FFFFu32
 
@@ -29,6 +29,8 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
         let since = w.off_since.to_bits()
         out.push_u32_le((since & 0xFFFFFFFFu64).to_u32())
         out.push_u32_le((since >> 32u64).to_u32())
+        let faced = w.faced_at.to_bits()
+        for x in [w.stay.to_bits(), w.rest.to_bits(), w.work, w.idle, w.faced.to_bits(), (faced & 0xFFFFFFFFu64).to_u32(), (faced >> 32u64).to_u32()] { out.push_u32_le(x) }
         life.put_cut(mut out, s.cut)
     }
     for b in world.bends {
@@ -68,6 +70,8 @@ fn walking(note: [u8]) -> Option<life.Walking> {
             topple: life.number(note, at + 19u64), fade: life.number(note, at + 20u64), swell: life.number(note, at + 21u64)
             off_x: life.number(note, at + 25u64), off_y: life.number(note, at + 26u64), off_lift: life.number(note, at + 27u64)
             off_secs: life.number(note, at + 28u64), off_since: f64.from_bits(life.word(note, at + 29u64).to_u64() | (life.word(note, at + 30u64).to_u64() << 32u64))
+            stay: life.number(note, at + 31u64), rest: life.number(note, at + 32u64), work: life.word(note, at + 33u64), idle: life.word(note, at + 34u64)
+            faced: life.number(note, at + 35u64), faced_at: f64.from_bits(life.word(note, at + 36u64).to_u64() | (life.word(note, at + 37u64).to_u64() << 32u64))
         })
         at += WALK + CUT
     }
