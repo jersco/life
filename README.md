@@ -34,11 +34,14 @@ own through Vein's door (`View.door`). It knows nothing of physics. That is
 
 ## What it needs
 
-[Vein](https://github.com/jersco/vein) 0.5.21 or later. In your app's folder:
+This is Life 0.8, which needs [Vein](https://github.com/jersco/vein) as its `main` is now, newer than 0.5.23. Clone both beside your
+app, and in your app's folder:
 
 ```sh
-vein add github.com/jersco/life
+../vein/vein add ../life
 ```
+
+With a released Vein, `vein add github.com/jersco/life` brings the newest Life that has a version tag, which that Vein can build.
 
 ## Where it stands
 
@@ -192,7 +195,7 @@ look: how few, how large, how thick.
 `life.ways` lies in `ways/` and has no dependencies. In the `deps` of the package that has your rules:
 
 ```blood
-Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.8.0", path: "ways" } }
+Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.7.0", path: "ways" } }
 ```
 
 and then `vein update life.ways`. Write the address as `vein add` writes that of Life, without `.git`: the two must be the same.

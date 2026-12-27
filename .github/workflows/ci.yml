@@ -2,8 +2,7 @@ name: ci
 on: [push, pull_request]
 permissions:
   contents: read
-env:
-  VEIN: 0.5.21
+# Vein's own main: what Life builds on may not be in a release yet.
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -14,7 +13,9 @@ jobs:
         with:
           node-version: 24
       - name: Install Vein
-        run: curl -fsSL "https://github.com/jersco/vein/releases/download/v$VEIN/install.sh" | sh -s -- "$VEIN"
+        run: |
+          git clone -q --depth 1 https://github.com/jersco/vein "$HOME/vein"
+          echo "$HOME/vein" >>"$GITHUB_PATH"
       - run: vein check
       - run: vein test
       - run: vein build life_example web
@@ -28,7 +29,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Install Vein
-        run: curl -fsSL "https://github.com/jersco/vein/releases/download/v$VEIN/install.sh" | sh -s -- "$VEIN"
+        run: |
+          git clone -q --depth 1 https://github.com/jersco/vein "$HOME/vein"
+          echo "$HOME/vein" >>"$GITHUB_PATH"
       - name: Add life to a new app
         run: |
           vein new land
