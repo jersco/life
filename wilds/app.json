@@ -1,0 +1,10 @@
+{
+  "name": "Wilds",
+  "bundle": "com.example.wilds",
+  "fonts": [
+    {
+      "file": "assets/fonts/Inter.ttf",
+      "family": "Inter"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+/// Clouds that lie over what nobody has seen. They are a surface of their own over everything that stands, made of
+/// one noise at several sizes that slide over each other, and lit as heaps are.
+namespace life
+
+/// The clouds over a land: how closed they are at the crossings of a grid. Keep it in your state; the screen has it once.
+pub struct Clouds { points: ui.Kept, indices: ui.Kept }
+
+/// The clouds at a crossing of their grid: where it is in the world's points, how closed they are there, and how much mist
+/// gathers under them, both 0 to 1.
+@derive(Copy)
+pub struct Cover { pub x: f32, pub y: f32, pub cover: f32, pub mist: f32 = 0.0 }
+
+/// Clouds over a grid `across` by `down` crossings, row by row. At most 65,536 crossings; one every four tiles will do.
+pub fn Clouds.of(across: u64, down: u64, crossings: Vec<life.Cover>) -> life.Clouds {
+    let points: Vec<u8> = Vec.with_capacity<u8>(crossings.len() * 16u64)
+    for c in crossings {
+        points.push_u32_le(c.x.to_bits())
+        points.push_u32_le(c.y.to_bits())
+        points.push_u32_le(c.cover.to_bits())
+        points.push_u32_le(c.mist.to_bits())
+    }
+    let indices: Vec<u8> = Vec.with_capacity<u8>(across * down * 12u64)
+    for j in 0..down.saturating_sub(1u64) {
+        for i in 0..across.saturating_sub(1u64) {
+            let a = j * across + i
+            for k in [a, a + 1u64, a + across, a + across, a + 1u64, a + across + 1u64] { indices.push_u16_le(k.to_u16()) }
+        }
+    }
+    life.Clouds { points: ui.Kept.of(points.view_of()), indices: ui.Kept.of(indices.view_of()) }
+}
+
+/// Paints them over a world `wide` by `high` under `camera`, over the box that shows the land. With `drift`, 0 to 1, some go
+/// over the open land as well: their shadows from near by, and themselves from high up. `noise` is a square picture that
+/// repeats, `side` pixels a side: how bright the heads of the clouds are in its red, how high they stand in its green, and in
+/// its blue how torn their rims are. The example's is made by `scripts/wilds.mjs`.
+pub fn clouds<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, noise: str, sky: life.Clouds, wide: f32, high: f32, camera: ui.Zoom,
+    light: life.Sky, drift: f32 = 1.0, side: u32 = 1024u32) {
+    let numbers = light.numbers()
+    for x in [drift, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
+    let draw = ui.Draw {
+        shader: life.clouds_shader(), vertices: ui.View.held(v, sky.points), indices: ui.View.held(v, sky.indices)
+        textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers
+    }
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [move draw], camera: .Some(camera), wide, high: high * life.DEEP, moving: if drift > 0.0 { 30u32 } else { 0u32 }, taps: false, coarser: true, dots: 1.0 })
+}

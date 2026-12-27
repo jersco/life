@@ -1,0 +1,25 @@
+/// Uses the wilds the way a person does. `vein test` runs it.
+namespace wilds.app_tests
+
+test "the ground in view is made piece by piece, and then nothing more is asked for" {
+    let p = testing.phone<wilds.Msg>()
+    let app = wilds.App { system: p.system }
+    p.show(mut app)
+    p.wait(mut app, 4.0)
+    let made = app.all.ground.held().len()
+    assert p.check(made > 1u64 && made < 60u64, "$made pieces")
+    assert app.all.ground.from() > 0u32
+    let drawn = p.work()
+    p.wait(mut app, 1.0)
+    assert p.work().since(drawn).draws() == 0u64
+}
+
+test "a tap says what lies there, and the clouds part" {
+    let p = testing.phone<wilds.Msg>()
+    let app = wilds.App { system: p.system }
+    p.show(mut app)
+    p.wait(mut app, 1.0)
+    p.tap_at(mut app, 150.0, 300.0)
+    assert app.all.seen.len() == 2u64
+    assert p.sees(app.here())
+}

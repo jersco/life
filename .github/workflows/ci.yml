@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions:
   contents: read
 env:
-  VEIN: 0.5.17
+  VEIN: 0.5.21
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -19,6 +19,7 @@ jobs:
       - run: vein test
       - run: vein build life_example web
       - run: vein build siege web
+      - run: vein build wilds web
 
   # As somebody else would use it: a new app, and this commit added by its address.
   added:

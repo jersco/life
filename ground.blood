@@ -1,0 +1,226 @@
+/// The ground of a land too large to make at once: a `life.Mesh` in pieces, made near what the camera looks at and let go
+/// behind it, coarser the farther out one looks. Life says which pieces are to be made and which go; what lies on them is
+/// the app's.
+///
+///     // In your `on`, when `life.land` says what is in view and `ground.lacks` it:
+///     .Viewed(view) => for a in s.ground.wants(view) { s.ground.put(a, my_piece(a)) }
+///
+/// `draw` runs again after that, and as long as something is lacking, so the finest pieces come one a frame.
+namespace life
+
+/// Squares along a side of a piece. A square of the finest is half a tile, and of each coarser level twice the last.
+priv const CELLS: u64 = 32u64
+priv const COARSEST: u64 = 5u64
+/// How coarse the sheet of the whole land is that lies under everything, and what its pieces' numbers stay under. It is
+/// painted only while the eye flies to another place, where nothing finer is made yet.
+priv const UNDER: u64 = 3u64
+priv const UNDER_ALL: u32 = 2u32 << 20u32
+
+/// A piece of the ground: the tiles it lies on, from `x`, `y` to `to_x`, `to_y`, and the squares it is made of, `across` by
+/// `down` of them, `apart` tiles wide.
+@derive(Copy)
+pub struct Area {
+    pub x: f32, pub y: f32, pub to_x: f32, pub to_y: f32
+    pub across: u64, pub down: u64, pub apart: f32
+    /// How coarse it is, 0 for the finest. From 3 on a point stands for more ground than one sees the shape of.
+    pub level: u64
+    /// What was given to `Ground.put` with it.
+    pub made: u64 = 0
+    number: u32 = 0
+}
+
+/// How many points it has: the corners of its squares, row by row.
+pub fn Area.points(a: life.Area) -> u64 { (a.across + 1u64) * (a.down + 1u64) }
+
+/// Where point `i` of it is, in tiles.
+pub fn Area.place(a: life.Area, i: u64) -> (f32, f32) {
+    let row = a.across + 1u64
+    (a.x + (i % row).to_f32() * a.apart, a.y + (i / row).to_f32() * a.apart)
+}
+
+/// The patches of the piece from what each layer does at each of its points: `layers` has a run of numbers for each paint,
+/// 0 where the layer does not show, 1 where it does, and 2 where it hides whatever lies under it. A layer is over those
+/// before it. `point` makes point `i` of layer `n`, and is asked only for what is painted: nothing nobody sees.
+pub fn Area.patches(a: life.Area, layers: Vec<Vec<u8>>, point: |u64, u64| -> life.Point) -> Vec<life.Patch> {
+    let row = a.across + 1u64
+    let patches: Vec<life.Patch> = []
+    if a.across == 0u64 || a.down == 0u64 { return patches }
+    // The highest layer that hides the others, for each square.
+    let over: Vec<u64> = Vec.with_capacity<u64>(a.across * a.down)
+    for j in 0..a.down {
+        for i in 0..a.across {
+            let at = j * row + i
+            let top = 0u64
+            for n in 0..layers.len() {
+                if layers[n][at] == 2u8 && layers[n][at + 1u64] == 2u8 && layers[n][at + row] == 2u8 && layers[n][at + row + 1u64] == 2u8 { top = n }
+            }
+            over.push(top)
+        }
+    }
+    let places: Vec<u16> = Vec.with_capacity<u16>(a.points())
+    for n in 0..layers.len() {
+        let points: Vec<life.Point> = []
+        let triangles: Vec<u16> = []
+        places.clear()
+        for _ in 0..a.points() { places.push(65535u16) }
+        for j in 0..a.down {
+            for i in 0..a.across {
+                if n < over[j * a.across + i] { continue }
+                let at = j * row + i
+                let square = [at, at + 1u64, at + row, at + row + 1u64]
+                if layers[n][square[0u64]] == 0u8 && layers[n][square[1u64]] == 0u8 && layers[n][square[2u64]] == 0u8 && layers[n][square[3u64]] == 0u8 { continue }
+                for k in [0u64, 1u64, 2u64, 2u64, 1u64, 3u64] {
+                    let c = square[k]
+                    if places[c] == 65535u16 {
+                        places[c] = points.len().to_u16()
+                        points.push(point(n, c))
+                    }
+                    triangles.push(places[c])
+                }
+            }
+        }
+        if triangles.len() > 0u64 { patches.push(life.Patch { paint: n.to_u32(), points: move points, triangles: move triangles }) }
+    }
+    patches
+}
+
+/// The ground of a land. Keep it in your state and give `ground.mesh` to `life.land`, with `ground.from()` and
+/// `ground.coarse(…)` for its `Show`.
+pub struct Ground {
+    /// Its paints and textures are yours to set, and to change at any time: no point is sent again. So is piece 0, which
+    /// lies under all others: an open sea.
+    pub mesh: life.Mesh = life.Mesh { wide: 0.0, high: 0.0 }
+    pub tiles: life.Tiles = life.Tiles {}
+    /// Tiles along a side of the land, and how many more are made round it.
+    size: u64 = 0
+    margin: u64 = 0
+    held: Vec<life.Area> = []
+    /// All that is looked at is made.
+    whole: bool = false
+    /// The sheet beneath is there, so no hole shows while a piece is still to come.
+    sheet: bool = false
+}
+
+/// The ground of a land of `size` tiles a side that lie as `tiles` says, in the world of `mesh`, with `margin` tiles round
+/// it. Nothing of it is made: begin with the coarse sheet under it all, `for a in ground.beneath() { ground.put(a, …) }`,
+/// which is what one sees of a place where nothing is made yet.
+pub fn Ground.new(size: u64, tiles: life.Tiles, move mesh: life.Mesh, margin: u64 = 4u64) -> life.Ground {
+    life.Ground { mesh: move mesh, tiles, size, margin }
+}
+
+priv fn span(level: u64) -> u64 { 16u64 << level }
+
+/// The number of a piece: the coarser under the finer, and of one size from the far corner toward the eye, so that
+/// what stands higher paints over what is behind it.
+priv fn numbered(level: u64, across: u64, down: u64) -> u32 { (((7u64 - level) << 21u64) + ((across + down) << 10u64) + across).to_u32() }
+
+/// How coarse pieces may be where a point of the world takes `scale` points of the screen: a square keeps some 6
+/// to 12 of them.
+priv fn level_for(scale: f32) -> u64 {
+    let need = 0.36 / std.num.max<f32>(scale, 0.0001)
+    let level = 0u64
+    while level < COARSEST && (1u64 << level).to_f32() < need { level += 1u64 }
+    level
+}
+
+/// `Show.coarse` for what is seen at `scale` (`camera.scale.x`).
+pub fn Ground.coarse(g: life.Ground, scale: f32) -> u32 { if g.whole { level_for(scale).to_u32() } else { 0u32 } }
+
+/// `Show.from`: the coarse sheet under it all is left out while there is something finer everywhere.
+pub fn Ground.from(g: life.Ground) -> u32 { if g.whole { UNDER_ALL } else { 0u32 } }
+
+priv fn Ground.along(g: life.Ground, level: u64) -> u64 { (g.size + 2u64 * g.margin + span(level) - 1u64) / span(level) }
+
+priv fn Ground.area(g: life.Ground, level: u64, across: u64, down: u64, number: u32) -> life.Area {
+    let side = span(level).to_f32()
+    let low = 0.0 - g.margin.to_f32() - 0.5
+    let end = g.size.to_f32() + g.margin.to_f32() - 0.5
+    let (x, y) = (low + across.to_f32() * side, low + down.to_f32() * side)
+    let (to_x, to_y) = (std.num.min<f32>(x + side, end), std.num.min<f32>(y + side, end))
+    let apart = 0.5 * (1u64 << level).to_f32()
+    life.Area { x, y, to_x, to_y, apart, level, number
+        across: std.num.min<u64>(std.f32.ceil((to_x - x) / apart).to_u64(), CELLS), down: std.num.min<u64>(std.f32.ceil((to_y - y) / apart).to_u64(), CELLS) }
+}
+
+/// The pieces of `level` that show in `view`, widened on every side by `grow` of its own size.
+priv fn Ground.shown(g: life.Ground, view: life.MeshView, level: u64, grow: f32) -> Vec<life.Area> {
+    // What is lifted is seen higher than it lies: ground as far as 330 points nearer the eye may show, and what lies low
+    // from a little behind.
+    let (c, d) = (std.f32.sin(view.turn * 0.017453293) * 2.0, std.f32.cos(view.turn * 0.017453293))
+    let (left, right) = (view.x - view.wide * grow + std.num.min<f32>(c * 330.0, c * -16.0), view.x + view.wide * (1.0 + grow) + std.num.max<f32>(c * 330.0, c * -16.0))
+    let (top, bottom) = (view.y - view.high * grow + std.num.min<f32>(d * 330.0, d * -16.0), view.y + view.high * (1.0 + grow) + std.num.max<f32>(d * 330.0, d * -16.0))
+    let n = g.along(level)
+    let (half, quarter) = (g.tiles.wide / 2.0, g.tiles.wide / 4.0)
+    let out: Vec<life.Area> = []
+    for down in 0..n {
+        for across in 0..n {
+            let a = g.area(level, across, down, numbered(level, across, down))
+            // The box of the diamond it covers.
+            if (a.x - a.to_y) * half - g.tiles.left > right || (a.to_x - a.y) * half - g.tiles.left < left { continue }
+            if (a.x + a.y) * quarter - g.tiles.top > bottom || (a.to_x + a.to_y) * quarter - g.tiles.top < top { continue }
+            out.push(a)
+        }
+    }
+    out
+}
+
+priv fn Ground.holds(g: life.Ground, number: u32) -> Option<u64> {
+    for i in 0..g.held.len() { if g.held[i].number == number { return .Some(i) } }
+    .None
+}
+
+/// Whether something that `view` shows is still to be made.
+pub fn Ground.lacks(g: life.Ground, view: life.MeshView) -> bool {
+    if g.size == 0u64 { return false }
+    if !g.whole { return true }
+    for a in g.shown(view, level_for(view.scale), 0.25) { if g.holds(a.number) is .None { return true } }
+    false
+}
+
+/// The pieces to make now of those that `view` shows: what is seen first and then what is near it, one at a time, or two of
+/// the coarser ones, as the sheet beneath is seen until they come. Without that sheet all that is seen comes at once. Put them
+/// all. With the last of them those left far behind, and those of another size, are let go.
+pub fn Ground.wants(mut g: life.Ground, view: life.MeshView) -> Vec<life.Area> {
+    let out: Vec<life.Area> = []
+    if g.size == 0u64 { return out }
+    let level = level_for(view.scale)
+    let at_once: u64 = if level == 0u64 { 1u64 } else { 2u64 }
+    g.whole = true
+    for near in [false, true] {
+        for a in g.shown(view, level, if near { 0.25 } else { 0.0 }) {
+            if g.holds(a.number) is .Some(_) || (for o in out { if o.number == a.number { break true } } else { false }) { continue }
+            if out.len() >= at_once && (g.sheet || near) { g.whole = false; break }
+            out.push(a)
+        }
+    }
+    if !g.whole { return out }
+    let kept = g.shown(view, level, 1.0)
+    let held: Vec<life.Area> = []
+    for h in g.held {
+        if for k in kept { if k.number == h.number { break true } } else { false } { held.push(h) }
+        else { g.mesh.remove(h.number) }
+    }
+    g.held = held
+    out
+}
+
+/// The coarse sheet of the whole land that lies under everything, in its pieces.
+pub fn Ground.beneath(g: life.Ground) -> Vec<life.Area> {
+    let n = g.along(UNDER)
+    let out: Vec<life.Area> = []
+    for down in 0..n { for across in 0..n { out.push(g.area(UNDER, across, down, (1024u64 + down * n + across).to_u32())) } }
+    out
+}
+
+/// Puts the piece `a` of the ground, or puts it anew. `made` is a number of your own for what it was made of, if that can change:
+/// then `for a in ground.held() { if my_number(a) != a.made { ground.put(a, my_piece(a), my_number(a)) } }` makes what
+/// changed and nothing else.
+pub fn Ground.put(mut g: life.Ground, a: life.Area, patches: Vec<life.Patch>, made: u64 = 0u64) {
+    let beneath = a.number < UNDER_ALL
+    g.mesh.put(a.number, patches, if beneath { 6u32 } else { a.level.to_u32() })
+    if beneath { g.sheet = g.sheet || a.number >= 1024u32; return }
+    if g.holds(a.number) is .Some(i) { g.held[i].made = made } else { g.held.push(life.Area { made, ..a }) }
+}
+
+/// The pieces that are made, but for the sheet beneath.
+pub fn Ground.held(g: life.Ground) -> Vec<life.Area> { g.held.clone() }

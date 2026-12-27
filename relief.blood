@@ -1,0 +1,489 @@
+/// The lie of a land: how high it is at any place, though the rules say it by tiles. Shores lie low, open country swells and
+/// sinks, and rock becomes mountains: how far inside the rock a place is says how high it may stand, and ridges and gullies are
+/// cut into that. With it comes what the light needs: from how high the sun reaches a place, and how much of the sky it sees.
+/// All is worked out once, on a grid of half tiles, when a land is opened.
+///
+/// The eye looks down on a land at a slant, and a finger must reach whatever it sees. So nothing anyone could walk on
+/// ever hides behind a mountain: rock stands only as high as it lies deep in its range (`keep_open`). Within a range one
+/// ridge may well stand before another.
+///
+/// Heights are in steps: water lies at 1 and open land at about 2, which is where a lift is 0.
+namespace life
+
+/// Tiles of water kept round a land.
+priv const PAD: u64 = 12u64
+/// One step of height, in tiles.
+pub const RISE: f32 = 0.2424
+/// The most a place may stand above the one half a tile behind it, in steps. At 0.84 it would be seen edge on.
+priv const OPEN: f32 = 0.80
+/// How far the horizon table goes, as the tangent of the sun's height: what is over it is over it.
+priv const STEEPEST: f32 = 2.5
+
+/// What the rules say of a tile: how high it is in steps, and whether it is water or rock. Hills are steps 3 to 6 or so; how
+/// high rock stands is found, not said.
+@derive(Copy)
+pub struct Tile { pub high: f32 = 2.0, pub water: bool = false, pub rock: bool = false }
+
+/// How mountains are made. The numbers are those of a range one crosses in a minute; every one may be left as it is.
+@derive(Copy)
+pub struct Rock {
+    /// Great peaks, and small ones between them: tiles from one to the next, and how high they are for the room they have.
+    pub great: f32 = 10.0
+    pub great_high: f32 = 3.2
+    pub small: f32 = 5.0
+    pub small_high: f32 = 1.3
+    /// How steep the gentlest are, in steps to a tile, and how much steeper others may be.
+    pub gentle: f32 = 8.0
+    pub steeper: f32 = 5.0
+    /// The foot they stand on, and the ridges in it, as shares of the room.
+    pub foot: f32 = 0.06
+    pub foot_ridges: f32 = 0.09
+    /// Old ranges are worn round: how high they stand, and how sharp they still are, 0 to 1.
+    pub worn: f32 = 0.80
+    pub worn_sharp: f32 = 1.0
+    /// Gullies: how deep in steps, and how many tiles apart.
+    pub gullies: f32 = 3.0
+    pub gully: f32 = 4.0
+    /// How fast they rise from behind, in steps to a tile, and how high the highest may go.
+    pub behind: f32 = 1.9
+    pub most: f32 = 260.0
+}
+
+/// How a land lies. An empty one is flat.
+pub struct Relief {
+    /// Points along a side, two to a tile.
+    wide: u64 = 0
+    /// Height in steps; how high the sun must stand to be seen from here, as a tangent; and how open the sky is, 0 to 1.
+    heights: Vec<f32> = []
+    horizon: Vec<f32> = []
+    sky: Vec<f32> = []
+    /// For water, tiles out from land; for land, tiles to the nearest water. Where they are 0 it is the other.
+    pub shore: life.Field = life.Field {}
+    pub inland: life.Field = life.Field {}
+}
+
+/// Where a land's tiles lie in a world: tile 0, 0 is `left` points left of the world's corner and `top` above it (so both are
+/// mostly under 0), and each is a diamond `wide` points wide and half as high.
+@derive(Copy)
+pub struct Tiles { pub left: f32 = 0.0, pub top: f32 = 0.0, pub wide: f32 = 48.0 }
+
+/// Where the middle of tile `tx`, `ty` is in the world, or a place between tiles.
+pub fn Tiles.place(t: life.Tiles, tx: f32, ty: f32) -> (f32, f32) { ((tx - ty) * (t.wide / 2.0) - t.left, (tx + ty) * (t.wide / 4.0) - t.top) }
+
+/// The place in tiles at `x`, `y` of the world laid flat. A half more and it rounds down to its tile.
+pub fn Tiles.at(t: life.Tiles, x: f32, y: f32) -> (f32, f32) {
+    let (a, b) = ((x + t.left) / (t.wide / 2.0), (y + t.top) / (t.wide / 4.0))
+    ((a + b) / 2.0, (b - a) / 2.0)
+}
+
+/// How far what stands `high` steps high is lifted, in the world's points.
+pub fn Tiles.lift(t: life.Tiles, high: f32) -> f32 { (high - 2.0) * (t.wide * 0.1484375) }
+
+/// How a land of `size` tiles a side lies, `tile` saying what each is.
+pub fn Relief.of(size: u64, tile: |u64, u64| -> life.Tile, rock: life.Rock = life.Rock {}) -> life.Relief {
+    let wide = size + 2u64 * PAD
+    let n = wide * wide
+    let steps: Vec<f32> = Vec.with_capacity<f32>(n)
+    let shore: Vec<f32> = Vec.with_capacity<f32>(n)
+    let inland: Vec<f32> = Vec.with_capacity<f32>(n)
+    let inside: Vec<f32> = Vec.with_capacity<f32>(n)
+    for j in 0..wide {
+        for i in 0..wide {
+            let outside = i < PAD || j < PAD || i >= PAD + size || j >= PAD + size
+            let t = if outside { life.Tile { water: true } } else { tile(i - PAD, j - PAD) }
+            steps.push(if t.water { 1.0 } else { t.high })
+            shore.push(if t.water { 99.0 } else { 0.0 })
+            inland.push(if t.water { 0.0 } else { 99.0 })
+            inside.push(if t.rock && !t.water { 99.0 } else { 0.0 })
+        }
+    }
+    spread(mut shore, wide)
+    spread(mut inland, wide)
+    // Shores stay low, so that water lies flat; and no slope rises toward the eye faster than the ground runs away
+    // from it: nothing folds, nothing hides.
+    for j in 0..wide {
+        for i in 0..wide {
+            let at = j * wide + i
+            if inland[at] > 0.0 { steps[at] = std.num.min<f32>(steps[at], 1.2 + 1.2 * inland[at]) }
+            if i > 0u64 { steps[at] = std.num.min<f32>(steps[at], steps[at - 1u64] + 1.3) }
+            if j > 0u64 { steps[at] = std.num.min<f32>(steps[at], steps[at - wide] + 1.3) }
+        }
+    }
+    room_in(mut inside, wide, rock.behind)
+    let out = raised(wide, inside, rock, { x, y => lie(steps, wide, x, y) })
+    let corner = 0.0 - PAD.to_f32()
+    out.shore = life.Field { x: corner, y: corner, wide, of: move shore }
+    out.inland = life.Field { x: corner, y: corner, wide, of: move inland }
+    out
+}
+
+/// A table at a place in tiles, between its points.
+priv fn Relief.read(r: life.Relief, of: Vec<f32>, x: f32, y: f32) -> f32 { life.between(of, r.wide, (x + PAD.to_f32()) * 2.0, (y + PAD.to_f32()) * 2.0) }
+
+/// How high the land is at tile `x`, `y` or between tiles, in steps.
+pub fn Relief.height(r: life.Relief, x: f32, y: f32) -> f32 { if r.wide == 0u64 { 2.0 } else { r.read(r.heights, x, y) } }
+
+/// How high the sun must stand to be seen from there, as the tangent of its angle: `Point.dark` and `Sprite.dark`.
+pub fn Relief.dark(r: life.Relief, x: f32, y: f32) -> f32 { if r.wide == 0u64 { 0.0 } else { r.read(r.horizon, x, y) } }
+
+/// How much of the sky is seen from there, 0 to 1: a hollow sees less than a ridge.
+pub fn Relief.open(r: life.Relief, x: f32, y: f32) -> f32 { if r.wide == 0u64 { 1.0 } else { r.read(r.sky, x, y) } }
+
+/// How far what is at `x`, `y` of the world laid flat is lifted.
+pub fn Relief.lift(r: life.Relief, t: life.Tiles, x: f32, y: f32) -> f32 {
+    let (tx, ty) = t.at(x, y)
+    t.lift(r.height(tx, ty))
+}
+
+/// `p` stood on the land at its own place, in the shade of what is before the sun there.
+pub fn Relief.stood(r: life.Relief, t: life.Tiles, p: life.Sprite) -> life.Sprite {
+    let (tx, ty) = t.at(p.x, p.y)
+    life.Sprite { lift: p.lift + t.lift(r.height(tx, ty)), dark: r.dark(tx, ty), ..p }
+}
+
+/// Carries the walks and bends of `w`, laid out as on flat ground, up onto the land.
+pub fn Relief.carry(r: life.Relief, t: life.Tiles, mut w: life.World) {
+    for i in 0..w.walks.len() {
+        let walk = w.walks[i]
+        w.walks[i].sprite = r.stood(t, walk.sprite)
+        w.walks[i].to_lift += r.lift(t, walk.to_x, walk.to_y)
+    }
+    for i in 0..w.bends.len() { w.bends[i].lift += r.lift(t, w.bends[i].x, w.bends[i].y) }
+}
+
+/// The same for all of `w`, sprites too.
+pub fn Relief.stand(r: life.Relief, t: life.Tiles, move w: life.World) -> life.World {
+    for i in 0..w.sprites.len() { w.sprites[i] = r.stood(t, w.sprites[i]) }
+    r.carry(t, mut w)
+    w
+}
+
+/// Where on the world laid flat the ground lies that is seen at `x`, `y` of it, the land being turned `turn` degrees: what a
+/// `life.Tap` means on ground that is not flat. Within a range one ridge may hide the next: the nearest to the eye is taken.
+pub fn Relief.under(r: life.Relief, t: life.Tiles, x: f32, y: f32, turn: f32) -> (f32, f32) {
+    // A point of ground a step nearer the eye.
+    let (dx, dy) = life.Round.of(turn).back(0.0, 1.0)
+    let (above, under) = (0.0f32 - 16.0, 420.0f32)
+    while under - 12.0 > above && under - 12.0 - r.lift(t, x + dx * (under - 12.0), y + dy * (under - 12.0)) > 0.0 { under -= 12.0 }
+    above = std.num.max<f32>(above, under - 12.0)
+    for _ in 0..7u64 {
+        let mid = (under + above) / 2.0
+        if mid - r.lift(t, x + dx * mid, y + dy * mid) > 0.0 { under = mid } else { above = mid }
+    }
+    let k = (under + above) / 2.0
+    (x + dx * k, y + dy * k)
+}
+
+/// Lowers each number of `d` to what a neighbour's and the step between allow, sweeping both ways: the distance from
+/// the noughts, where the others start high.
+priv fn spread(mut d: Vec<f32>, wide: u64) {
+    let high = d.len() / wide
+    for j in 1..high {
+        for i in 1..(wide - 1u64) {
+            let at = j * wide + i
+            d[at] = std.num.min<f32>(d[at], std.num.min<f32>(std.num.min<f32>(d[at - 1u64] + 1.0, d[at - wide] + 1.0),
+                std.num.min<f32>(d[at - wide - 1u64] + 1.414, d[at - wide + 1u64] + 1.414)))
+        }
+    }
+    for down in 1..high {
+        let j = high - 1u64 - down
+        for right in 1..(wide - 1u64) {
+            let i = wide - 1u64 - right
+            let at = j * wide + i
+            d[at] = std.num.min<f32>(d[at], std.num.min<f32>(std.num.min<f32>(d[at + 1u64] + 1.0, d[at + wide] + 1.0),
+                std.num.min<f32>(d[at + wide + 1u64] + 1.414, d[at + wide - 1u64] + 1.414)))
+        }
+    }
+}
+
+/// The height of open ground, in steps, at a place in tiles, `steps` being the heights of the tiles.
+priv fn lie(steps: Vec<f32>, wide: u64, x: f32, y: f32) -> f32 {
+    let (wx, wy) = life.warped(x, y)
+    let h = life.curve(steps, wide, wx + PAD.to_f32(), wy + PAD.to_f32())
+    if h <= 1.3 { return h }
+    let hilly = std.num.clamp<f32>((h - 2.4) / 2.0, 0.0, 1.0)
+    // Open country is not a table either: it swells and sinks a little.
+    let rolling = (life.wavy(x, y, 8.5, 19u64) * 0.8 + life.wavy(x, y, 4.1, 20u64) * 0.35) * std.num.clamp<f32>((h - 1.4) / 0.6, 0.0, 1.0)
+    h + rolling + (life.wavy(x, y, 3.4, 11u64) * 0.9 + life.wavy(x, y, 1.3, 12u64) * 0.35) * hilly
+}
+
+/// The cosine of `t` turns, near enough for a slope.
+priv fn cos_of(t: f32) -> f32 {
+    let u = t - std.f32.floor(t + 0.5)
+    let q = u * u
+    1.0 + q * (-19.7392 + q * (64.9394 + q * (-85.4568 + q * 55.0)))
+}
+
+/// What the character of the rock is hereabouts: how sharp its ridges are, and how much it stands in steps, as the red
+/// tables of a desert do. Both 0 to 1, changing slowly from range to range.
+priv fn character(x: f32, y: f32) -> (f32, f32) {
+    let a = life.wavy(x, y, 41.0, 91u64)
+    let b = life.wavy(x, y, 37.0, 92u64)
+    (life.eased(-0.16, 0.14, a), life.eased(0.12, 0.26, b) * life.eased(0.10, -0.12, a))
+}
+
+/// How high each tile's rock could stand, in steps, `inside` being 0 off the rock: it climbs from its edges, slowly from
+/// those behind, where the eye would lose the ground, and steeply from those in front.
+priv fn room_in(mut inside: Vec<f32>, wide: u64, behind: f32) {
+    let high = inside.len() / wide
+    for j in 1..high {
+        for i in 1..(wide - 1u64) {
+            let at = j * wide + i
+            inside[at] = std.num.min<f32>(inside[at], std.num.min<f32>(std.num.min<f32>(inside[at - 1u64], inside[at - wide]) + behind, inside[at - wide + 1u64] + 3.6))
+        }
+    }
+    for down in 1..high {
+        let j = high - 1u64 - down
+        for right in 1..(wide - 1u64) {
+            let i = wide - 1u64 - right
+            let at = j * wide + i
+            inside[at] = std.num.min<f32>(inside[at], std.num.min<f32>(std.num.min<f32>(inside[at + 1u64], inside[at + wide]) + 4.4,
+                std.num.min<f32>(inside[at + wide + 1u64] + 6.0, inside[at + wide - 1u64] + 4.0)))
+        }
+    }
+}
+
+/// A peak: a summit with a few faces, each a plane that falls away in its own direction at its own slope. Where two faces
+/// meet there is a ridge, and one takes the sun while the next lies in its own shade: that is what makes a mountain read
+/// as one.
+@derive(Copy)
+priv struct Peak { x: f32 = 0.0, y: f32 = 0.0, high: f32 = 0.0, turn: f32 = 0.0, steep: f32 = 4.0, faces: u64 = 4u64, id: i64 = 0i64 }
+
+/// Peaks, at most one to a cell of `cell` tiles.
+priv struct Peaks { cell: f32, wide: u64, all: Vec<Peak>, seed: u64 }
+
+/// How much of its `room` a mountain takes: however broad a range, it does not grow into the sky.
+priv fn tamed(room: f32, most: f32) -> f32 { room / (1.0 + room / most) }
+
+priv fn Peaks.of(cell: f32, seed: u64, tiles: u64, inside: Vec<f32>, share: f32, k: life.Rock) -> Peaks {
+    let wide = (tiles.to_f32() / cell).to_u64() + 1u64
+    let all: Vec<Peak> = Vec.with_capacity<Peak>(wide * wide)
+    for j in 0..wide {
+        for i in 0..wide {
+            let (a, b) = (i.to_i64(), j.to_i64())
+            // The best of a few places in the cell, so that a range is crowned where it is broadest.
+            let best = Peak {}
+            for n in 0..5i64 {
+                let x = (i.to_f32() + 0.5 + life.chance(a, b * 8i64 + n, seed) * 0.92) * cell
+                let y = (j.to_f32() + 0.5 + life.chance(a * 8i64 + n, b, seed + 1u64) * 0.92) * cell
+                let (tx, ty) = (x.to_u64(), y.to_u64())
+                if tx >= tiles || ty >= tiles { continue }
+                let high = tamed(inside[ty * tiles + tx], k.most) * share
+                if high > best.high { best = Peak { x, y, high, ..best } }
+            }
+            let r = life.chance(a, b, seed + 2u64) + 0.5
+            best.high *= 0.66 + 0.52 * r
+            best.turn = life.chance(a, b, seed + 3u64) + 0.5
+            best.steep = k.gentle + k.steeper * (life.chance(a, b, seed + 4u64) + 0.5)
+            best.faces = if life.chance(a, b, seed + 5u64) > 0.0 { 4u64 } else { 5u64 }
+            best.id = (j * wide + i).to_i64()
+            all.push(best)
+        }
+    }
+    Peaks { cell, wide, all, seed }
+}
+
+/// How high the highest of the peaks about `x`, `y` stands there, in tiles of the tables.
+priv fn Peaks.at(p: Peaks, x: f32, y: f32) -> f32 {
+    let (ci, cj) = (std.f32.floor(x / p.cell).to_i64(), std.f32.floor(y / p.cell).to_i64())
+    let most = 0.0f32
+    for j in (cj - 1i64)..=(cj + 1i64) {
+        for i in (ci - 1i64)..=(ci + 1i64) {
+            if i < 0i64 || j < 0i64 || i >= p.wide.to_i64() || j >= p.wide.to_i64() { continue }
+            let k = p.all[j.to_u64() * p.wide + i.to_u64()]
+            if k.high < 2.0 { continue }
+            let (dx, dy) = (x - k.x, y - k.y)
+            let far = 0.0f32
+            for f in 0..k.faces {
+                let way = k.turn + (f.to_f32() + life.chance(k.id, f.to_i64(), p.seed + 6u64) * 0.55) / k.faces.to_f32()
+                let slope = k.steep * (1.0 + life.chance(k.id, f.to_i64(), p.seed + 7u64) * 0.7)
+                far = std.num.max<f32>(far, (dx * cos_of(way) + dy * cos_of(way - 0.25)) * slope)
+            }
+            let t = far / k.high
+            if t >= 1.0 { continue }
+            // Steeper toward the summit, and it runs out at the foot.
+            let left = 1.0 - t
+            most = std.num.max<f32>(most, k.high * left * (0.62 + 0.38 * left))
+        }
+    }
+    most
+}
+
+/// The larger of two heights, with the corner between them filled in over `soft` steps; the smaller, with -`soft`.
+priv fn either(a: f32, b: f32, soft: f32) -> f32 {
+    let h = std.num.max<f32>(std.f32.abs(soft) - std.f32.abs(a - b), 0.0)
+    if soft > 0.0 { std.num.max<f32>(a, b) + h * h / (4.0 * soft) } else { std.num.min<f32>(a, b) + h * h / (4.0 * soft) }
+}
+
+/// How high rock stands where it has `room` for so much.
+priv fn massif(k: life.Rock, great: Peaks, small: Peaks, x: f32, y: f32, room: f32) -> f32 {
+    let (sharp, table) = character(x, y)
+    // The place is read a little off, so that ridges bend and break.
+    let px = x + life.wavy(x, y, 6.0, 101u64) * 3.4 + life.wavy(x, y, 2.3, 107u64) * 1.1
+    let py = y + life.wavy(x, y, 6.0, 102u64) * 3.4 + life.wavy(x, y, 2.3, 108u64) * 1.1
+    let room = tamed(room, k.most)
+    let ridge = 1.0 - std.f32.abs(life.wavy(px, py, 8.0, 103u64)) * 3.4
+    let foot = (k.foot + k.foot_ridges * ridge) * room
+    let (a, b) = (great.at(px + PAD.to_f32(), py + PAD.to_f32()), small.at(px + PAD.to_f32(), py + PAD.to_f32()))
+    let peaked = either(either(a, b, 1.2), foot, 3.0)
+    let deep = life.eased(1.0, 9.0, room)
+    // Old mountains, worn round.
+    let round = either(15.0 * (1.0 - 1.0 / (1.0 + room / 10.0)) * (1.0 + deep * (0.18 * ridge + life.wavy(px, py, 11.0, 105u64) * 0.7)), peaked * k.worn, 4.0)
+    let h = round + (peaked - round) * (k.worn_sharp + (1.0 - k.worn_sharp) * sharp)
+    if table <= 0.0 { return h }
+    // Tables: walls with ledges between them.
+    let rung = 5.6 + life.wavy(x, y, 12.0, 106u64) * 1.6
+    let t = room * (0.80 + 0.25 * ridge * deep) / rung
+    let at = std.f32.floor(t)
+    let tables = (at + life.eased(0.0, 0.30, t - at) + (t - at) * 0.10) * rung * 0.92
+    h + (tables - h) * table
+}
+
+/// Gullies: stripes that run down the slope, small ones into large ones, as water cuts them. Each size takes the slope
+/// that the larger ones left, so that they branch. Gives what to add to the height, in steps.
+priv fn gullies(k: life.Rock, x: f32, y: f32, down_x: f32, down_y: f32, strength: f32) -> f32 {
+    let (gx, gy) = (down_x, down_y)
+    let sum = 0.0f32
+    let cell = k.gully
+    let deep = k.gullies
+    for octave in 0..3u64 {
+        let steep = std.f32.sqrt(gx * gx + gy * gy)
+        if steep < 0.02 { return sum }
+        let (sx, sy) = (0.0 - gy / steep, gx / steep)
+        let (cx, cy) = (x / cell, y / cell)
+        let (ix, iy) = (std.f32.floor(cx - 0.5), std.f32.floor(cy - 0.5))
+        let (c, s) = (0.0f32, 0.0f32)
+        for j in 0..2u64 {
+            for i in 0..2u64 {
+                let (a, b) = (ix + i.to_f32(), iy + j.to_f32())
+                let (ka, kb) = (a.to_i64(), b.to_i64())
+                let ox = cx - a - 0.5 - life.chance(ka, kb, 111u64 + octave) * 0.6
+                let oy = cy - b - 0.5 - life.chance(ka, kb, 121u64 + octave) * 0.6
+                let w = 1.0 - (ox * ox + oy * oy) / 1.7
+                if w <= 0.0 { continue }
+                let along = (ox * sx + oy * sy) * 1.15
+                c += w * w * cos_of(along)
+                s += w * w * cos_of(along - 0.25)
+            }
+        }
+        let long = std.num.max<f32>(std.f32.sqrt(c * c + s * s), 0.05)
+        let much = deep * strength * life.eased(0.10, 0.9, steep)
+        sum += much * (c / long - 0.15)
+        let bend = 0.0 - much * RISE * (s / long) * 7.2 / cell
+        gx += sx * bend
+        gy += sy * bend
+        cell *= 0.48
+        deep *= 0.46
+    }
+    sum
+}
+
+/// Lowers rock that would hide open ground behind it: from there on it may rise by `OPEN` with each point, and what it
+/// does below that is its own affair, so that one ridge of a range may stand before the next. Open ground never folds.
+priv fn keep_open(mut h: Vec<f32>, rock: Vec<f32>, wide: u64) {
+    let most: Vec<f32> = Vec.with_capacity<f32>(h.len())
+    most.append_copy(h)
+    for j in 1..wide {
+        for i in 1..wide {
+            let at = j * wide + i
+            let top = std.num.min<f32>(most[at - 1u64], most[at - wide]) + OPEN
+            if rock[at] <= 0.05 {
+                if h[at] > top { h[at] = top }
+                most[at] = h[at]
+            } else {
+                most[at] = top
+                h[at] = either(h[at], top, -2.0)
+            }
+        }
+    }
+}
+
+/// Every number become the mean of those within `reach` of it, along rows and then along columns.
+priv fn blurred(c: Vec<f32>, wide: u64, reach: u64) -> Vec<f32> {
+    let part = 1.0 / (2u64 * reach + 1u64).to_f32()
+    let from: Vec<f32> = Vec.with_capacity<f32>(c.len())
+    for x in c { from.push(x) }
+    for along in [true, false] {
+        let out: Vec<f32> = Vec.with_capacity<f32>(c.len())
+        out.append_copy(from)
+        let (step, turn) = if along { (1u64, wide) } else { (wide, 1u64) }
+        for k in 0..wide {
+            let row = k * turn
+            let sum = 0.0f32
+            for i in 0..=(2u64 * reach) { sum += from[row + i * step] }
+            for i in reach..(wide - reach - 1u64) {
+                out[row + i * step] = sum * part
+                sum += from[row + (i + reach + 1u64) * step] - from[row + (i - reach) * step]
+            }
+        }
+        from = out
+    }
+    from
+}
+
+/// The land over tables of `tiles` a side: `plain` gives the height of open ground at a place in tiles, and `inside` how
+/// high each tile's rock could stand (`room_in`).
+priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> f32) -> life.Relief {
+    let wide = tiles * 2u64
+    let n = wide * wide
+    let great = Peaks.of(m.great, 130u64, tiles, inside, m.great_high, m)
+    let small = Peaks.of(m.small, 140u64, tiles, inside, m.small_high, m)
+    let high: Vec<f32> = Vec.with_capacity<f32>(n)
+    let rock: Vec<f32> = Vec.with_capacity<f32>(n)
+    for j in 0..wide {
+        for i in 0..wide {
+            let (x, y) = (i.to_f32() / 2.0 - PAD.to_f32(), j.to_f32() / 2.0 - PAD.to_f32())
+            let h = plain(x, y)
+            // Most of the land is no rock at all: that is seen from its own tile.
+            let k = (j / 2u64) * tiles + i / 2u64
+            let near = inside[k] > 0.0 || j > 6u64 && i > 6u64 && j + 8u64 < wide && i + 8u64 < wide && (inside[k + 1u64] + inside[k - 1u64] + inside[k + tiles] + inside[k - tiles] + inside[k + tiles + 1u64] > 0.0)
+            let d = if near { let (wx, wy) = life.warped(x, y); life.curve(inside, tiles, wx + PAD.to_f32(), wy + PAD.to_f32()) } else { 0.0 }
+            rock.push(d)
+            high.push(if d > 0.05 { std.num.max<f32>(h, 2.0) + massif(m, great, small, x, y, d) } else { h })
+        }
+    }
+    // Opened up first and smoothed, so that no straight line of `keep_open` is left in it; then the gullies, and the
+    // little they broke is mended.
+    keep_open(mut high, rock, wide)
+    let smoothed = blurred(high, wide, 1u64)
+    for at in 0..n { if rock[at] > 0.05 { high[at] = high[at] * 0.45 + smoothed[at] * 0.55 } }
+    let cut: Vec<(u64, f32)> = []
+    for j in 2..(wide - 2u64) {
+        for i in 2..(wide - 2u64) {
+            let at = j * wide + i
+            if rock[at] <= 0.15 { continue }
+            let (x, y) = (i.to_f32() / 2.0 - PAD.to_f32(), j.to_f32() / 2.0 - PAD.to_f32())
+            let gx = (high[at + 2u64] - high[at - 2u64]) * 0.5 * RISE
+            let gy = (high[at + 2u64 * wide] - high[at - 2u64 * wide]) * 0.5 * RISE
+            let (sharp, _) = character(x, y)
+            cut.push((at, gullies(m, x, y, gx, gy, life.eased(0.6, 8.0, rock[at]) * (0.55 + 0.65 * sharp))))
+        }
+    }
+    for (at, by) in cut { high[at] = std.num.max<f32>(high[at] + by, 2.0) }
+    keep_open(mut high, rock, wide)
+
+    // How high the sun must stand: it goes over the side the rows run to.
+    let dark: Vec<f32> = Vec.with_capacity<f32>(n)
+    let steps: [u64; 13] = [1u64, 2u64, 3u64, 4u64, 5u64, 7u64, 9u64, 12u64, 16u64, 21u64, 28u64, 38u64, 52u64]
+    for j in 0..wide {
+        for i in 0..wide {
+            let at = j * wide + i
+            let here = high[at]
+            let most = 0.0f32
+            for k in steps {
+                if j + k >= wide { break }
+                let t = (high[at + k * wide] - here) * (RISE * 2.0) / k.to_f32()
+                if t > most { most = t }
+            }
+            dark.push(std.num.min<f32>(most, STEEPEST))
+        }
+    }
+    // A hollow sees less of the sky than a ridge.
+    let (near, far) = (blurred(high, wide, 2u64), blurred(high, wide, 7u64))
+    let open: Vec<f32> = Vec.with_capacity<f32>(n)
+    for at in 0..n {
+        let (a, b) = (high[at] - near[at], high[at] - far[at])
+        open.push(std.num.clamp<f32>(0.72 + a * 0.16 + b * 0.045, 0.12, 1.0))
+    }
+    life.Relief { wide, heights: move high, horizon: move dark, sky: move open }
+}

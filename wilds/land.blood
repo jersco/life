@@ -1,0 +1,156 @@
+/// What the wilds are by their rules, square tiles of a few kinds, and how that becomes ground: `life.Relief` says how it
+/// lies, `life.Kinds` where one kind ends and the next begins, and `life.Area` makes a piece of it.
+namespace wilds
+
+/// Tiles along a side.
+pub const SIZE: u64 = 128u64
+
+const SEA: u8 = 0u8
+const SAND: u8 = 1u8
+const MEADOW: u8 = 2u8
+const WOOD: u8 = 3u8
+const ROCK: u8 = 4u8
+
+/// The layers in the order they are painted, which is that of `paints`.
+priv const GRASS: u64 = 0u64
+priv const BEACH: u64 = 1u64
+priv const STONE: u64 = 2u64
+priv const WATER: u64 = 3u64
+/// How many tiles one copy of a texture covers.
+priv const COPY: [f32; 4] = [5.0, 5.0, 7.0, 8.0]
+
+pub struct Land { pub kinds: life.Kinds, pub lies: life.Relief, pub tiles: life.Tiles, pub wide: f32, pub high: f32 }
+
+/// How far over the sea a tile is, before anything is made of it: over 0 is land. The sea is all round.
+priv fn over_sea(x: f32, y: f32) -> f32 {
+    let edge = std.num.min<f32>(std.num.min<f32>(x, y), std.num.min<f32>(SIZE.to_f32() - x, SIZE.to_f32() - y))
+    life.wavy(x, y, 38.0, 5u64) + life.wavy(x, y, 15.0, 6u64) * 0.55 + 0.20 - 0.75 * std.num.clamp<f32>(1.0 - edge / 16.0, 0.0, 1.0)
+}
+
+priv fn kind(x: u64, y: u64) -> u8 {
+    let (a, b) = (x.to_f32(), y.to_f32())
+    let up = wilds.over_sea(a, b)
+    if up < 0.0 { return SEA }
+    if up < 0.035 { return SAND }
+    if up > 0.13 && life.wavy(a, b, 30.0, 8u64) + life.wavy(a, b, 11.0, 9u64) * 0.4 > 0.10 { return ROCK }
+    if life.wavy(a, b, 12.0, 10u64) + life.wavy(a, b, 4.0, 11u64) * 0.5 > 0.06 { return WOOD }
+    MEADOW
+}
+
+/// The land as its rules have it, and how it lies.
+pub fn Land.new() -> Land {
+    let of: Vec<u8> = Vec.with_capacity<u8>(SIZE * SIZE)
+    for y in 0..SIZE { for x in 0..SIZE { of.push(wilds.kind(x, y)) } }
+    let lies = life.Relief.of(SIZE, { x, y =>
+        let k = of[y * SIZE + x]
+        life.Tile { high: 2.0 + std.num.max<f32>(wilds.over_sea(x.to_f32(), y.to_f32()), 0.0) * 5.0, water: k == SEA, rock: k == ROCK }
+    })
+    let last = (SIZE - 1u64).to_f32()
+    Land {
+        kinds: life.Kinds { wide: SIZE, of: move of }, lies: move lies
+        tiles: life.Tiles { left: 0.0 - last * 24.0 - 120.0, top: -170.0 }, wide: last * 48.0 + 240.0, high: last * 24.0 + 270.0
+    }
+}
+
+/// The kind of the tile at a place, the sea all round it.
+pub fn Land.kind_at(l: Land, tx: f32, ty: f32) -> u8 {
+    let last = SIZE.to_f32() - 0.5
+    if tx < -0.5 || ty < -0.5 || tx >= last || ty >= last { SEA } else { l.kinds.at(tx, ty) }
+}
+
+/// An empty ground for it, over an open sea.
+pub fn Land.ground(l: Land) -> life.Ground {
+    let m = life.Mesh.new(l.wide, l.high)
+    m.textures = life.Textures { source: "asset:ground.png", side: 256u32, across: 2u32, down: 2u32 }
+    m.paints.push(life.Paint { texture: 0u32, vary: 0.45, tint: ui.Color { r: 0.80, g: 0.78, b: 0.70, a: 1.0 } })
+    m.paints.push(life.Paint { texture: 1u32, vary: 0.3, soft: 0.07, ragged: 0.45 })
+    m.paints.push(life.Paint { texture: 2u32, vary: 0.4, soft: 0.1, ragged: 0.8, rock: true })
+    m.paints.push(life.Paint { texture: 3u32, vary: 0.35, soft: 0.025, ragged: 0.09, water: true, bed: 1u32, drift_x: -0.008, drift_y: 0.006 })
+    let sea: Vec<life.Point> = []
+    for (x, y) in [(0.0f32 - l.wide, 0.0f32 - l.high), (2.0 * l.wide, 0.0f32 - l.high), (0.0f32 - l.wide, 2.0 * l.high), (2.0 * l.wide, 2.0 * l.high)] {
+        let (tx, ty) = l.tiles.at(x, y)
+        sea.push(life.Point { x, y, lift: l.tiles.lift(1.0), u: tx / COPY[WATER], v: ty / COPY[WATER], color: ui.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } })
+    }
+    m.put(0u32, [life.Patch { paint: WATER.to_u32(), points: move sea, triangles: [0u16, 1u16, 2u16, 2u16, 1u16, 3u16] }], 9u32)
+    let g = life.Ground.new(SIZE, l.tiles, move m)
+    for a in g.beneath() { g.put(a, l.piece(a)) }
+    g
+}
+
+/// One piece of it: how far each layer covers each of its points, and what those points are.
+pub fn Land.piece(l: Land, a: life.Area) -> Vec<life.Patch> {
+    let covers: Vec<Vec<f32>> = [[], [], [], []]
+    let marks: Vec<Vec<u8>> = [[], [], [], []]
+    let near = a.level < 3u64
+    let water = if near { l.kinds.cover(SEA, a, 2u64) } else { life.Field {} }
+    let sand = if near { l.kinds.cover(SAND, a) } else { life.Field {} }
+    let rock = if near { l.kinds.cover(ROCK, a) } else { life.Field {} }
+    for i in 0..a.points() {
+        let (x, y) = a.place(i)
+        let (wx, wy) = life.warped(x, y)
+        // Far out a tile's own kind will do.
+        let k = l.kind_at(wx, wy)
+        let (w, s, r) = if near { (water.at(wx, wy), sand.at(wx, wy), rock.at(wx, wy)) } else { (if k == SEA { 1.0f32 } else { 0.0f32 }, if k == SAND { 1.0f32 } else { 0.0f32 }, if k == ROCK { 1.0f32 } else { 0.0f32 }) }
+        let high = l.lies.height(x, y)
+        for (n, cover) in [(BEACH, std.num.max<f32>(s, w * 1.7)), (STONE, std.num.max<f32>(r, (high - 4.0) / 1.5)), (WATER, w)] {
+            let c = std.num.clamp<f32>(cover, 0.0, 1.0)
+            covers[n].push(c)
+            // The water of the open sea hides its bed.
+            let hides = if n == WATER { c > 0.85 && l.lies.shore.at(wx, wy) > 1.0 } else { c >= 0.985 }
+            marks[n].push(if hides { 2u8 } else if c > (if n == WATER { 0.4 } else { 0.02 }) { 1u8 } else { 0u8 })
+        }
+        covers[GRASS].push(1.0)
+        marks[GRASS].push(1u8)
+    }
+    a.patches(marks, { n, i =>
+        let (x, y) = a.place(i)
+        let (px, py) = l.tiles.place(x, y)
+        let high = l.lies.height(x, y)
+        let color = if n == WATER { let (wx, wy) = life.warped(x, y); ui.Color { r: l.lies.shore.at(wx, wy) / 9.0, g: 0.0, b: 0.0, a: covers[n][i] } }
+            else { ui.Color { r: l.lies.open(x, y), g: std.num.clamp<f32>(0.5 + 0.5 * life.wavy(x, y, 9.0, 43u64), 0.0, 1.0), b: high / 48.0, a: covers[n][i] } }
+        // Under water nothing leans.
+        let flat = if covers[WATER][i] > 0.4 { 0.0f32 } else { life.RISE }
+        life.Point {
+            x: px, y: py, lift: l.tiles.lift(high), u: x / COPY[n], v: y / COPY[n], color, dark: l.lies.dark(x, y)
+            lean_x: (l.lies.height(x + 0.5, y) - l.lies.height(x - 0.5, y)) * flat, lean_y: (l.lies.height(x, y + 0.5) - l.lies.height(x, y - 0.5)) * flat
+        }
+    })
+}
+
+/// Its woods, three firs to a tile and the shadow of each, stood where the land is.
+pub fn Land.woods(l: Land) -> life.World {
+    let w = life.World { wide: l.wide, high: l.high }
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            if l.kinds.of[y * SIZE + x] != WOOD { continue }
+            for n in 0..3u64 {
+                let (i, j) = ((x * 3u64 + n).to_i64(), y.to_i64())
+                let (px, py) = l.tiles.place(x.to_f32() + life.chance(i, j, 21u64) * 0.9, y.to_f32() + life.chance(i, j, 22u64) * 0.9)
+                let cut = life.Cut { x: ((x + y * 5u64 + n) % 3u64 * 72u64).to_u16(), y: 0u16, w: 72u16, h: 116u16, foot_x: 36i16, foot_y: 110i16 }
+                let k = 1.0 + life.chance(i, j, 23u64) * 0.3
+                // From afar one fir stands for the three, and none throws a shadow.
+                w.sprites.push(l.lies.stood(l.tiles, life.Sprite { cut: life.Cut { x: 216u16, y: 0u16, w: 120u16, h: 60u16, foot_x: 6i16, foot_y: 52i16 }, x: px, y: py, size: 0.45, flat: true, shadow: true, afar: .Goes }))
+                w.sprites.push(l.lies.stood(l.tiles, life.Sprite { cut, x: px, y: py, size: 0.42 * k, sways: true, tint: ui.Color { r: k, g: k, b: 1.0, a: 1.0 }, afar: if n == 0u64 { .Grows } else { .Goes } }))
+            }
+        }
+    }
+    w
+}
+
+/// Clouds over all that lies farther than `reach` tiles from every place in `seen`; and mist over the water.
+pub fn Land.clouds(l: Land, seen: Vec<(f32, f32)>, reach: f32) -> life.Clouds {
+    let all: Vec<life.Cover> = []
+    let (every, beyond) = (4u64, 128u64)
+    let n = (SIZE + 2u64 * beyond) / every + 1u64
+    for j in 0..n {
+        for i in 0..n {
+            let (tx, ty) = ((i * every).to_f32() - beyond.to_f32(), (j * every).to_f32() - beyond.to_f32())
+            let near = 999.0f32
+            for (x, y) in seen { near = std.num.min<f32>(near, std.f32.sqrt((tx - x) * (tx - x) + (ty - y) * (ty - y))) }
+            let (x, y) = l.tiles.place(tx, ty)
+            let edge = near + life.wavy(tx, ty, 9.0, 31u64) * 9.0 - reach
+            all.push(life.Cover { x, y, cover: std.num.clamp<f32>(edge / 9.0, 0.0, 1.0), mist: if l.kind_at(tx, ty) == SEA { 0.7 } else { 0.0 } })
+        }
+    }
+    life.Clouds.of(n, n, all)
+}

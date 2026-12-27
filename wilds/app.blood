@@ -1,0 +1,110 @@
+/// An island of 128 tiles a side, with woods, beaches and mountains, under clouds that part where you tap. Its ground is
+/// made in pieces where the eye goes and let go behind it: fly over it, turn it, and look at it from high up and near by.
+/// `vein dev wilds` in the folder above runs it.
+namespace wilds
+
+priv const NOON: life.Sky = life.Sky {
+    sun: [1.56, 1.32, 1.01, 0.85], sky: [0.31, 0.40, 0.55, 0.0], ground: [0.33, 0.32, 0.25, 0.0]
+    haze: [0.70, 0.76, 0.82, 0.16], how: [99.0, 0.0, 0.0, 1.0]
+}
+priv const EVENING: life.Sky = life.Sky {
+    sun: [1.62, 0.92, 0.46, 0.34], sky: [0.27, 0.30, 0.46, 0.0], ground: [0.30, 0.24, 0.20, 0.0]
+    haze: [0.86, 0.66, 0.50, 0.40], how: [99.0, 0.0, 0.0, 1.0]
+}
+/// How many tiles round a place that was tapped are seen.
+priv const REACH: f32 = 20.0
+
+pub enum Msg { Viewed(life.MeshView), Tapped(life.Tap), Evening(bool) }
+
+/// The land and what is made of it.
+pub struct Wilds {
+    pub land: wilds.Land
+    pub ground: life.Ground
+    pub woods: life.World
+    pub packed: life.Packed
+    pub clouds: life.Clouds
+    /// Where one has been, in tiles; the last of them is marked.
+    pub seen: Vec<(f32, f32)>
+}
+
+pub fn Wilds.new() -> Wilds {
+    let land = Land.new()
+    let seen: Vec<(f32, f32)> = [(64.0, 64.0)]
+    let woods = land.woods()
+    let packed = life.Packed.new()
+    packed.stood(woods)
+    Wilds { ground: land.ground(), clouds: land.clouds(seen, REACH), land: move land, woods: move woods, packed: move packed, seen: move seen }
+}
+
+pub struct App {
+    all: wilds.Wilds = wilds.Wilds.new()
+    evening: bool = false
+    /// Dark mode, text size, the time and more, kept up to date for you.
+    system: vein.System = vein.System {}
+}
+
+impl ui.App<Msg> for App {
+    fn draw(s: Self, mut v: ui.View<Msg>) { s.screen(mut v) }
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { s.update(msg) }
+    fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
+    fn system_event(mut s: Self, mut w: ui.Scene<Msg>, ev: ui.engine.HostEvent) { s.system.follow(mut w, ev) }
+}
+
+pub fn App.screen(s: App, mut v: ui.View<Msg>) {
+    let e = s.system.env(vein.Theme {})
+    let (wide, high) = (s.all.land.wide, s.all.land.high)
+    let light = if s.evening { EVENING } else { NOON }
+    v.stack("all", ui.Box.fill()) { mut v =>
+        v.stack("map", ui.Box.fill()) { mut v =>
+            let camera = life.eye(mut v, 4.0, 0.16, wide, high, .Some((wide / 2.0, high / 2.0)))
+            let show = life.Show { light, layers: [life.Layer { sheet: wilds.sheet(), world: s.goal(), lit: false }], dots: 2.0, from: s.all.ground.from(), coarse: s.all.ground.coarse(camera.scale.x) }
+            let seen = life.land(mut v, "land", ui.Box.fill(), s.all.ground.mesh, wilds.sheet(), s.all.woods, s.all.packed, camera, show)
+            life.clouds(mut v, "clouds", ui.Box.fill(), "asset:clouds.png", s.all.clouds, wide, high, camera, light, 1.0, 256u32)
+            // Something in view is still to be made: `on` makes some of it, and `draw` asks again.
+            if seen.view is .Some(view) && (s.all.ground.lacks(view) || s.all.packed.lacks(s.all.woods, view)) { v.answer(.Viewed(view)) }
+            if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
+        }
+        v.col("foot", ui.Box.fill()) { mut v =>
+            v.spacer("space", .Fill, .Fill)
+            vein.section(mut v, e, "panel", "", "") { mut v =>
+                vein.row(mut v, e, "here", vein.Row { title: "Here", value: s.here() })
+                vein.toggle(mut v, e, "evening", "Evening", s.evening) { on => .Evening(on) }
+            }
+        }
+    }
+}
+
+pub fn App.update(mut s: App, msg: Msg) {
+    match msg {
+        .Viewed(view) => {
+            for a in s.all.ground.wants(view) { s.all.ground.put(a, s.all.land.piece(a)) }
+            s.all.packed.face(wilds.sheet(), s.all.woods, view)
+        }
+        .Tapped(tap) => {
+            // What is seen under the finger stands higher than it lies.
+            let (x, y) = s.all.land.lies.under(s.all.land.tiles, tap.x, tap.y, tap.turn)
+            s.all.seen.push(s.all.land.tiles.at(x, y))
+            s.all.clouds = s.all.land.clouds(s.all.seen, REACH)
+        }
+        .Evening(on) => s.evening = on
+    }
+}
+
+fn sheet() -> life.Sheet { life.Sheet { source: "asset:trees.png", wide: 336u32, high: 116u32, px: 1.0 } }
+
+pub fn Wilds.at(w: Wilds) -> (f32, f32) { w.seen[w.seen.len() - 1u64] }
+
+/// The mark on the place that was tapped, stood on the land.
+priv fn App.goal(s: App) -> life.World {
+    let (tx, ty) = s.all.at()
+    let (x, y) = s.all.land.tiles.place(tx, ty)
+    let mark = life.mark(.Goal, 1.0, x, y, 0.0, 40.0, ui.Color { r: 1.0, g: 0.93, b: 0.72, a: 1.0 })
+    life.World { wide: s.all.land.wide, high: s.all.land.high, sprites: [s.all.land.lies.stood(s.all.land.tiles, mark)] }
+}
+
+/// What lies there, in words.
+pub fn App.here(s: App) -> str {
+    let (tx, ty) = s.all.at()
+    let what = match s.all.land.kind_at(tx, ty) { SEA => "Sea", SAND => "Beach", WOOD => "Wood", ROCK => "Mountain", _ => "Meadow" }
+    if what == "Sea" { what } else { "$what, ${(s.all.land.lies.height(tx, ty) * 10.0).to_i32()} m up" }
+}

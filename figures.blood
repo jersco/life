@@ -126,22 +126,27 @@ fn note_of_figures(list: Vec<life.Figure>, models: u64) -> Vec<u8> {
     note
 }
 
-/// How many models the door of such a note has.
-fn models_of(note: [u8]) -> u32 { life.word(note, 2u64) }
+/// The models that some figure of such a note is of, in the order of their draws.
+fn shown(note: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let n = life.word(note, 1u64).to_u64()
+    for k in 0..life.word(note, 2u64) {
+        for i in 0..n { if life.number(note, BEFORE + i * WORDS + 19u64).to_u32() == k { out.push(k); break } }
+    }
+    out
+}
 
-/// One draw for each of `shapes`. With `shades` each throws its own shadow, on a flat floor.
-fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.Model>, list: Vec<life.Figure>, note: [u8], shine: life.Shine, shades: bool) {
-    for k in 0..shapes.len() {
+/// One draw for each of `shapes` that somebody has. With `shades` each throws its own shadow, on a flat floor.
+fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.Model>, note: [u8], shine: life.Shine, shades: bool) {
+    for own in life.shown(note) {
+        let k = own.to_u64()
         let numbers: Vec<f32> = []
         for x in shine.light { numbers.push(x) }
         for x in shine.key { numbers.push(x) }
         for x in shine.toward { numbers.push(x) }
         for x in [0.0f32, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
-        let here = false
-        for f in list { if f.shape == k.to_u32() { here = true } }
-        // A shape nobody has now is still named, so that the screen keeps it for the next.
         draws.push(ui.Draw {
-            shader: life.copied(shapes[k].shader), records: ui.Kept.of((if here { life.posed(note, k.to_u32(), 0.0, if shades { 0u64 } else { 1u64 }) } else { [] }).view_of())
+            shader: life.copied(shapes[k].shader), records: ui.Kept.of(life.posed(note, own, 0.0, if shades { 0u64 } else { 1u64 }).view_of())
             vertices: ui.View.held(v, shapes[k].points), indices: ui.View.held(v, shapes[k].indices)
             textures: [ui.Texture { source: shapes[k].source.clone(), wide: shapes[k].side, high: shapes[k].side, across: 1u32, down: 1u32 }], numbers, written: true
         })
@@ -153,7 +158,7 @@ fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.
 pub fn figures<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, list: Vec<life.Figure>, wide: f32, high: f32, camera: ui.Zoom, shine: life.Shine, tilted: bool = false) {
     let note = life.note_of_figures(list, shapes.len())
     let draws: Vec<ui.Draw> = []
-    life.figure_draws(v, mut draws, shapes, list, note.view_of(), shine, true)
+    life.figure_draws(v, mut draws, shapes, note.view_of(), shine, true)
     let _ = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false, depth: true, note })
 }
 
@@ -175,8 +180,9 @@ fn shaded(note: [u8], since: f32) -> Vec<(f32, f32, f32, f32, f32)> {
 fn frame_figures(mut f: ui.Frame, i: u64) {
     let since = ui.Frame.since(f, i).to_f32()
     if ui.Frame.note(f, i).len() < BEFORE * 4u64 || life.word(ui.Frame.note(f, i), 0u64) != FIGURES { return }
-    for k in 0..life.models_of(ui.Frame.note(f, i)) {
-        let records = life.posed(ui.Frame.note(f, i), k, since)
-        ui.Frame.write(mut f, i, k.to_u64(), records.view_of())
+    let shown = life.shown(ui.Frame.note(f, i))
+    for k in 0..shown.len() {
+        let records = life.posed(ui.Frame.note(f, i), shown[k], since)
+        ui.Frame.write(mut f, i, k, records.view_of())
     }
 }

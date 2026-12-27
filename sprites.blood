@@ -78,6 +78,8 @@ pub struct Sprite {
     pub glows: bool = false
     /// Gives with the wind.
     pub sways: bool = false
+    /// What becomes of it when it is seen from afar.
+    pub afar: life.Afar = .Stays
     /// Its piece is the shadow of something: it grows as the sun sinks.
     pub shadow: bool = false
     /// It shines by night alone: a lit window.
@@ -116,6 +118,11 @@ pub fn mark(kind: life.Mark, px: f32, x: f32, y: f32, lift: f32, wide: f32, tint
 
 fn mark_number(m: life.Mark) -> u32 { match m { .Not => 0u32, .Ring => 1u32, .Lot => 2u32, .Goal => 3u32, .Arrow => 4u32 } }
 fn mark_of(n: u32) -> life.Mark { match n { 1u32 => .Ring, 2u32 => .Lot, 3u32 => .Goal, 4u32 => .Arrow, _ => .Not } }
+
+/// What becomes of a sprite of a land when it is seen from afar: it stays as it is, it is left out, or it stands for those
+/// beside it that are, and is drawn larger and darker. So a wood has a tenth of its trees from afar, and nobody sees it.
+@derive(Copy, Eq)
+pub enum Afar { Stays, Goes, Grows }
 
 /// How the pieces of a shape move: they fall into their places from the ground up, they rise away from the roof down, or
 /// all of it goes into the ground.
@@ -271,6 +278,8 @@ fn sprite_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: 
         let s = if i < n { spots[i] } else { life.Spot { x: 0.0, y: 0.0 } }
         for x in [s.x, s.y, s.lift, if s.cleared { 1.0f32 } else { 0.0f32 }] { numbers.push(x) }
     }
+    // How large and how dark what grows from afar is; and how much is left of what goes (`land.blood`).
+    for x in [1.0f32, 1.0f32, 0.0f32, 1.0f32] { numbers.push(x) }
     numbers
 }
 
@@ -362,8 +371,10 @@ fn record(mut out: Vec<u8>, s: life.Sprite, px: f32) {
     out.push_u16_le(if c.mirrored { c.x } else { far })
     out.push_u16_le(c.y + c.h)
     out.push_u32_le(life.bytes_of_color(s.tint))
+    // The upper half says how far it is turned; its last two numbers, what becomes of it from afar.
+    let high = match s.afar { .Grows => 65535u32, .Goes => 65534u32, .Stays => std.num.min<u32>(life.share(s.turn).to_u32(), 65533u32) }
     out.push_u32_le((if s.glows { GLOWS } else { 0u32 }) | (if s.sways { SWAYS } else { 0u32 }) | (if s.about_middle { MIDDLE } else { 0u32 }) | (if s.dusty { DUSTY } else { 0u32 })
-        | (if s.late { LATE } else { 0u32 }) | (life.byte_of(s.dark / 2.5, 255.0) << 8u32) | (if s.flat { LIES } else { 0u32 }) | (if s.mark != .Not { MARK | (life.mark_number(s.mark) << 16u32) } else if s.shadow { SHADOW } else { life.share(s.turn).to_u32() << 16u32 }))
+        | (if s.late { LATE } else { 0u32 }) | (life.byte_of(s.dark / 2.5, 255.0) << 8u32) | (if s.flat { LIES } else { 0u32 }) | (if s.mark != .Not { MARK | (life.mark_number(s.mark) << 16u32) } else if s.shadow { SHADOW } else { high << 16u32 }))
 }
 
 /// What lies flat, and what stands still, each from the far end of the world to the near: `y`, and among those level with

@@ -1,0 +1,146 @@
+/// The lie of a land and its ground in pieces.
+namespace life.ground_tests
+
+/// A land of 48 tiles a side: sea on the left, meadow, and a block of rock on the right.
+priv fn tile(x: u64, y: u64) -> life.Tile {
+    if x < 10u64 { return life.Tile { water: true } }
+    if x >= 28u64 && x < 44u64 && y >= 8u64 && y < 40u64 { return life.Tile { high: 5.0, rock: true } }
+    life.Tile { high: 2.0 }
+}
+
+const LIES: life.Tiles = life.Tiles { left: -1200.0, top: -100.0 }
+
+test "a place in the world and its tile are the same place" {
+    let (x, y) = LIES.place(7.25, 31.5)
+    let (tx, ty) = LIES.at(x, y)
+    assert std.f32.abs(tx - 7.25) < 0.001 && std.f32.abs(ty - 31.5) < 0.001
+    assert LIES.lift(2.0) == 0.0 && std.f32.abs(LIES.lift(3.0) - 7.125) < 0.0001
+}
+
+test "water lies flat, shores low, and rock is mountains" {
+    let r = life.Relief.of(48u64, tile)
+    let sea = r.height(3.0, 24.0)
+    let shore = r.height(11.0, 24.0)
+    let meadow = r.height(20.0, 24.0)
+    assert sea < 1.05 && shore < 2.4 && meadow > 1.4 && meadow < 3.5
+    let top = 0.0f32
+    for y in 8..40u64 { for x in 28..44u64 { top = std.num.max<f32>(top, r.height(x.to_f32(), y.to_f32())) } }
+    assert top > 12.0
+    assert r.shore.at(2.0, 24.0) > 5.0 && r.inland.at(20.0, 24.0) > 5.0
+    // Behind a mountain the sun comes late, and at its foot one sees less of the sky than on open land.
+    let far = r.dark(16.0, 24.0)
+    assert far < 0.1 && r.dark(36.0, 4.0) > far + 0.1
+    assert r.open(20.0, 24.0) > 0.6
+}
+
+test "no open ground folds or hides, seen as the land lies" {
+    let r = life.Relief.of(48u64, tile)
+    for y in 1..47u64 {
+        for x in 11..27u64 {
+            let (a, b) = (x.to_f32(), y.to_f32())
+            // Half a tile back along either side of the tiles, the ground may be this much lower and still be seen.
+            assert r.height(a, b) - r.height(a - 0.5, b) <= 0.841 && r.height(a, b) - r.height(a, b - 0.5) <= 0.841
+        }
+    }
+}
+
+test "what is seen under a finger is what stands there, from every side" {
+    let r = life.Relief.of(48u64, tile)
+    for turn in [0.0f32, 45.0f32, 90.0f32, 200.0f32] {
+        for (tx, ty) in [(14.0f32, 30.0f32), (22.0f32, 12.0f32), (25.0f32, 40.0f32)] {
+            let (x, y) = LIES.place(tx, ty)
+            let (dx, dy) = life.Round.of(turn).back(0.0, 1.0)
+            let up = r.lift(LIES, x, y)
+            let (gx, gy) = r.under(LIES, x - dx * up, y - dy * up, turn)
+            assert std.f32.abs(gx - x) < 1.5 && std.f32.abs(gy - y) < 1.5
+        }
+    }
+}
+
+test "whatever is laid out as on flat ground is stood on the land" {
+    let r = life.Relief.of(48u64, tile)
+    let w = life.World { wide: 2400.0, high: 1200.0 }
+    let (x, y) = LIES.place(36.0, 24.0)
+    let (bx, by) = LIES.place(20.0, 24.0)
+    let cut = life.Cut { x: 0u16, y: 0u16, w: 4u16, h: 4u16, foot_x: 2i16, foot_y: 4i16 }
+    w.sprites.push(life.Sprite { cut, x, y, lift: 3.0 })
+    w.walks.push(life.Walk { sprite: life.Sprite { cut, x, y }, to_x: bx, to_y: by, secs: 1.0, first: 0u32, steps: 1u32 })
+    let w = r.stand(LIES, move w)
+    let up = r.lift(LIES, x, y)
+    assert up > 20.0 && w.sprites[0u64].lift == 3.0 + up && w.walks[0u64].sprite.lift == up && w.walks[0u64].to_lift == r.lift(LIES, bx, by)
+}
+
+test "an empty relief is flat land" {
+    let r = life.Relief {}
+    assert r.height(5.0, 5.0) == 2.0 && r.lift(LIES, 10.0, 10.0) == 0.0 && r.open(1.0, 1.0) == 1.0
+}
+
+test "an edge curves between the tiles, and the middle of each is still what the rules say" {
+    let k = life.Kinds { wide: 40u64 }
+    for y in 0..40u64 { for x in 0..40u64 { k.of.push(if (x / 3u64 + y / 3u64) % 2u64 == 0u64 { 1u8 } else { 0u8 }) } }
+    let area = life.Area { x: 8.0, y: 8.0, to_x: 24.0, to_y: 24.0, across: 32u64, down: 32u64, apart: 0.5, level: 0u64 }
+    let f = k.cover(1u8, area, 1u64)
+    let wrong = 0u64
+    for y in 9..24u64 {
+        for x in 9..24u64 {
+            let (a, b) = life.warped(x.to_f32(), y.to_f32())
+            if (f.at(a, b) > 0.5) != (k.at(x.to_f32(), y.to_f32()) == 1u8) { wrong += 1u64 }
+        }
+    }
+    assert wrong == 0u64
+    assert k.cover(9u8, area).at(12.0, 12.0) == 0.0
+}
+
+priv fn piece(a: life.Area) -> Vec<life.Patch> {
+    let one: Vec<u8> = Vec.filled<u8>(a.points(), 1u8)
+    a.patches([one], { _n, i => { let (tx, ty) = a.place(i); let (x, y) = LIES.place(tx, ty); life.Point { x, y, u: 0.0, v: 0.0, color: life.white() } } })
+}
+
+test "ground is made where one looks, the rest is let go, and what changed is made anew" {
+    let g = life.Ground.new(200u64, LIES, life.Mesh.new(9600.0, 4800.0))
+    for a in g.beneath() { g.put(a, piece(a)) }
+    assert g.from() == 0u32
+    let look = life.MeshView { x: 1000.0, y: 2000.0, wide: 390.0, high: 844.0, scale: 1.0 }
+    let rounds = 0u64
+    while g.lacks(look) { for a in g.wants(look) { g.put(a, piece(a), 5u64) }; rounds += 1u64; assert rounds < 60u64 }
+    let near = g.held().len()
+    assert near > 1u64 && near < 60u64 && g.from() > 0u32
+    for a in g.held() { assert a.level == 0u64 && a.made == 5u64 }
+    // Far off, from high up: coarse pieces, and none of the fine ones is kept.
+    let far = life.MeshView { x: 0.0, y: 0.0, wide: 9600.0, high: 4800.0, scale: 0.05 }
+    while g.lacks(far) { for a in g.wants(far) { g.put(a, piece(a)) } }
+    for a in g.held() { assert a.level > 2u64 }
+    let first = g.held()[0u64]
+    g.put(first, piece(first), 9u64)
+    assert g.held()[0u64].made == 9u64
+}
+
+test "over the sheet beneath, pieces come a few at a time, and what is seen comes first" {
+    let near = life.MeshView { x: 1000.0, y: 2000.0, wide: 390.0, high: 844.0, scale: 1.0 }
+    let far = life.MeshView { x: 0.0, y: 0.0, wide: 9600.0, high: 4800.0, scale: 0.05 }
+    let g = life.Ground.new(200u64, LIES, life.Mesh.new(9600.0, 4800.0))
+    // With nothing under them, all that is seen comes at once.
+    let seen = g.wants(near)
+    assert seen.len() > 2u64
+    for a in g.beneath() { g.put(a, piece(a)) }
+    // One by one, so after as many rounds as there are pieces to be seen each of them is there.
+    for _ in 0..seen.len() { for a in g.wants(near) { g.put(a, piece(a)) } }
+    let held = g.held()
+    assert held.len() == seen.len() && g.lacks(near)
+    for a in seen { assert (for h in held { if h.x == a.x && h.y == a.y { break true } } else { false }) }
+    for look in [near, far, near] {
+        while g.lacks(look) {
+            let some = g.wants(look)
+            assert some.len() <= 2u64
+            for a in some { g.put(a, piece(a)) }
+        }
+    }
+}
+
+test "a piece paints no layer where another hides it" {
+    let a = life.Area { x: 0.0, y: 0.0, to_x: 1.0, to_y: 0.5, across: 2u64, down: 1u64, apart: 0.5, level: 0u64 }
+    // Three points across and two down. The upper layer covers the right square whole, and the left one in part.
+    let patches = a.patches([[1u8, 1u8, 1u8, 1u8, 1u8, 1u8], [0u8, 2u8, 2u8, 0u8, 2u8, 2u8]], { n, i => life.Point { x: i.to_f32(), y: n.to_f32(), u: 0.0, v: 0.0, color: life.white() } })
+    assert patches.len() == 2u64 && patches[0u64].triangles.len() == 6u64 && patches[0u64].points.len() == 4u64
+    assert patches[1u64].paint == 1u32 && patches[1u64].triangles.len() == 12u64 && patches[1u64].points.len() == 6u64
+}

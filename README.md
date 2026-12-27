@@ -13,6 +13,10 @@ It is young. Today it has these things:
 - `life.Crowd` and `life.Figure`: people, herds and heroes, bent by shaders of your own. Life says where they are, how
   far through a step, and which are in view.
 - `life.Gait`: a game may decide what happens ten or twenty times a second; this makes smooth steps, blows and turns of it.
+- `life.Relief`: how a land lies that your rules know as square tiles: low shores, rolling meadows, mountains with ridges and
+  gullies; and with it what the sun and the sky reach.
+- `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
+- `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
   they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
@@ -28,7 +32,7 @@ own through Vein's door (`View.door`). It knows nothing of physics. That is
 
 ## What it needs
 
-[Vein](https://github.com/jersco/vein) 0.5.17 or later. In your app's folder:
+[Vein](https://github.com/jersco/vein) 0.5.21 or later. In your app's folder:
 
 ```sh
 vein add github.com/jersco/life
@@ -64,7 +68,8 @@ fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
 ```
 
 `example/` is a small land with a lake, huts, trees, people, flocks and a hero who goes where you tap, by day and by night, and `siege/` a wall that a boulder breaks, for which Osmosis
-reckons how it falls; `vein dev` in this folder runs them.
+reckons how it falls. `wilds/` is an island of 128 tiles a side with woods and mountains, under clouds that part where you
+tap. `vein dev`, `vein dev siege` and `vein dev wilds` in this folder run them.
 
 - **A sheet** is one picture with all the pieces in it. A **cut** names a piece by its pixels, and the point of the piece
   that stands where the sprite is put (a tree's foot). Pieces need two clear pixels between them. A cut with `grow: 2` is
@@ -129,12 +134,53 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
 - **The numbers of a land are those of a picture** seen from 60 degrees off straight down: a point down is as long on the
   ground as two across. A `lift` is as it is seen. A tile is a diamond twice as wide as high.
 - **What stands still** is cut into 64 squares, and the screen keeps each. Put it all in with `Packed.stood`. In a large
-  land, order its sprites by their square (`life.square`) and pack each with `Packed.grown`: a change then sends one square.
+  land, order its sprites by their square (`life.square`) and give each with `Packed.grown`: a change then sends one square.
+  A square is packed when it comes into view, so nothing stands there before `face` was called.
+- **From afar** a wood need not have all its trees: `Sprite.afar` says of each that it stays, goes, or grows in place of
+  those that go. `Show.far`, `Show.dots` and `Show.smooth` say how finely a land is drawn, for a weak machine.
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through.
 - **`Show.chosen`** is a place: what stands there glows. `life.mark` makes the ring under somebody, the edge of a lot, the place
   they are bound for or an arrow over it, as a sprite that moves by itself.
+
+## Ground from tiles
+
+Rules like square tiles, and a picture that follows them looks like a chessboard. Three things stand between the two, and
+`wilds/land.blood` puts them together in some 100 lines:
+
+```blood
+// Once, when the land is opened: how it lies. Water, rock, or so many steps high.
+let lies = life.Relief.of(SIZE, { x, y => life.Tile { high: 3.0, water: is_sea(x, y), rock: is_rock(x, y) } })
+
+// Whatever is laid out as on flat ground is stood on it; and what a finger sees is found.
+let world = lies.stand(tiles, move world)
+let (x, y) = lies.under(tiles, tap.x, tap.y, tap.turn)
+
+// The ground: Life says which pieces, you say what is on them.
+let g = life.Ground.new(SIZE, tiles, move mesh)
+for a in g.beneath() { g.put(a, piece(a)) }
+// In draw, `life.Show { from: g.from(), coarse: g.coarse(camera.scale.x), … }`, and:
+if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
+// In your `on`:
+.Viewed(view) => for a in g.wants(view) { g.put(a, piece(a)) }
+```
+
+- **`life.Tiles`** says where the tiles lie in the world. A tile is a diamond, 48 points wide and 24 high if you say nothing.
+- **Heights** are in steps. Water lies at 1, open land at about 2, hills go to 6 or so. How high rock stands is found: the
+  deeper in its range, the higher, and never so that it hides ground one could walk on. `life.Rock` has the numbers of it.
+- **An area** (`life.Area`) is a piece to be made: `a.points()` of them, `a.place(i)` in tiles. `a.patches` makes the patches of
+  what each layer does at each point, and leaves out what lies hidden under another.
+- **Edges**: `life.Kinds.cover` says how far ground of one kind covers an area, with an edge that curves between the tiles, and
+  still says in the middle of every tile what the rules say of it. Read it at a `life.warped` place, and so all else that must
+  meet it.
+- **What changes**, give a number: `g.put(a, patches, number)`; `g.held()` has the pieces with theirs, so that only those are
+  made anew whose number is another now.
+- **`life.wavy` and `life.chance`** are the same chance on every machine, from a place and a seed.
+
+Clouds go over the box of the land, with its camera: `life.clouds(mut v, "clouds", ui.Box.fill(), "asset:clouds.png", sky, wide,
+high, camera, light)`. `life.Clouds.of` takes how closed they are at the crossings of a grid, one every four tiles or so. They are
+painted with a picture of chance of yours; `scripts/wilds.mjs` makes one.
 
 ## The light
 
@@ -206,6 +252,14 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
 lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire).
 
+## Coming from 0.3
+
+- `Packed.grown` and `Packed.stood` take neither the sheet nor the side: `packed.grown(at, key, from, many, live)`,
+  `packed.stood(world)`. Nothing stands on a land before `packed.face` was called for what is in view; `life.land` says what
+  that is, and `packed.lacks` whether there is something left to do.
+- A crowd's numbers have four more at their end: how large and how dark what grows from afar is, a spare one, and how much is
+  left of what goes. A shader that does not ask for them needs no change.
+
 ## Coming from 0.2
 
 - `scripts/light.mjs` is `scripts/parts.mjs`, and puts in all parts.
@@ -228,7 +282,7 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
+`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `clouds.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh

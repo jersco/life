@@ -15,6 +15,9 @@ struct App {
     tapped: Option<life.Tap> = .None
 }
 
+/// All of it, from no side in particular.
+priv const WHOLE: life.MeshView = life.MeshView { x: 0.0, y: 0.0, wide: WIDE, high: HIGH, scale: 1.0 }
+
 priv fn stood() -> life.World {
     let w = life.World { wide: WIDE, high: HIGH }
     w.sprites.push(life.Sprite { cut: tree(), x: 1200.0, y: 640.0 })
@@ -33,8 +36,9 @@ priv fn packed() -> life.Packed {
     let own: Vec<u8> = []
     own.resize_u8(96u64, 7u8)
     // Its square is the one the middle of the land is in.
-    p.grown(sheet(), w, life.square(WIDE, HIGH, 1210.0, 610.0), 1u64, 0u64, 0u64, [(0u32, move own)])
-    p.stood(sheet(), w)
+    p.grown(life.square(WIDE, HIGH, 1210.0, 610.0), 1u64, 0u64, 0u64, [(0u32, move own)])
+    p.stood(w)
+    while p.lacks(w, WHOLE) { p.face(sheet(), w, WHOLE) }
     p
 }
 
@@ -109,7 +113,8 @@ test "a herd is drawn by its square, and left out where nobody could make it out
 test "a figure goes on between two draws, and no farther than where it is" {
     let hero = life.Figure { shape: 1u32, x: 10.0, y: 20.0, to_x: 30.0, to_y: 20.0, secs: 1.0, size: 7.0, way: 0.0, to_way: 1.0, act: 1.0, phase: 0.0, rate: 2.0, go: 0.0, was_act: 0.0, was_phase: 0.0, was_go: 0.0, gone: 0.0 }
     let note = life.note_of_figures([hero], 2u64)
-    assert life.models_of(note.view_of()) == 2u32
+    let shown = life.shown(note.view_of())
+    assert shown.len() == 1u64 && shown[0u64] == 1u32
     assert life.posed(note.view_of(), 0u32, 0.5, 1u64).len() == 0u64
     let half = life.posed(note.view_of(), 1u32, 0.5, 1u64)
     assert life.number(half.view_of(), 0u64) == 20.0 && life.number(half.view_of(), 3u64) == 0.5 && life.number(half.view_of(), 5u64) == 1.0
@@ -141,8 +146,7 @@ test "ground that is turned keeps its places, and a square is ordered anew for t
     let packed = packed()
     let view = life.MeshView { x: 1000.0, y: 500.0, wide: 400.0, high: 200.0, scale: 1.0, turn: 90.0 }
     assert packed.lacks(world, view)
-    packed.face(sheet(), world, view)
-    assert !packed.lacks(world, view)
+    while packed.lacks(world, view) { packed.face(sheet(), world, view) }
 }
 
 test "things are put in order by how far away they are, equal ones as they were given" {
@@ -176,6 +180,27 @@ test "a mark is as wide as it is asked to be, lies on the ground, and moves with
 
 test "the place of the one that is chosen is given to the shaders" {
     let numbers = life.sprite_numbers(sheet(), life.Sky {}, life.Lamps {}, [], 1.0, .Some((7.0, 9.0)))
-    let at = numbers.len() - 34u64
+    let at = numbers.len() - 38u64
     assert numbers[at] == 7.0 && numbers[at + 1u64] == 9.0
+}
+
+test "a square is packed when it is looked at, and those beside it soon after" {
+    let world = stood()
+    let p = life.Packed.new()
+    p.stood(world)
+    let near = life.MeshView { x: 1150.0, y: 550.0, wide: 100.0, high: 50.0, scale: 3.0 }
+    assert p.lacks(world, near)
+    let rounds = 0u64
+    while p.lacks(world, near) { p.face(sheet(), world, near); rounds += 1u64 }
+    assert rounds > 1u64 && rounds < 26u64
+    // The far corner is nobody's neighbour.
+    assert p.lacks(world, life.MeshView { x: 0.0, y: 0.0, wide: 50.0, high: 25.0, scale: 3.0 })
+}
+
+test "a wood seen from afar is the one tree of it" {
+    let w = life.World { wide: WIDE, high: HIGH }
+    for i in 0..5u64 { w.sprites.push(life.Sprite { cut: tree(), x: 1200.0 + i.to_f32(), y: 600.0, afar: if i == 0u64 { .Grows } else { .Goes } }) }
+    let all: Vec<u32> = [0u32, 1u32, 2u32, 3u32, 4u32]
+    let left = life.staying(w, 0u32, all)
+    assert left.len() == 1u64 && left[0u64] == 0u32
 }

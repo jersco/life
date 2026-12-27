@@ -50,13 +50,13 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
             let camera = life.eye(mut v, 4.0, 0.7, WIDE, HIGH, .Some((1040.0, 490.0)), .Box)
             let show = life.Show {
                 layers: [life.Layer { sheet: life_example.sheet(), world: life.World { wide: WIDE, high: HIGH, walks: s.people.walks.clone(), cuts: s.people.cuts.clone() } }, life.Layer { sheet: life_example.sheet(), world: s.hero.marks(), lit: false }]
-                light: if s.night { NIGHT } else { DAY }, lamps: life_example.lamps(s.night), smooth: true
+                light: if s.night { NIGHT } else { DAY }, lamps: life_example.lamps(s.night), smooth: true, dots: 2.0
                 // Nothing hides the hero, and the sheep make way for him.
                 figures: [s.hero.figure()], spots: [life.Spot { x: s.hero.x, y: s.hero.y }]
                 chosen: if s.chosen is .Some(i) { .Some((s.world.sprites[i].x, s.world.sprites[i].y)) } else { .None }
             }
             let seen = life.land(mut v, "land", ui.Box.fill(), s.ground, life_example.sheet(), s.world, s.packed, camera, show, s.models)
-            // Turned far enough, what stands is ordered for the side it is seen from.
+            // What comes into view is packed, and what stands is ordered for the side it is seen from.
             if seen.view is .Some(view) && s.packed.lacks(s.world, view) { v.answer(.Viewed(view)) }
             if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
         }
@@ -127,9 +127,9 @@ priv fn kept() -> life.Packed {
     // Each herd with the square of the land its home is in, before what stands is put there.
     for i in 0..HERDS.len() {
         let (x, y) = HERDS[i]
-        p.grown(life_example.sheet(), world, life.square(WIDE, HIGH, x, y), i + 1u64, 0u64, 0u64, [(0u32, life_example.herd(i))])
+        p.grown(life.square(WIDE, HIGH, x, y), i + 1u64, 0u64, 0u64, [(0u32, life_example.herd(i))])
     }
-    p.stood(life_example.sheet(), world)
+    p.stood(world)
     p
 }
 

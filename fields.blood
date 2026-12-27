@@ -1,0 +1,159 @@
+/// Numbers that lie over a land of square tiles, one to a tile, read at any place between them; and the chance that
+/// keeps the tiles from showing. Rules like squares. A picture that follows them looks like a chessboard, so whatever is
+/// seen of a land is read through these: through a curve, and a little off where it is (`life.warped`).
+namespace life
+
+/// A number for each tile, row by row in rows of `wide`. The first is that of tile `x`, `y`. Past its edges the last
+/// ones go on. One without numbers is 0 everywhere.
+pub struct Field { pub x: f32 = 0.0, pub y: f32 = 0.0, pub wide: u64 = 0, pub of: Vec<f32> = [] }
+
+/// What kind of ground each tile is, by numbers of your own, laid out as a field is.
+pub struct Kinds { pub x: i64 = 0, pub y: i64 = 0, pub wide: u64 = 0, pub of: Vec<u8> = [] }
+
+/// Chance from -0.5 to 0.5 for a pair of whole numbers from -4096 up: the same on every machine.
+pub fn chance(i: i64, j: i64, seed: u64) -> f32 {
+    // Quick, as it is asked for millions of times when a land is opened.
+    let h = (i + 4096i64).to_u64().to_u32().wrapping_mul(374761393u32) ^ (j + 4096i64).to_u64().to_u32().wrapping_mul(668265263u32) ^ seed.to_u32().wrapping_mul(2246822519u32)
+    let h = (h ^ (h >> 15u32)).wrapping_mul(2654435761u32)
+    let h = (h ^ (h >> 13u32)).wrapping_mul(3266489917u32)
+    ((h ^ (h >> 16u32)) >> 8u32).to_f32() / 16777216.0 - 0.5
+}
+
+/// Smooth chance from -0.5 to 0.5: rises and falls over about `cell` tiles.
+pub fn wavy(x: f32, y: f32, cell: f32, seed: u64) -> f32 {
+    let (x, y) = (x / cell, y / cell)
+    let (ix, iy) = (std.f32.floor(x), std.f32.floor(y))
+    let (fx, fy) = (x - ix, y - iy)
+    let (fx, fy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy))
+    let (i, j) = (ix.to_i64(), iy.to_i64())
+    let top = life.chance(i, j, seed) * (1.0 - fx) + life.chance(i + 1i64, j, seed) * fx
+    let low = life.chance(i, j + 1i64, seed) * (1.0 - fx) + life.chance(i + 1i64, j + 1i64, seed) * fx
+    top * (1.0 - fy) + low * fy
+}
+
+/// Where a place is read from: a little off, so that no edge follows the tiles. Read all that must meet from the same: the
+/// height of a shore and the water at it.
+pub fn warped(x: f32, y: f32) -> (f32, f32) {
+    (x + life.wavy(x, y, 3.1, 1u64) * 0.75 + life.wavy(x, y, 1.25, 2u64) * 0.28, y + life.wavy(x, y, 3.1, 3u64) * 0.75 + life.wavy(x, y, 1.25, 4u64) * 0.28)
+}
+
+/// From 0 at `a` to 1 at `b`, slow at both ends.
+fn eased(a: f32, b: f32, x: f32) -> f32 {
+    let t = std.num.clamp<f32>((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn spline(t: f32) -> (f32, f32, f32, f32) {
+    let (s, t2) = (1.0 - t, t * t)
+    let t3 = t2 * t
+    (s * s * s / 6.0, (3.0 * t3 - 6.0 * t2 + 4.0) / 6.0, (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) / 6.0, t3 / 6.0)
+}
+
+/// The number at a place, on a smooth curve through the sixteen about it. The curve is softer than its numbers: a tile
+/// that stands alone is not reached.
+pub fn Field.at(f: life.Field, x: f32, y: f32) -> f32 { if f.of.len() == 0u64 { 0.0 } else { life.curve(f.of, f.wide, x - f.x, y - f.y) } }
+
+/// The same for a place counted from the first number; there must be four of them each way.
+fn curve(c: Vec<f32>, wide: u64, x: f32, y: f32) -> f32 {
+    let high = c.len() / wide
+    let (ix, iy) = (std.f32.floor(x), std.f32.floor(y))
+    let wx = spline(x - ix)
+    let wy = spline(y - iy)
+    let i = std.num.clamp<i64>(ix.to_i64() - 1i64, 0i64, wide.to_i64() - 4i64).to_u64()
+    let j = std.num.clamp<i64>(iy.to_i64() - 1i64, 0i64, high.to_i64() - 4i64).to_u64()
+    let r0 = j * wide + i
+    let (r1, r2, r3) = (r0 + wide, r0 + 2u64 * wide, r0 + 3u64 * wide)
+    wy.0 * (wx.0 * c[r0] + wx.1 * c[r0 + 1u64] + wx.2 * c[r0 + 2u64] + wx.3 * c[r0 + 3u64])
+        + wy.1 * (wx.0 * c[r1] + wx.1 * c[r1 + 1u64] + wx.2 * c[r1 + 2u64] + wx.3 * c[r1 + 3u64])
+        + wy.2 * (wx.0 * c[r2] + wx.1 * c[r2 + 1u64] + wx.2 * c[r2 + 2u64] + wx.3 * c[r2 + 3u64])
+        + wy.3 * (wx.0 * c[r3] + wx.1 * c[r3 + 1u64] + wx.2 * c[r3 + 2u64] + wx.3 * c[r3 + 3u64])
+}
+
+/// The number at a place, straight from one tile's to the next: a quarter of the work, for what changes slowly.
+pub fn Field.straight(f: life.Field, x: f32, y: f32) -> f32 {
+    if f.of.len() == 0u64 { return 0.0 }
+    life.between(f.of, f.wide, x - f.x, y - f.y)
+}
+
+/// The same for a place counted from the first number.
+fn between(c: Vec<f32>, wide: u64, x: f32, y: f32) -> f32 {
+    let (x, y) = (std.num.clamp<f32>(x, 0.0, (wide - 2u64).to_f32()), std.num.clamp<f32>(y, 0.0, (c.len() / wide - 2u64).to_f32()))
+    let (i, j) = (x.to_u64(), y.to_u64())
+    let (fx, fy) = (x - i.to_f32(), y - j.to_f32())
+    let at = j * wide + i
+    (c[at] * (1.0 - fx) + c[at + 1u64] * fx) * (1.0 - fy) + (c[at + wide] * (1.0 - fx) + c[at + wide + 1u64] * fx) * fy
+}
+
+/// The kind of the tile nearest a place.
+pub fn Kinds.at(k: life.Kinds, x: f32, y: f32) -> u8 {
+    let i = std.num.clamp<f32>(std.f32.floor(x + 0.5) - k.x.to_f32(), 0.0, (k.wide - 1u64).to_f32()).to_u64()
+    let j = std.num.clamp<f32>(std.f32.floor(y + 0.5) - k.y.to_f32(), 0.0, (k.of.len() / k.wide - 1u64).to_f32()).to_u64()
+    k.of[j * k.wide + i]
+}
+
+/// Each number with those beside it, one part each side to two of its own.
+priv fn softened(c: Vec<f32>, wide: u64) -> Vec<f32> {
+    let across: Vec<f32> = Vec.with_capacity<f32>(c.len())
+    for i in 0..c.len() {
+        let l = if i % wide == 0u64 { c[i] } else { c[i - 1u64] }
+        let r = if i % wide == wide - 1u64 { c[i] } else { c[i + 1u64] }
+        across.push((l + 2.0 * c[i] + r) / 4.0)
+    }
+    let down: Vec<f32> = Vec.with_capacity<f32>(c.len())
+    for i in 0..c.len() {
+        let u = if i < wide { across[i] } else { across[i - wide] }
+        let d = if i + wide >= c.len() { across[i] } else { across[i + wide] }
+        down.push((u + 2.0 * across[i] + d) / 4.0)
+    }
+    down
+}
+
+/// How far ground of one kind covers `area` and what is just about it, 1 on it and 0 off it, with an edge at a half that
+/// curves between the tiles: read it with `Field.at` at a `life.warped` place. In the middle of every tile it still says
+/// what the tile is, so nobody stands in water who is on a beach by the rules. `rounds` of softening take the corners
+/// out of long lines first. It has no numbers where there is none of that kind.
+pub fn Kinds.cover(k: life.Kinds, kind: u8, area: life.Area, rounds: u64 = 0) -> life.Field {
+    let (left, top) = (std.f32.floor(area.x).to_i64() - 6i64, std.f32.floor(area.y).to_i64() - 6i64)
+    let wide = (area.apart * (area.across + 1u64).to_f32()).to_u64() + 14u64
+    let high = (area.apart * (area.down + 1u64).to_f32()).to_u64() + 14u64
+    let n = wide * high
+    let of: Vec<f32> = Vec.with_capacity<f32>(n)
+    let any = false
+    let (last_x, last_y) = (k.wide.to_i64() - 1i64, (k.of.len() / k.wide).to_i64() - 1i64)
+    for j in 0..high {
+        let row = std.num.clamp<i64>(top + j.to_i64() - k.y, 0i64, last_y).to_u64() * k.wide
+        for i in 0..wide {
+            let is = k.of[row + std.num.clamp<i64>(left + i.to_i64() - k.x, 0i64, last_x).to_u64()] == kind
+            if is { any = true }
+            of.push(if is { 1.0 } else { 0.0 })
+        }
+    }
+    if !any { return life.Field {} }
+    let c: Vec<f32> = Vec.with_capacity<f32>(n)
+    for x in of { c.push(x) }
+    for _ in 0..rounds { c = softened(c, wide) }
+    // Only the tiles beside one of another kind can have gone wrong. Those are pushed until they are right.
+    let edge: Vec<u64> = []
+    let places: Vec<(f32, f32)> = []
+    for j in 1..(high - 1u64) {
+        for i in 1..(wide - 1u64) {
+            let at = j * wide + i
+            let own = of[at]
+            if of[at - 1u64] != own || of[at + 1u64] != own || of[at - wide] != own || of[at + wide] != own
+                || of[at - wide - 1u64] != own || of[at - wide + 1u64] != own || of[at + wide - 1u64] != own || of[at + wide + 1u64] != own {
+                edge.push(at)
+                let (wx, wy) = life.warped((left + i.to_i64()).to_f32(), (top + j.to_i64()).to_f32())
+                places.push((wx - left.to_f32(), wy - top.to_f32()))
+            }
+        }
+    }
+    for _ in 0..5u64 {
+        for e in 0..edge.len() {
+            let at = edge[e]
+            let now = life.curve(c, wide, places[e].0, places[e].1)
+            if of[at] > 0.5 { if now < 0.6 { c[at] = std.num.min<f32>(c[at] + 0.35, 2.2) } }
+            else if now > 0.4 { c[at] = std.num.max<f32>(c[at] - 0.35, -1.2) }
+        }
+    }
+    life.Field { x: left.to_f32(), y: top.to_f32(), wide, of: move c }
+}

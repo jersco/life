@@ -6,7 +6,7 @@ struct Sprite {
     @location(3) tint: vec4<f32>,  // unorm8
     // 1 gives its own light, 2 is a mark (`marked`; which one is in the upper half), 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a
     // shadow, 64 shines by night alone, 128 lies on the ground; bits 8 to 15: how high the sun must stand to be seen from
-    // there; the upper half: how far it is turned.
+    // there; the upper half: how far it is turned (65535: the one tree of a far wood; 65534: a small thing beside it).
     @location(4) flags: u32,
 }
 
@@ -20,6 +20,7 @@ struct Numbers {
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
     more: vec4<f32>,  // how dark shadows are, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire that clears its place
+    forest: vec4<f32>,  // how large and dark the one tree of a far wood is, and how much of the small things beside it shows
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var sheet: texture_2d<f32>;
@@ -132,17 +133,24 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
 @vertex
 fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     let corner = vec2<f32>(f32(i == 1u || i == 3u || i == 4u), f32(i == 2u || i == 4u || i == 5u));
+    let tag = s.flags >> 16u;
+    let tree = tag == 65535u;
+    let minor = tag == 65534u;
+    let grow = select(1.0, numbers.forest.x, tree);
+    let dark = select(1.0, numbers.forest.y, tree);
+    let veil = select(1.0, numbers.forest.w, minor);
+    let rect = vec4<f32>(s.rect.xy * grow, s.rect.zw * grow);
     // From its foot. What stands faces the eye wherever that is; what lies is part of the ground.
-    var spot = s.rect.xy + corner * s.rect.zw;
+    var spot = rect.xy + corner * rect.zw;
     let lies = (s.flags & 128u) != 0u;
     // Leaves give with the wind, the more the higher.
     if ((s.flags & 4u) != 0u && door.time > 0.0) {
         let high = 1.0 - corner.y;
-        spot.x += high * high * s.rect.w * (0.012 * sin(door.time * 1.3 + s.place.x * 0.021 + s.place.y * 0.013) + 0.006 * sin(door.time * 3.1 + s.place.x * 0.11));
+        spot.x += high * high * rect.w * (0.012 * sin(door.time * 1.3 + s.place.x * 0.021 + s.place.y * 0.013) + 0.006 * sin(door.time * 3.1 + s.place.x * 0.11));
     }
     // A cloud is as high as it is wide, and rises from where it began.
     if ((s.flags & 16u) != 0u) {
-        spot = s.rect.xy + s.rect.zw * vec2<f32>(0.5, 0.5) + (corner - vec2<f32>(0.5, 0.62)) * s.rect.z * vec2<f32>(1.0, 0.8);
+        spot = rect.xy + rect.zw * vec2<f32>(0.5, 0.5) + (corner - vec2<f32>(0.5, 0.62)) * rect.z * vec2<f32>(1.0, 0.8);
     }
     let shadow = (s.flags & 32u) != 0u && numbers.how.w > 0.5;
     var thrown_ = vec4<f32>(0.0);
@@ -151,28 +159,28 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
         let d = spot;
         let long = clamp(0.95 / max(numbers.sun.w, 0.05), 0.72, 2.6);
         let along = max(d.x, 0.0);
-        thrown_ = vec4<f32>(s.place.xy, max(s.rect.x + s.rect.z, 1.0), long);
+        thrown_ = vec4<f32>(s.place.xy, max(rect.x + rect.z, 1.0), long);
         spot = d + vec2<f32>(1.0, -0.42) * along * (long - 1.0);
     }
     // Turned about its middle as it tumbles, or about its foot as a felled tree is.
-    let turned = select(f32(s.flags >> 16u) / 65536.0 * TAU, 0.0, (s.flags & 34u) != 0u);
+    let turned = select(f32(tag) / 65536.0 * TAU, 0.0, (s.flags & 34u) != 0u || tree || minor);
     if (turned != 0.0) {
-        let about = s.rect.xy + s.rect.zw * vec2<f32>(0.5, select(0.96, 0.5, (s.flags & 8u) != 0u));
+        let about = rect.xy + rect.zw * vec2<f32>(0.5, select(0.96, 0.5, (s.flags & 8u) != 0u));
         let d = spot - about;
         spot = about + vec2<f32>(d.x * cos(turned) - d.y * sin(turned), d.x * sin(turned) + d.y * cos(turned));
     }
     let shade = lies && (s.flags & 16u) != 0u;
     if (shade) {
         // The soft shadow of somebody, as wide as `rect` and longer the lower the sun is.
-        let long = s.rect.w * clamp(0.80 / max(numbers.sun.w, 0.05), 0.45, 1.9);
-        spot = vec2<f32>(0.95, -0.26) * (corner.y * 1.15 - 0.15) * long + vec2<f32>(0.48, 0.44) * (corner.x - 0.5) * s.rect.z;
+        let long = rect.w * clamp(0.80 / max(numbers.sun.w, 0.05), 0.45, 1.9);
+        spot = vec2<f32>(0.95, -0.26) * (corner.y * 1.15 - 0.15) * long + vec2<f32>(0.48, 0.44) * (corner.x - 0.5) * rect.z;
     }
     var at = on_screen(s.place.xy) + spot * door.zoom;
     if (lies) { at = on_screen(s.place.xy + spot); }
     at.y -= s.place.z * door.zoom;
     var deep = how_deep(s.place.xy + spot, s.place.z + 90.0);
     // Upright, and no part of it before its foot under the ground.
-    if (!lies) { deep = how_deep(s.place.xy, s.place.z - spot.y + 3.0 * s.place.w + 4.0 * max(s.rect.y + s.rect.w, 0.0)); }
+    if (!lies) { deep = how_deep(s.place.xy, s.place.z - spot.y + 3.0 * s.place.w + 4.0 * max(rect.y + rect.w, 0.0)); }
     // What stands before somebody who must be seen is seen through, and lies behind them for whatever is drawn later.
     var left_ = select(1.0, numbers.more.x, (s.flags & 32u) != 0u);
     let spots_ = i32(numbers.more.y + 0.5);
@@ -186,9 +194,9 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
             continue;
         }
         if (d.y <= 0.0 || d.y > 130.0) { continue; }
-        let corner_ = vec2<f32>(d.x, d.y - s.place.z + who_.z) + s.rect.xy;
-        let aside = max(corner_.x - 11.0, -11.0 - corner_.x - s.rect.z);
-        let above = max(corner_.y, -23.0 - corner_.y - s.rect.w);
+        let corner_ = vec2<f32>(d.x, d.y - s.place.z + who_.z) + rect.xy;
+        let aside = max(corner_.x - 11.0, -11.0 - corner_.x - rect.z);
+        let above = max(corner_.y, -23.0 - corner_.y - rect.w);
         let off = max(max(aside / 26.0, above / 16.0), 1.0 - d.y / 2.5);
         if (off < 1.0) {
             left_ = min(left_, 0.05 + 0.95 * max(off, 0.0));
@@ -201,12 +209,12 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     out.position = door_place(at);
     out.position.z = deep;
     out.at = vec4<f32>(at, s.place.xy + spot - vec2<f32>(0.0, select(s.place.z, 0.0, shadow)));
-    out.tint = vec4<f32>(lit(s.tint.rgb), s.tint.a * left_);
+    out.tint = vec4<f32>(lit(s.tint.rgb) * dark, s.tint.a * left_ * veil);
     out.who = vec4<f32>(-1.0, 0.0, 1.0, 0.0);
     // What has leaves lets the light through: a wood is not a dark mass by day.
     if ((s.flags & 4u) != 0u) {
         // Woods are not one green: warmer here, bluer there, and whole stands of it darker.
-        let tall = smoothstep(18.0, 34.0, s.rect.w);
+        let tall = smoothstep(18.0, 34.0, rect.w);
         let place = vec2<f32>(s.place.x, s.place.y * 2.0);
         let stand_ = grain(vec3<f32>(place * 0.0036, 5.0)) - 0.5;
         let one = fract(sin(dot(floor(place), vec2<f32>(12.99, 78.23))) * 43758.5) - 0.5;
@@ -219,13 +227,13 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     out.uv = vec4<f32>(mix(uv.xy, uv.zw, corner), 0.0, 0.0);
     out.j0 = vec4<f32>(0.0); out.j1 = vec4<f32>(0.0); out.j2 = vec4<f32>(0.0);
     out.j1 = thrown_;
-    if (shadow) { out.j2.x = abs(uv.z - uv.x) / s.rect.z; }
+    if (shadow) { out.j2.x = abs(uv.z - uv.x) / rect.z; }
     if ((s.flags & 16u) != 0u) { out.uv = vec4<f32>(out.uv.xy, corner * 2.0 - vec2<f32>(1.0)); }
     out.j0.x = f32((s.flags >> 4u) & 1u) * (1.0 + fract(s.place.y * 0.37) * 40.0) * select(1.0, -1.0, shade);
     if ((s.flags & 2u) != 0u) {
         out.uv = vec4<f32>(corner, corner * 2.0 - vec2<f32>(1.0));
         out.j0 = vec4<f32>(0.0, 0.0, f32(s.flags >> 16u), 0.0);
-        out.light = vec4<f32>(1.0, 1.0, 1.0, s.rect.z * door.zoom * 0.5);
+        out.light = vec4<f32>(1.0, 1.0, 1.0, rect.z * door.zoom * 0.5);
         return out;
     }
     if (numbers.more.z > 0.0 && !shadow && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6) { out.j0.y = 1.0; }
@@ -243,7 +251,7 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     }
     // Lit windows and the light they throw come up with the dark.
     if ((s.flags & 64u) != 0u) { out.tint.a *= numbers.ground.w; }
-    out.light.w = door.zoom * door.scale * abs(s.rect.z / max(abs(uv.z - uv.x), 1.0));
+    out.light.w = door.zoom * door.scale * abs(rect.z / max(abs(uv.z - uv.x), 1.0));
     return out;
 }
 
