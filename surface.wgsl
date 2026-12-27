@@ -309,6 +309,17 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let lean = (v.lie.xy - vec2<f32>(0.50196)) * 7.97;
     let n = normalize(vec3<f32>(-lean, 1.0));
     let steep = smoothstep(0.80, 0.52, n.z);
+    // Where a layer ends: `cover` over nought is inside. The texture, the borders' wandering and the blades of what it lies
+    // over push it to and fro, each only so far, so that most of what will not show is known before anything is read.
+    let edged = numbers.how.w >= 0.5 && (v.how.y != 0.0 || v.how.z != 0.0);
+    let cover = v.color.a + v.how.w - 0.5;
+    let soft = max(max(v.how.y, change * 0.7), 0.000001);
+    let free = smoothstep(0.0, 0.22, v.color.a) * (1.0 - smoothstep(0.80, 1.0, v.color.a)) * (1.0 - under);
+    let least = select(0.022, 0.405, wet);
+    let strays = 0.435 * free;
+    // Not right up to where it begins: a grass blade's light is told from the pixel beside it, which must not have stopped.
+    let margin = 4.0 * change;
+    if (edged && (v.color.a + margin <= least || (kind_ != 4.0 && cover + 0.5 * v.how.z + strays + margin <= -soft))) { return vec4<f32>(0.0); }
     let layer = u32(v.how.x + 0.5);
     var c = vec4<f32>(1.0);
     var base = vec4<f32>(1.0);
@@ -337,23 +348,20 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     if (numbers.how.w < 0.5) { return as_painted(v, c, change); }
     var meadow_ = vec4<f32>(1.0, 1.0, 1.0, 0.0);
     if (kind_ >= 3.0 && numbers.art.x > 0.5) { meadow_ = meadow(v, c, base, n, kind_ == 4.0); }
+    if (edged && cover + (c.a - 0.5) * v.how.z + meadow_.w + strays <= -soft) { return vec4<f32>(0.0); }
     var a: f32;
-    if (v.how.y == 0.0 && v.how.z == 0.0) {
+    if (!edged) {
         a = clamp(v.color.a + v.how.w, 0.0, 1.0);
     } else {
         // An edge where the coverage passes a half, pushed to and fro by the texture's alpha.
-        var e = v.color.a + v.how.w - 0.5;
-        let soft = max(max(v.how.y, change * 0.7), 0.000001);
-        e += (c.a - 0.5) * v.how.z + meadow_.w;
+        var e = cover + (c.a - 0.5) * v.how.z + meadow_.w;
         // Shores and borders wander: the land is told in squares and must not look it.
-        let free = smoothstep(0.0, 0.22, v.color.a) * (1.0 - smoothstep(0.80, 1.0, v.color.a)) * (1.0 - under);
         if (free > 0.0) {
             var edge_n = (grain(R1 * q * 0.050) - 0.5) * 0.52;
             if (oct > 0.0) { edge_n += ((grain(R2 * q * 0.140) - 0.5) * 0.26 + (grain(R3 * q * 0.42) - 0.5) * 0.09) * oct; }
             e += edge_n * free;
         }
         // It ends before the squares that it was left out of (where it covers less than that, an app need make none).
-        let least = select(0.022, 0.405, wet);
         a = smoothstep(-soft, soft, e) * smoothstep(least, least + 0.07, v.color.a);
     }
     if (a <= 0.002) { return vec4<f32>(0.0); }
