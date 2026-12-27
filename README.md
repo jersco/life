@@ -282,8 +282,9 @@ Each is a shape bent by a shader of yours. `life.land_with` and `life.frame_with
 - **A person** is a sprite or a walk whose cut is `life.person(kind, heading, step)`. They turn as their way turns, and their
   legs go as far as they do: `Sheet.strides` says how far one round of steps takes each kind. For each in view your function
   is called with the piles of records, one for each of `Packed.walkers`: it adds one record, laid out as your shader has it.
-- **A herd** is given as records once, with its square (`Packed.grown`), for one of `Packed.herds`. `life.Roamer` is such a
-  record: where its home is, how far it roams, how fast it goes. Its shader moves it by the clock, with the part `The herd`:
+- **A herd** is given as records once, with its square (`Packed.grown`), for one of `Packed.herds`. Each is a
+  `life.Roamer`: where its home is, how far it roams, how fast it goes. By that the land leaves out whoever is too far
+  off to be seen. Its shader moves it by the clock, with the part `The herd`:
   a thousand cost no more than one, and nothing is sent for them. They keep away from the land's `spots`.
 - **A crowd's shadow** may have a shader of its own: `life.Crowd { shader, shadow: .Some(…), file }`, whose triangles are in
   `file.s.i`. Then the land draws the crowd before its ground, and the ground under it is not painted at all. `shader` must

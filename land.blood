@@ -116,7 +116,7 @@ priv fn Packed.sort_in(mut p: Packed, world: life.World, at: u64, i: u64) {
 }
 
 /// Makes the `at`th square of what the land bears anew: those `many` sprites of `world` after `from`, and who
-/// lives there: records by herd, as those are numbered in `Packed.herds`. Nothing is packed before it is looked at
+/// lives there: records by herd (`Roamer.put`), as those are numbered in `Packed.herds`. Nothing is packed before it is looked at
 /// (`Packed.face`), so a land may be large.
 pub fn Packed.grown(mut p: Packed, at: u64, key: u64, from: u64, many: u64, move live: Vec<(u32, Vec<u8>)> = []) {
     p.plots[at] = Plot { key, from: from.to_u32(), many: many.to_u32(), live }

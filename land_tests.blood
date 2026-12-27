@@ -34,8 +34,8 @@ priv fn packed() -> life.Packed {
     let w = stood()
     let p = life.Packed.new(life.Shapes {}, [crowd("folk", 0.0)], [crowd("sheep", 0.5)])
     let own: Vec<u8> = []
-    own.resize_u8(96u64, 7u8)
-    // Its square is the one the middle of the land is in.
+    // Two by the middle of the land; the third is given with the same square, and too far off to be seen.
+    for (x, y) in [(1210.0f32, 610.0f32), (1230.0f32, 620.0f32), (2300.0f32, 610.0f32)] { life.Roamer { x, y, roams: 4.0, herd: 0.5, seed: 0.5, size: 1.0, fast: 1.0, stride: 1.0 }.put(mut own) }
     p.grown(life.square(WIDE, HIGH, 1210.0, 610.0), 1u64, 0u64, 0u64, [(0u32, move own)])
     p.stood(w)
     while p.lacks(w, WHOLE) { p.face(sheet(), w, WHOLE) }
@@ -96,17 +96,17 @@ test "whoever stands is asked for in the draw, and whoever walks in each frame, 
     assert p.check(std.f32.abs(half[3u64] - (steps - std.f32.floor(steps))) < 0.01, "step ${half[3u64]} at ${half[0u64]}")
 }
 
-test "a herd is drawn by its square, and left out where nobody could make it out" {
+test "of a herd those are drawn whose home shows, and none where nobody could make them out" {
     let world = stood()
     let p = testing.phone<Msg>()
     let app = App {}
     p.show(mut app)
     let herd = 0u64
-    for run in records(p, false) { if run.len() == 24u64 { herd += 1u64 } }
+    for run in records(p, false) { if run.len() == 28u64 { herd += 1u64 } }
     assert herd == 1u64
     app.packed.herds[0u64].least = 1.5
     p.show(mut app)
-    for run in records(p, false) { assert run.len() != 24u64 }
+    for run in records(p, false) { assert run.len() != 28u64 }
     assert world.sprites.len() == 3u64
 }
 
