@@ -1,0 +1,73 @@
+/// Ways round what stands in the way.
+namespace life.ways.ways_tests
+
+/// A land drawn in letters: `#` is water, `^` stands a cliff over the rest, `~` is a bog.
+priv const LAND: [str; 8] = [
+    "..........",
+    "..####....",
+    ".....#....",
+    ".....#..^^",
+    "~~...#..^^",
+    "~~...#....",
+    ".....#....",
+    ".....#....",
+]
+
+priv const WATER: u8 = 35u8
+priv const CLIFF: u8 = 94u8
+priv const BOG: u8 = 126u8
+
+priv fn at(p: (u64, u64)) -> u8 { LAND[p.1].byte(p.0) }
+
+priv fn step(a: (u64, u64), b: (u64, u64)) -> Option<u64> {
+    if at(b) == WATER || (at(a) == CLIFF) != (at(b) == CLIFF) { return .None }
+    .Some(if at(b) == BOG { 30u64 } else { 0u64 })
+}
+
+priv fn way(from: (u64, u64), to: (u64, u64), walls: Vec<(u64, u64)> = []) -> Vec<(u64, u64)> { life.ways.find(10u64, 8u64, walls, from, to, step) }
+
+test "over open ground it is one straight leg" {
+    assert way((6u64, 0u64), (7u64, 7u64)) == [(6u64, 0u64), (7u64, 7u64)]
+    assert way((6u64, 6u64), (6u64, 6u64)) == [(6u64, 6u64)]
+}
+
+test "round water, and it never cuts a corner" {
+    let w = way((3u64, 3u64), (7u64, 3u64))
+    assert w[0u64] == (3u64, 3u64) && w[w.len() - 1u64] == (7u64, 3u64) && w.len() > 2u64
+    for i in 1..w.len() {
+        // Along every leg, each square is one that can be stood on.
+        for k in 0..=32u64 {
+            let (a, b) = (w[i - 1u64], w[i])
+            let p = ((a.0 * (32u64 - k) + b.0 * k + 16u64) / 32u64, (a.1 * (32u64 - k) + b.1 * k + 16u64) / 32u64)
+            assert at(p) != WATER
+        }
+    }
+}
+
+test "no way up a cliff, none off the land, and none through a closed wall" {
+    assert way((7u64, 6u64), (9u64, 3u64)).len() == 0u64
+    assert way((7u64, 6u64), (10u64, 3u64)).len() == 0u64
+    assert way((0u64, 0u64), (9u64, 0u64), [(8u64, 0u64), (8u64, 1u64), (9u64, 1u64)]).len() == 0u64
+}
+
+test "the ends may be houses" {
+    assert way((6u64, 5u64), (6u64, 7u64), [(6u64, 5u64), (6u64, 7u64)]) == [(6u64, 5u64), (6u64, 7u64)]
+    // One between them is gone round.
+    assert way((6u64, 5u64), (6u64, 7u64), [(6u64, 6u64)]).len() > 2u64
+}
+
+test "a hard way is taken only where the way round is harder" {
+    // Down the left edge, past the bog and not through it.
+    let w = way((0u64, 2u64), (0u64, 7u64))
+    assert w.len() > 2u64
+    for p in w { assert at(p) != BOG }
+    // Into it, when that is where one goes.
+    assert way((3u64, 4u64), (0u64, 4u64)).len() >= 2u64
+}
+
+test "a way far beyond its two ends is found too" {
+    // A wall across a land of 100 a side, open only at its far end.
+    let w = life.ways.find(100u64, 100u64, [], (10u64, 10u64), (10u64, 14u64), { _a, b => if b.1 == 12u64 && b.0 != 99u64 { .None } else { .Some(0u64) } })
+    assert w.len() > 2u64
+    assert (for p in w { if p.0 == 99u64 { break true } } else { false })
+}

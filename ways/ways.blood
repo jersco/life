@@ -1,0 +1,181 @@
+/// Ways over a land of squares: round water, cliffs and buildings, the easiest rather than the shortest, in as few straight
+/// legs as will do. All of it is whole numbers, so everybody who asks the same gets the same way.
+namespace life.ways
+
+/// How far beyond its two ends a way is looked for before the whole land is.
+priv const AROUND: u64 = 24u64
+
+const FAR: u64 = 0xFFFFFFFFu64
+
+/// The squares where the easiest way from `from` to `to` turns, both ends included; empty when there is none. The land is
+/// `wide` squares by `high`.
+///
+/// `step` says what a step from one square to one of the eight round it costs, over what it costs on open ground, which is 10
+/// and 14 across a corner: `.Some(0)` for open ground, `.Some(5)` for one that takes half as long again, `.None` where nobody
+/// can go. Corners are not your concern: nobody cuts one whose two sides cannot both be stepped on.
+///
+/// `walls` are squares nobody enters, but for the two ends, which may be among them: from a house to the next.
+pub fn find(wide: u64, high: u64, walls: Vec<(u64, u64)>, from: (u64, u64), to: (u64, u64), step: |(u64, u64), (u64, u64)| -> Option<u64>) -> Vec<(u64, u64)> {
+    if from.0 >= wide || to.0 >= wide || from.1 >= high || to.1 >= high { return [] }
+    let x0 = std.num.min<u64>(from.0, to.0).saturating_sub(AROUND)
+    let y0 = std.num.min<u64>(from.1, to.1).saturating_sub(AROUND)
+    let across = std.num.min<u64>(std.num.max<u64>(from.0, to.0) + AROUND + 1u64, wide) - x0
+    let down = std.num.min<u64>(std.num.max<u64>(from.1, to.1) + AROUND + 1u64, high) - y0
+    let near = way_in(window(walls, x0, y0, across, down, from, to), from, to, step)
+    if near.len() > 0u64 || (across == wide && down == high) { return near }
+    way_in(window(walls, 0u64, 0u64, wide, high, from, to), from, to, step)
+}
+
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+/// The part of the land a way is looked for in, and where nothing is built on it.
+priv struct Window { x0: u64, y0: u64, wide: u64, high: u64, open: Vec<bool> }
+
+priv fn window(walls: Vec<(u64, u64)>, x0: u64, y0: u64, wide: u64, high: u64, from: (u64, u64), to: (u64, u64)) -> Window {
+    let open: Vec<bool> = Vec.filled<bool>(wide * high, true)
+    for wall in walls {
+        if wall.0 >= x0 && wall.0 < x0 + wide && wall.1 >= y0 && wall.1 < y0 + high { open[(wall.1 - y0) * wide + wall.0 - x0] = false }
+    }
+    for end in [from, to] { open[(end.1 - y0) * wide + end.0 - x0] = true }
+    Window { x0, y0, wide, high, open }
+}
+
+priv fn Window.place(g: Window, at: u64) -> (u64, u64) { (g.x0 + at % g.wide, g.y0 + at / g.wide) }
+
+/// Those still to be looked at, the most promising on top.
+priv struct Queue { at: Vec<(u64, u64)> }
+
+priv fn Queue.push(mut q: Queue, worth: u64, cell: u64) {
+    q.at.push((worth, cell))
+    let i = q.at.len() - 1u64
+    while i > 0u64 {
+        let up = (i - 1u64) / 2u64
+        if q.at[up].0 <= worth { break }
+        q.at[i] = q.at[up]
+        i = up
+    }
+    q.at[i] = (worth, cell)
+}
+
+priv fn Queue.pop(mut q: Queue) -> Option<u64> {
+    if q.at.len() == 0u64 { return .None }
+    let top = q.at[0u64].1
+    let last = q.at[q.at.len() - 1u64]
+    q.at.truncate(q.at.len() - 1u64)
+    let n = q.at.len()
+    let i = 0u64
+    while i * 2u64 + 1u64 < n {
+        let low = i * 2u64 + 1u64
+        if low + 1u64 < n && q.at[low + 1u64].0 < q.at[low].0 { low += 1u64 }
+        if last.0 <= q.at[low].0 { break }
+        q.at[i] = q.at[low]
+        i = low
+    }
+    if n > 0u64 { q.at[i] = last }
+    .Some(top)
+}
+
+/// The cells of `g` from `goal` back to `start` by the easiest way, each with what it costs to come there; or nothing.
+priv fn search(g: Window, start: u64, goal: u64, step: |(u64, u64), (u64, u64)| -> Option<u64>) -> Vec<(u64, u64)> {
+    let cells = g.wide * g.high
+    let came: Vec<u64> = Vec.filled<u64>(cells, FAR)
+    let paid: Vec<u64> = Vec.filled<u64>(cells, FAR)
+    came[start] = start
+    paid[start] = 0u64
+    let q = Queue { at: [] }
+    q.push(0u64, start)
+    let (gx, gy) = (goal % g.wide, goal / g.wide)
+    let ways: [(i64, i64); 8] = [(1i64, 0i64), (0i64, 1i64), (-1i64, 0i64), (0i64, -1i64), (1i64, 1i64), (-1i64, 1i64), (-1i64, -1i64), (1i64, -1i64)]
+    loop {
+        let .Some(at) = q.pop() else { return [] }
+        if at == goal { break }
+        let (x, y) = ((at % g.wide).to_i64(), (at / g.wide).to_i64())
+        let here = g.place(at)
+        for (dx, dy) in ways {
+            let (nx, ny) = (x + dx, y + dy)
+            if nx < 0i64 || ny < 0i64 || nx >= g.wide.to_i64() || ny >= g.high.to_i64() { continue }
+            let n = ny.to_u64() * g.wide + nx.to_u64()
+            if !g.open[n] { continue }
+            let .Some(more) = step(here, g.place(n)) else { continue }
+            let corner = dx != 0i64 && dy != 0i64
+            if corner {
+                let (a, b) = (y.to_u64() * g.wide + nx.to_u64(), ny.to_u64() * g.wide + x.to_u64())
+                if !g.open[a] || !g.open[b] || step(here, g.place(a)) is .None || step(here, g.place(b)) is .None { continue }
+            }
+            let total = paid[at] + more + (if corner { 14u64 } else { 10u64 })
+            if total >= paid[n] { continue }
+            paid[n] = total
+            came[n] = at
+            let (ex, ey) = (apart(nx.to_u64(), gx), apart(ny.to_u64(), gy))
+            let still = 10u64 * std.num.max<u64>(ex, ey) + 4u64 * std.num.min<u64>(ex, ey)
+            q.push(total + still, n)
+        }
+    }
+    let steps: Vec<(u64, u64)> = [(goal, paid[goal])]
+    let at = goal
+    while at != start {
+        at = came[at]
+        steps.push((at, paid[at]))
+    }
+    steps
+}
+
+/// The whole root of `n`, rounded down.
+priv fn root(n: u64) -> u64 {
+    let (low, high) = (0u64, 1u64)
+    while high * high <= n { high *= 2u64 }
+    while high - low > 1u64 {
+        let mid = (low + high) / 2u64
+        if mid * mid <= n { low = mid } else { high = mid }
+    }
+    low
+}
+
+/// Whether one can go straight from one cell of the window to another, a quarter of a square of room to each side, and for
+/// no more than `most`: or the line would lead through the very bog that the way goes round.
+priv fn clear(g: Window, a: u64, b: u64, most: u64, step: |(u64, u64), (u64, u64)| -> Option<u64>) -> bool {
+    let (ax, ay) = ((a % g.wide).to_i64(), (a / g.wide).to_i64())
+    let (bx, by) = ((b % g.wide).to_i64(), (b / g.wide).to_i64())
+    let (dx, dy) = (apart(a % g.wide, b % g.wide), apart(a / g.wide, b / g.wide))
+    let n = std.num.max<i64>(std.num.max<u64>(dx, dy).to_i64() * 4i64, 1i64)
+    let costs = root(100u64 * (dx * dx + dy * dy))
+    let was = a
+    for k in 0..=n {
+        // Sixteenths of a square.
+        let px = ax * 16i64 + (bx - ax) * 16i64 * k / n
+        let py = ay * 16i64 + (by - ay) * 16i64 * k / n
+        let now = ((py + 8i64) / 16i64).to_u64() * g.wide + ((px + 8i64) / 16i64).to_u64()
+        if now != was {
+            let .Some(more) = step(g.place(was), g.place(now)) else { return false }
+            costs += more
+            if !g.open[now] || costs > most { return false }
+            was = now
+        }
+        for (ox, oy) in [(-4i64, -4i64), (4i64, -4i64), (-4i64, 4i64), (4i64, 4i64)] {
+            let (tx, ty) = (((px + ox + 8i64) / 16i64).to_u64(), ((py + oy + 8i64) / 16i64).to_u64())
+            if tx >= g.wide || ty >= g.high { return false }
+            let side = ty * g.wide + tx
+            if side != now && (!g.open[side] || step(g.place(now), g.place(side)) is .None) { return false }
+        }
+    }
+    true
+}
+
+priv fn way_in(g: Window, from: (u64, u64), to: (u64, u64), step: |(u64, u64), (u64, u64)| -> Option<u64>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start = (from.1 - g.y0) * g.wide + from.0 - g.x0
+    let goal = (to.1 - g.y0) * g.wide + to.0 - g.x0
+    let steps = search(g, start, goal, step)
+    if steps.len() == 0u64 { return out }
+    // From the start, as far ahead in one straight leg as the line is clear. It may cost a tenth more than the steps it
+    // stands for: with less a way turns round every bush.
+    let here = steps.len() - 1u64
+    out.push(from)
+    while here > 0u64 {
+        let next = here - 1u64
+        while next > 0u64 && clear(g, steps[here].0, steps[next - 1u64].0, (steps[next - 1u64].1 - steps[here].1) * 11u64 / 10u64, step) { next -= 1u64 }
+        here = next
+        out.push(g.place(steps[here].0))
+    }
+    out
+}

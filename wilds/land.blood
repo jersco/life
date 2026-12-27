@@ -62,8 +62,8 @@ pub fn Land.kind_at(l: Land, tx: f32, ty: f32) -> u8 {
 pub fn Land.ground(l: Land) -> life.Ground {
     let m = life.Mesh.new(l.wide, l.high)
     m.textures = life.Textures { source: "asset:ground.png", side: 256u32, across: 2u32, down: 2u32 }
-    m.paints.push(life.Paint { texture: 0u32, vary: 0.45, tint: ui.Color { r: 0.80, g: 0.78, b: 0.70, a: 1.0 } })
-    m.paints.push(life.Paint { texture: 1u32, vary: 0.3, soft: 0.07, ragged: 0.45 })
+    m.paints.push(life.Paint { texture: 0u32, vary: 0.45, meadow: true, tint: ui.Color { r: 0.80, g: 0.78, b: 0.70, a: 1.0 } })
+    m.paints.push(life.Paint { texture: 1u32, vary: 0.3, soft: 0.07, ragged: 0.45, tufts: .Some(0u32) })
     m.paints.push(life.Paint { texture: 2u32, vary: 0.4, soft: 0.1, ragged: 0.8, rock: true })
     m.paints.push(life.Paint { texture: 3u32, vary: 0.35, soft: 0.025, ragged: 0.09, water: true, bed: 1u32, drift_x: -0.008, drift_y: 0.006 })
     let sea: Vec<life.Point> = []

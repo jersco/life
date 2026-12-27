@@ -24,3 +24,18 @@ test "the hero goes where the land is tapped, waves there and comes to rest" {
     p.wait(mut app, 2.0)
     assert p.work().since(drawn).draws() == 0u64
 }
+
+test "the hero goes round huts and the lake, and never through them" {
+    let h = life_example.Hero {}
+    // To the far side of the hut at 1010, 470.
+    let going = h.goes_to(940.0, 465.0, 0.0)
+    assert going
+    let beats = 0u64
+    while h.beat() {
+        beats += 1u64
+        assert beats < 2000u64
+        assert !life_example.in_lake(h.x, h.y)
+        for (hx, hy) in life_example.HUTS { assert std.f32.abs(h.x - hx) > 20.0 || h.y < hy - 22.0 || h.y > hy + 12.0 }
+    }
+    assert std.f32.abs(h.x - 940.0) < 2.0 && std.f32.abs(h.y - 465.0) < 1.0
+}

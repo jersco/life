@@ -246,3 +246,10 @@ test "who walks comes back from a door's note as they went in, and another's not
     let other: [u8; 32] = [0u8; 32]
     assert life.walking(other) is .None && life.walking([]) is .None
 }
+
+priv fn of(came: Option<f64>) -> u16 { life.mark(.Wave, 0.5, 10.0, 10.0, 0.0, 30.0, life.white(), came).seed }
+
+test "a mark keeps when it came, on a clock of ten minutes" {
+    assert of(.None) == 0u16 && of(.Some(0.0)) == 1u16 && of(.Some(1.5)) == 151u16 && of(.Some(601.5)) == 151u16
+    assert of(.Some(3599.99)) > 59990u16
+}

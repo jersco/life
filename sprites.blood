@@ -104,20 +104,23 @@ pub struct Sprite {
     pub moves: life.Pieces = .Not
 }
 
-/// What shows who is chosen: a ring under somebody, the edge of a lot, where they are bound, an arrow over it.
+/// What shows who is chosen: a ring under somebody, the edge of a lot, where they are bound, an arrow over it; what a mouse is
+/// over; and a wave that runs out once from what was put down.
 @derive(Copy, Eq)
-pub enum Mark { Not, Ring, Lot, Goal, Arrow }
+pub enum Mark { Not, Ring, Lot, Goal, Arrow, Over, Wave }
 
-/// A mark `wide` points across at a place of the land, for a sheet whose pixels are `px` points; all but the arrow lie
-/// on the ground.
-pub fn mark(kind: life.Mark, px: f32, x: f32, y: f32, lift: f32, wide: f32, tint: ui.Color) -> life.Sprite {
+/// A mark `wide` points across at a place of the land, for a sheet whose pixels are `px` points; all but the arrow lie on the
+/// ground. Give `came`, the time of the tap or the frame that it answers (`Tap.time`), and it springs in from then. A wave needs it.
+pub fn mark(kind: life.Mark, px: f32, x: f32, y: f32, lift: f32, wide: f32, tint: ui.Color, came: Option<f64> = .None) -> life.Sprite {
     let stands = kind == .Arrow
     let cut = life.Cut { x: 0u16, y: 0u16, w: 200u16, h: if stands { 200u16 } else { 100u16 }, foot_x: 100i16, foot_y: if stands { 200i16 } else { 50i16 } }
-    life.Sprite { cut, x, y, lift, size: wide / 200.0 / px, flat: !stands, ahead: if stands { 90.0 } else { 0.0 }, glows: true, mark: kind, tint }
+    // In hundredths of a clock of ten minutes, from 1; 0 is long ago.
+    let seed = if came is .Some(t) { (1.0 + (t % 600.0) * 100.0).to_u16() } else { 0u16 }
+    life.Sprite { cut, x, y, lift, size: wide / 200.0 / px, flat: !stands, ahead: if stands { 90.0 } else { 0.0 }, glows: true, mark: kind, tint, seed }
 }
 
-fn mark_number(m: life.Mark) -> u32 { match m { .Not => 0u32, .Ring => 1u32, .Lot => 2u32, .Goal => 3u32, .Arrow => 4u32 } }
-fn mark_of(n: u32) -> life.Mark { match n { 1u32 => .Ring, 2u32 => .Lot, 3u32 => .Goal, 4u32 => .Arrow, _ => .Not } }
+fn mark_number(m: life.Mark) -> u32 { match m { .Not => 0u32, .Ring => 1u32, .Lot => 2u32, .Goal => 3u32, .Arrow => 4u32, .Over => 5u32, .Wave => 6u32 } }
+fn mark_of(n: u32) -> life.Mark { match n { 1u32 => .Ring, 2u32 => .Lot, 3u32 => .Goal, 4u32 => .Arrow, 5u32 => .Over, 6u32 => .Wave, _ => .Not } }
 
 /// What becomes of a sprite of a land when it is seen from afar: it stays as it is, it is left out, or it stands for those
 /// beside it that are, and is drawn larger and darker. So a wood has a tenth of its trees from afar, and nobody sees it.
@@ -217,6 +220,8 @@ pub struct Tap {
     pub time: f64 = 0.0
     /// Which of the layers of a land it is that `sprite` or `walk` is in, when that hears taps for itself.
     pub layer: Option<u64> = .None
+    /// What of a land was in view when it was tapped.
+    pub view: Option<life.MeshView> = .None
 }
 
 /// What stands where. Keep it in your state and change it when something changes: `life.sprites` takes a copy.
@@ -237,12 +242,13 @@ pub struct World {
 /// container that `camera` belongs to. `light` falls on all that does not glow, and `lamps` on what is near them: dusk
 /// costs nothing but a paint. Gives where a finger tapped the world, in the draw that hears of it.
 ///
-/// `tilted` says that `camera` is a land's (`eye`), whose ground lies away from the viewer.
+/// `tilted` says that `camera` is a land's (`eye`), whose ground lies away from the viewer. Without `taps` a finger goes
+/// through it, to the button that it is a picture on.
 ///
 /// An app whose worlds have walks also writes, in its `impl ui.App`:
 /// `fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }`
 pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet, world: life.World, camera: ui.Zoom,
-    light: life.Sky = life.Sky {}, lamps: life.Lamps = life.Lamps {}, tilted: bool = false) -> Option<life.Tap> {
+    light: life.Sky = life.Sky {}, lamps: life.Lamps = life.Lamps {}, tilted: bool = false, taps: bool = true) -> Option<life.Tap> {
     let (ground, standing, up, down) = life.records_of(sheet, world)
     let walks = world.walks.len() > 0u64
     let grain = light.is_there()
@@ -252,7 +258,7 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
     let note: Vec<u8> = if walks { life.note_of(world, sheet.px, up, down, sheet.strides) } else { [] }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws: [move flats, move upright], camera: .Some(camera), wide: world.wide, high: if tilted { world.high * life.DEEP } else { world.high }
-        moving: if walks { 60u32 } else { 0u32 }, note: move note
+        moving: if walks { 60u32 } else { 0u32 }, note: move note, taps
     })
     let .Some(t) = said.tap else { return .None }
     .Some(life.tapped(world, world, sheet.px, t.x, if tilted { t.y / life.DEEP } else { t.y }, t.time, camera.turn.x))
@@ -366,7 +372,8 @@ fn record(mut out: Vec<u8>, s: life.Sprite, px: f32) {
     let (left, right, above, below) = (left * s.size, right * s.size, above * s.size, below * s.size)
     for x in [s.x, s.y, s.lift, s.ahead, 0.0 - left * px, 0.0 - above * px, (left + right) * px, (above + below) * px] { out.push_u32_le(x.to_bits()) }
     let far = c.x + c.w
-    out.push_u16_le(if c.mirrored { far } else { c.x })
+    // A mark has no picture: when it came is written there.
+    out.push_u16_le(if s.mark != .Not { s.seed } else if c.mirrored { far } else { c.x })
     out.push_u16_le(c.y)
     out.push_u16_le(if c.mirrored { c.x } else { far })
     out.push_u16_le(c.y + c.h)
@@ -807,9 +814,10 @@ pub const DEEP: f32 = 2.0
 /// How high something stands, to the points of the screen it is high.
 pub const STANDS: f32 = 1.1547005
 
-/// The land `wide` by `high` under the fingers, which turn it; `at` is in the middle at first.
-pub fn eye<Msg>(mut v: ui.View<Msg>, most: f32, least: f32, wide: f32, high: f32, at: Option<(f32, f32)> = .None, bounds: ui.Bounds = .Diamond) -> ui.Zoom {
-    ui.View.zoom_by_fingers(mut v, most, true, least, wide, high * DEEP, if at is .Some((x, y)) { .Some((x, y * DEEP)) } else { .None }, bounds, true, .Some(60.0))
+/// The land `wide` by `high` under the fingers, which turn it; `at` is in the middle at first. A second tap goes nearer, or without
+/// `taps` is a tap like any other: for a game whose taps are orders.
+pub fn eye<Msg>(mut v: ui.View<Msg>, most: f32, least: f32, wide: f32, high: f32, at: Option<(f32, f32)> = .None, bounds: ui.Bounds = .Diamond, taps: bool = true) -> ui.Zoom {
+    ui.View.zoom_by_fingers(mut v, most, true, least, wide, high * DEEP, if at is .Some((x, y)) { .Some((x, y * DEEP)) } else { .None }, bounds, taps, .Some(60.0))
 }
 
 /// The place of the land under a point of the box that `eye` was called in.

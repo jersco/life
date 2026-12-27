@@ -18,6 +18,8 @@ It is young. Today it has these things:
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
+- `life.ways`: the easiest way round water, cliffs and buildings, in few straight legs: a package of its own that needs
+  neither Vein nor a screen, so that a server may have it too.
 - `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
   they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
 - `life.mesh`: a textured surface of triangles under the same camera: ground, a relief, a floor plan. Layers meet with
@@ -67,8 +69,8 @@ v.stack("map", ui.Box.fill()) { mut v =>
 fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
 ```
 
-`example/` is a small land with a lake, huts, trees, people, flocks and a hero who goes where you tap, by day and by night, and `siege/` a wall that a boulder breaks, for which Osmosis
-reckons how it falls. `wilds/` is an island of 128 tiles a side with woods and mountains, under clouds that part where you
+`example/` is a small land with a lake, huts, trees, people, flocks and a hero who goes where you tap, round what is in his
+way, by day and by night, and `siege/` a wall that a boulder breaks, for which Osmosis reckons how it falls. `wilds/` is an island of 128 tiles a side with woods and mountains, under clouds that part where you
 tap. `vein dev`, `vein dev siege` and `vein dev wilds` in this folder run them.
 
 - **A sheet** is one picture with all the pieces in it. A **cut** names a piece by its pixels, and the point of the piece
@@ -142,7 +144,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through.
 - **`Show.chosen`** is a place: what stands there glows. `life.mark` makes the ring under somebody, the edge of a lot, the place
-  they are bound for or an arrow over it, as a sprite that moves by itself.
+  they are bound for, an arrow over it, what a mouse is over, or a wave from what was put down, as a sprite that moves by itself.
+  With the time of the tap that it answers, it springs in.
 
 ## Ground from tiles
 
@@ -182,14 +185,37 @@ Clouds go over the box of the land, with its camera: `life.clouds(mut v, "clouds
 high, camera, light)`. `life.Clouds.of` takes how closed they are at the crossings of a grid, one every four tiles or so. They are
 painted with a picture of chance of yours; `scripts/wilds.mjs` makes one.
 
+## Ways round what stands in the way
+
+`life.ways` lies in `ways/` and has no dependencies. In the `deps` of the package that has your rules:
+
+```blood
+Dep { name: "life.ways", source: .Git { url: "https://github.com/jersco/life", tag: "v0.5.0", path: "ways" } }
+```
+
+and then `vein update life.ways`. Write the address as `vein add` writes that of Life, without `.git`: the two must be the same.
+
+It has one function. You say what a step from a square to one next to it costs over the usual 10, or 14 across a corner:
+
+```blood
+let way = life.ways.find(SIZE, SIZE, walls, from, to, { a, b =>
+    if is_sea(b) || is_cliff(a, b) { .None } else if is_bog(b) { .Some(18u64) } else { .Some(0u64) }
+})
+```
+
+What comes back are the squares where the way turns, with both ends, or nothing where no way leads. `walls` are squares nobody
+enters but whoever starts or ends there. All is whole numbers: every machine finds the same way. A straight leg may cost a
+tenth more than the steps it stands for, so a way goes round a bog but not round every bush.
+
 ## The light
 
 A `life.Sky` has amounts of light, not colours of a screen: 1 lights a white thing white. The example has a noon and a night;
 mix the numbers of two for what lies between. Under a sky
 
 - pictures are lit as if they had been painted at noon, lit from the left;
-- a point of the ground has four shares in place of a colour, and may lean (`life.Point`), and a layer may be water or
-  rock (`life.Paint`);
+- a point of the ground has four shares in place of a colour, and may lean (`life.Point`), and a layer may be water, rock or
+  a meadow (`life.Paint`). What lies over grass with an edge of its own, a path or a field, says so with `tufts`, and the
+  blades reach into it;
 - the shaders read a picture of chance: copy `grain.png` of this package into your app's `assets/`.
 
 ## Parts for your shaders

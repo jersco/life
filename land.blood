@@ -300,7 +300,7 @@ pub struct Show {
     pub faint: Vec<(u64, f32)> = []
     /// The edges of shapes are smooth (`ui.Door.smooth`, which says what it costs).
     pub smooth: bool = false
-    /// So many pixels to a point at most (`ui.Door.dots`): 2 looks the same on a phone of 3 and costs less than half.
+    /// So many pixels to a point at most (`ui.Door.dots`): on a phone of 3, 2 paints fewer than half as many.
     pub dots: f32 = 0.0
     /// From how far things are left out: at 2 the eye must be twice as near to see people, herds and what `Sprite.afar`
     /// lets go. For a weak machine.
@@ -482,10 +482,11 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         let i = count - back
         if !show.layers[i].hears { continue }
         let on = life.tapped(show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x)
-        if on.sprite is .Some(_) || on.walk is .Some(_) { on.layer = .Some(i); return life.Seen { view, tap: .Some(on) } }
+        if on.sprite is .Some(_) || on.walk is .Some(_) { on.layer = .Some(i); on.view = view; return life.Seen { view, tap: .Some(on) } }
     }
     let nobody = life.World { wide: world.wide, high: world.high }
     let tap = if count > 0u64 { life.tapped(world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x) } else { life.tapped(world, nobody, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x) }
+    tap.view = view
     life.Seen { view, tap: .Some(tap) }
 }
 

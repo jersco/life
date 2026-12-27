@@ -23,6 +23,10 @@ pub struct Hero {
     from_y: f32 = 475.0
     to_x: f32 = 1110.0
     to_y: f32 = 475.0
+    /// Where he turns after that, and last where he is bound.
+    turns: Vec<(f32, f32)> = []
+    /// When he was sent there.
+    asked: f64 = 0.0
     walks: bool = false
     /// Beats left to wave.
     greets: u64 = 0u64
@@ -30,15 +34,50 @@ pub struct Hero {
     going: bool = false
 }
 
-/// Sends him there. Whether that needs the first beat: he may be on his way already.
-fn Hero.goes_to(mut h: Hero, x: f32, y: f32) -> bool {
-    h.to_x = x
-    h.to_y = y
+/// The land in squares, for the ways over it.
+priv const SQUARE: f32 = 16.0
+priv fn square(x: f32, y: f32) -> (u64, u64) { (std.num.max<f32>(x / SQUARE, 0.0).to_u64(), std.num.max<f32>(y / (SQUARE / 2.0), 0.0).to_u64()) }
+priv fn middle(at: (u64, u64)) -> (f32, f32) { ((at.0.to_f32() + 0.5) * SQUARE, (at.1.to_f32() + 0.5) * (SQUARE / 2.0)) }
+
+/// The squares that huts stand on.
+priv fn walls() -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for (hx, hy) in HUTS {
+        let (a, b) = (square(hx - 28.0, hy - 22.0), square(hx + 28.0, hy + 12.0))
+        for y in a.1..=b.1 { for x in a.0..=b.0 { out.push((x, y)) } }
+    }
+    out
+}
+
+/// Nobody goes into the lake.
+priv fn step(_from: (u64, u64), to: (u64, u64)) -> Option<u64> {
+    let (x, y) = middle(to)
+    if life_example.in_lake(x, y) { .None } else { .Some(0u64) }
+}
+
+/// Sends him there, round the huts and the lake; where no way leads he stays. Whether that needs the first beat: he may be
+/// on his way already.
+fn Hero.goes_to(mut h: Hero, x: f32, y: f32, asked: f64) -> bool {
+    let way = life.ways.find((WIDE / SQUARE).to_u64(), (HIGH / (SQUARE / 2.0)).to_u64(), walls(), square(h.x, h.y), square(x, y), step)
+    if way.len() == 0u64 { return false }
+    h.asked = asked
+    h.turns = [middle(way[i]) for i in 1..std.num.max<u64>(way.len(), 2u64) - 1u64]
+    h.turns.push((x, y))
+    h.next()
     h.walks = true
     h.greets = 0u64
     let first = !h.going
     h.going = true
     first
+}
+
+/// On to where he turns next. Whether there was one.
+priv fn Hero.next(mut h: Hero) -> bool {
+    if h.turns.len() == 0u64 { return false }
+    let (x, y) = h.turns.remove(0u64) ?? (h.x, h.y)
+    h.to_x = x
+    h.to_y = y
+    true
 }
 
 /// One beat of the rules. Whether there is to be another.
@@ -52,7 +91,7 @@ fn Hero.beat(mut h: Hero) -> bool {
         let goes = std.num.min<f32>(metres, FAST)
         if metres > 0.001 { h.x += dx * goes / metres; h.y += dy * goes / metres }
         h.gait.beat(WALKS, .On(goes / STEPS), if metres > 0.05 { life.way(dx, dy) } else { h.gait.to_way }, SECS)
-        if metres <= FAST { h.walks = false; h.greets = WAVES }
+        if metres <= FAST && !h.next() { h.walks = false; h.greets = WAVES }
         return true
     }
     if h.greets > 0u64 {
@@ -74,6 +113,7 @@ fn Hero.marks(h: Hero) -> life.World {
     let px = life_example.sheet().px
     let gold = ui.Color.srgb(255u8, 214u8, 120u8, 1.0)
     w.walks.push(life.Walk { sprite: life.mark(.Ring, px, h.from_x, h.from_y, 0.0, 26.0, gold), to_x: h.x, to_y: h.y, secs: SECS, first: 0u32, steps: 0u32 })
-    if h.walks { w.sprites.push(life.mark(.Goal, px, h.to_x, h.to_y, 0.0, 30.0, gold)) }
+    let (x, y) = if h.turns.len() > 0u64 { h.turns[h.turns.len() - 1u64] } else { (h.to_x, h.to_y) }
+    if h.walks { w.sprites.push(life.mark(.Goal, px, x, y, 0.0, 30.0, gold, .Some(h.asked))) }
     w
 }

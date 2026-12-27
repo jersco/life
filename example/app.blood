@@ -78,7 +78,7 @@ pub fn App.update(mut s: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let what: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(i) { if s.world.sprites[i].cut == life_example.HUT { "A hut" } else { "A tree" } } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
             s.said = what
             s.chosen = if tap.sprite is .Some(i) && s.world.sprites[i].cut == life_example.HUT { .Some(i) } else { .None }
-            if s.hero.goes_to(tap.x, tap.y) { cmds.after(BEAT, .Beat) }
+            if s.hero.goes_to(tap.x, tap.y, tap.time) { cmds.after(BEAT, .Beat) }
         }
         .Beat => if s.hero.beat() { cmds.after(BEAT, .Beat) }
     }
@@ -96,7 +96,7 @@ priv fn shapes() -> life.Shapes {
     s
 }
 
-priv const HUTS: [(f32, f32); 4] = [(1010.0, 470.0), (1090.0, 530.0), (930.0, 540.0), (1180.0, 450.0)]
+const HUTS: [(f32, f32); 4] = [(1010.0, 470.0), (1090.0, 530.0), (930.0, 540.0), (1180.0, 450.0)]
 
 /// A light before each hut.
 priv fn lamps(night: bool) -> life.Lamps {
@@ -178,7 +178,7 @@ priv fn water(x: f32, y: f32) -> f32 {
     std.num.clamp<f32>(0.5 + (1.0 - std.f32.sqrt(dx * dx + dy * dy)) * 1.5, 0.0, 1.0)
 }
 
-priv fn in_lake(x: f32, y: f32) -> bool { life_example.water(x, y) > 0.35 }
+fn in_lake(x: f32, y: f32) -> bool { life_example.water(x, y) > 0.35 }
 
 /// Under a sky a point's colour is four shares (`life.Point`): the ground is open to the sky and level, and the water is so
 /// far from land.

@@ -48,5 +48,13 @@ jobs:
               assert sprites.len() == 1u64
           }
           EOF
+          sed -i "s|deps: \[|deps: [Dep { name: \"life.ways\", source: .Git { url: \"https://github.com/$GITHUB_REPOSITORY\", rev: \"$GITHUB_SHA\", path: \"ways\" } }, |" package.blood
+          cat >>land_tests.blood <<'EOF'
+
+          test "and so are its ways" {
+              assert life.ways.find(4u64, 4u64, [], (0u64, 0u64), (3u64, 0u64), { _a, _b => .Some(0u64) }).len() == 2u64
+          }
+          EOF
+          vein update life.ways
           vein check
           vein test
