@@ -12,6 +12,8 @@ It is young. Today it has these things:
   apart or sink.
 - `life.Crowd` and `life.Figure`: people, herds and heroes, bent by shaders of your own. Life says where they are, how
   far through a step, and which are in view.
+- `life.Gait`: a game may decide what happens ten or twenty times a second; this makes smooth steps, blows and turns of it.
+- `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
   they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
 - `life.mesh`: a textured surface of triangles under the same camera: ground, a relief, a floor plan. Layers meet with
@@ -61,7 +63,7 @@ v.stack("map", ui.Box.fill()) { mut v =>
 fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }
 ```
 
-`example/` is a small land with a lake, huts, trees and people, by day and by night, and `siege/` a wall that a boulder breaks, for which Osmosis
+`example/` is a small land with a lake, huts, trees, people, flocks and a hero who goes where you tap, by day and by night, and `siege/` a wall that a boulder breaks, for which Osmosis
 reckons how it falls; `vein dev` in this folder runs them.
 
 - **A sheet** is one picture with all the pieces in it. A **cut** names a piece by its pixels, and the point of the piece
@@ -131,6 +133,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through.
+- **`Show.chosen`** is a place: what stands there glows. `life.mark` makes the ring under somebody, the edge of a lot, the place
+  they are bound for or an arrow over it, as a sprite that moves by itself.
 
 ## The light
 
@@ -142,10 +146,20 @@ mix the numbers of two for what lies between. Under a sky
   rock (`life.Paint`);
 - the shaders read a picture of chance: copy `grain.png` of this package into your app's `assets/`.
 
-A shader of your own gets the same light: put the marks `// ---- The light:` and `// ---- End of the light.` into it, begin
-its numbers with `sun, sky, ground, haze, how` (five `vec4<f32>`), and run `node path/to/life/scripts/light.mjs FOLDER`.
-`as_seen(light)` is then what the screen shows, `on_screen(place)` where a place of the land is, and `how_deep(place, lift)`
-its depth.
+## Parts for your shaders
+
+A shader cannot name another file, so what yours share with Life's is copied into them: put the marks `// ---- The light:`
+and `// ---- End of the light.` where a part is to be, and run `node path/to/life/scripts/parts.mjs FOLDER`. After a new
+version of Life, run it again. The parts are
+
+| Mark | Gives you | Needs |
+| --- | --- | --- |
+| `The light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | numbers that begin with `sun, sky, ground, haze, how` (five `vec4<f32>`) |
+| `The lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
+| `The herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
+| `The bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
+
+Each file `NAME.part.wgsl.txt` begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use all four.
 
 ## A shape's file
 
@@ -170,15 +184,32 @@ Each is a shape bent by a shader of yours. `life.land_with` and `life.frame_with
 - **A person** is a sprite or a walk whose cut is `life.person(kind, heading, step)`. They turn as their way turns, and their
   legs go as far as they do: `Sheet.strides` says how far one round of steps takes each kind. For each in view your function
   is called with the piles of records, one for each of `Packed.walkers`: it adds one record, laid out as your shader has it.
-- **A herd** is given as records once, with its square (`Packed.grown`), for one of `Packed.herds`. Its shader moves it by
-  `door.time`: a thousand cost no more than one.
+- **A herd** is given as records once, with its square (`Packed.grown`), for one of `Packed.herds`. `life.Roamer` is such a
+  record: where its home is, how far it roams, how fast it goes. Its shader moves it by the clock, with the part `The herd`:
+  a thousand cost no more than one, and nothing is sent for them. They keep away from the land's `spots`.
 - **A figure** (`life.Figure`, for `life.land` or alone with `life.figures`) goes from where it was to where it is and from
-  what it did to what it does, between two draws. Its record is 60 bytes: place and points to a metre and way (4 × f32); what
-  it does, how far through, how much its cloth streams, which of many (4 × f32); the tint (4 × u8); the same of what it did
-  before, and how much of that is gone (4 × f32); its lift and a spare (2 × f32).
+  what it did to what it does, between two draws. Its shader has the part `The bones`, which reads its record.
+- **A gait** makes figures of beats. Keep a `life.Gait` for each, and tell it each beat what your rules say:
+
+```blood
+// Twenty times a second: he runs, and has come so many rounds of his steps farther.
+s.gait.beat(RUNS, .On(metres / 2.5), life.way(dx, dy), 0.05)
+// Or he strikes, and so much of the blow is done.
+s.gait.beat(STRIKES, .To(done), life.way(dx, dy), 0.05)
+
+// In draw, on his way from where he was at the last beat to where he is:
+s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
+```
+
+  Between two beats he goes on without a jump; one act passes into the next; whoever starts to run from walking keeps step.
 
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
-lamps (place, reach, strength); how dark shadows are, how many spots, two spare; 8 spots (place, lift, 1 for a fire).
+lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire).
+
+## Coming from 0.2
+
+- `scripts/light.mjs` is `scripts/parts.mjs`, and puts in all parts.
+- A crowd's numbers have the place that is chosen after how many spots there are (`more.zw`), where two were spare.
 
 ## Coming from 0.1
 
@@ -201,8 +232,10 @@ The types have the same names and fields. In your app:
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh
-node scripts/light.mjs     # after one of light.part.wgsl.txt
+node scripts/parts.mjs     # after one of NAME.part.wgsl.txt
+node scripts/parts.mjs example
 vein shaders "$PWD"
+vein shaders "$PWD/example"
 ```
 
 MIT licence.

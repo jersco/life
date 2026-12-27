@@ -4,7 +4,7 @@ struct Sprite {
     @location(1) rect: vec4<f32>,  // from there, in points: to its left and top, and how large it is
     @location(2) uv: vec4<u32>,  // u16: from and to, in the sheet's pixels
     @location(3) tint: vec4<f32>,  // unorm8
-    // 1 gives its own light, 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a
+    // 1 gives its own light, 2 is a mark (`marked`; which one is in the upper half), 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a
     // shadow, 64 shines by night alone, 128 lies on the ground; bits 8 to 15: how high the sun must stand to be seen from
     // there; the upper half: how far it is turned.
     @location(4) flags: u32,
@@ -18,7 +18,7 @@ struct Numbers {
     how: vec4<f32>,
     sheet: vec4<f32>,  // wide, high, how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-    more: vec4<f32>,  // how dark shadows are, how many of `spots` there are, and 1 when there is a picture of chance
+    more: vec4<f32>,  // how dark shadows are, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire that clears its place
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
@@ -45,7 +45,7 @@ fn lit(c: vec3<f32>) -> vec3<f32> {
 
 const TAU: f32 = 6.2831853;
 
-// ---- The light: the same in every shader that has it. Change it in Life's light.part.wgsl.txt and run its scripts/light.mjs.
+// ---- The light: the same in every shader that has it. Change it in Life's light.part.wgsl.txt and run its scripts/parts.mjs.
 
 const EYE_OPEN: f32 = 1.0; // 0.4..2 how wide the eye is open
 const NIGHT_BLUE: f32 = 0.62; // 0..1 how far colour is lost in the dark
@@ -105,10 +105,15 @@ fn how_deep(p: vec2<f32>, lift: f32) -> f32 {
 }
 // ---- End of the light.
 
+fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
+// ---- The lamps: the same in every shader that has it. Change it in Life's lamps.part.wgsl.txt and run its scripts/parts.mjs.
+// The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lamps` are lit.
+
 // What the lamps throw on a point of the ground, as light to add.
 fn lamplight(p: vec2<f32>) -> vec3<f32> {
     var sum = 0.0;
-    let n = i32(numbers.sheet.w + 0.5);
+    let now = lamps_now();
+    let n = i32(now.y + 0.5);
     for (var i = 0; i < 40; i++) {
         if (i >= n) { break; }
         let l = numbers.lamps[i];
@@ -120,8 +125,9 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
             sum += f * f * (0.35 + 0.65 * f) * l.w * flick;
         }
     }
-    return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * numbers.sheet.z;
+    return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * now.x;
 }
+// ---- End of the lamps.
 
 @vertex
 fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
@@ -149,7 +155,7 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
         spot = d + vec2<f32>(1.0, -0.42) * along * (long - 1.0);
     }
     // Turned about its middle as it tumbles, or about its foot as a felled tree is.
-    let turned = select(f32(s.flags >> 16u) / 65536.0 * TAU, 0.0, (s.flags & 32u) != 0u);
+    let turned = select(f32(s.flags >> 16u) / 65536.0 * TAU, 0.0, (s.flags & 34u) != 0u);
     if (turned != 0.0) {
         let about = s.rect.xy + s.rect.zw * vec2<f32>(0.5, select(0.96, 0.5, (s.flags & 8u) != 0u));
         let d = spot - about;
@@ -216,16 +222,23 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     if (shadow) { out.j2.x = abs(uv.z - uv.x) / s.rect.z; }
     if ((s.flags & 16u) != 0u) { out.uv = vec4<f32>(out.uv.xy, corner * 2.0 - vec2<f32>(1.0)); }
     out.j0.x = f32((s.flags >> 4u) & 1u) * (1.0 + fract(s.place.y * 0.37) * 40.0) * select(1.0, -1.0, shade);
+    if ((s.flags & 2u) != 0u) {
+        out.uv = vec4<f32>(corner, corner * 2.0 - vec2<f32>(1.0));
+        out.j0 = vec4<f32>(0.0, 0.0, f32(s.flags >> 16u), 0.0);
+        out.light = vec4<f32>(1.0, 1.0, 1.0, s.rect.z * door.zoom * 0.5);
+        return out;
+    }
+    if (numbers.more.z > 0.0 && !shadow && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6) { out.j0.y = 1.0; }
     if ((s.flags & 1u) == 0u) {
         // Lit as the ground it stands on is.
         var here = s.place.xy + vec2<f32>(door.orbit.x, -door.orbit.z) * spot.x;
         if (lies) { here = s.place.xy + spot; }
-        let glow = lamplight(here);
-        out.light = vec4<f32>(glow, 1.0);
-        out.who.x = -2.0;
+        out.light = vec4<f32>(1.0);
+        out.who.x = -1.0;
         // Whether the sun is over the ridge from here.
         out.who.y = over_ridge(f32((s.flags >> 8u) & 255u) / 255.0);
-        if (numbers.how.w < 0.5) { out.light = vec4<f32>(1.0); out.who.x = -1.0; }
+        // Without a sky nothing is lit by lamps, so they are not asked for.
+        if (numbers.how.w >= 0.5) { out.light = vec4<f32>(lamplight(here), 1.0); out.who.x = -2.0; }
         if (shadow) { out.who.x = -3.0; out.who.z = out.who.y; }
     }
     // Lit windows and the light they throw come up with the dark.
@@ -256,6 +269,9 @@ fn grain(p: vec3<f32>) -> f32 {
     let b = mix(mix(dice(i + vec3<i32>(0, 0, 1)), dice(i + vec3<i32>(1, 0, 1)), u.x), mix(dice(i + vec3<i32>(0, 1, 1)), dice(i + vec3<i32>(1, 1, 1)), u.x), u.y);
     return mix(a, b, u.z);
 }
+
+// The light on the one that is chosen.
+const CHOSEN: vec3<f32> = vec3<f32>(1.0, 0.70, 0.26);
 
 // ---- A picture ----
 
@@ -315,8 +331,77 @@ fn dust(v: Varying) -> vec4<f32> {
     return vec4<f32>(seen, a);
 }
 
+// A line of `wide` points of the screen where `d` is 0, `d` in points too, with a dark edge that shows it on bright ground.
+fn line_of(d: f32, wide: f32) -> vec2<f32> {
+    let e = abs(d) - wide * 0.5;
+    return vec2<f32>(1.0 - smoothstep(-0.4, 0.8, e), (1.0 - smoothstep(0.0, 3.4, e)) * 0.72);
+}
+
+// Light over a darker edge, as one colour with what covers in its last.
+fn inked(dye: vec3<f32>, bright: f32, dark: f32) -> vec4<f32> {
+    let b = clamp(bright, 0.0, 1.0);
+    return vec4<f32>(dye * b, b + (1.0 - b) * clamp(dark, 0.0, 1.0));
+}
+
+// What shows who is chosen and where they go: 1 a ring under somebody, 2 the edge of a lot, 3 where they are bound, 4 an
+// arrow over it. All of it moves by the door's clock.
+fn marked(v: Varying) -> vec4<f32> {
+    let p = v.uv.zw;
+    let half = v.light.w;   // points of the screen from the middle to the edge
+    let kind = v.j0.z;
+    let beat = fract(door.time * 0.72);
+    let a = v.tint.a;
+    if (kind < 1.5) {
+        let d = length(p) * half;
+        let ring = line_of(d - half * 0.60, clamp(half * 0.09, 1.6, 4.0));
+        // Two arcs that go round outside it, and a wave that runs out from it.
+        let way = atan2(p.y, p.x) + door.time * 1.5;
+        let arc = line_of(d - half * 0.80, clamp(half * 0.07, 1.4, 3.4)) * smoothstep(0.15, 0.45, cos(way * 2.0));
+        let wave = line_of(d - half * mix(0.60, 0.98, beat), 1.6).x * (1.0 - beat) * 0.55;
+        let floor_ = (1.0 - smoothstep(half * 0.1, half * 0.62, d)) * 0.10 + smoothstep(half * 0.30, half * 0.60, d) * step(d, half * 0.60) * 0.22;
+        return inked(v.tint.rgb, max(max(ring.x, arc.x), max(wave, floor_)), max(ring.y, arc.y)) * a;
+    }
+    if (kind < 2.5) {
+        // Straight edges, the corners heavier and a little out from it, in and out as it breathes.
+        let breath = 0.5 + 0.5 * sin(door.time * 3.4);
+        let d = (abs(p.x) + abs(p.y)) * half * 0.70;
+        let at = half * 0.70 * (0.84 + 0.05 * breath);
+        let thin = line_of(d - half * 0.70 * 0.80, 1.8) * vec2<f32>(0.75, 0.8);
+        let near = max(abs(p.x), abs(p.y));
+        let thick = line_of(d - at, clamp(half * 0.035, 2.6, 6.0)) * smoothstep(0.55, 0.60, near);
+        let wave = line_of(d - half * 0.70 * mix(0.80, 1.0, beat), 1.6).x * (1.0 - beat) * 0.6;
+        let floor_ = smoothstep(half * 0.30, half * 0.56, d) * step(d, half * 0.56) * 0.20;
+        return inked(v.tint.rgb, max(max(thin.x, thick.x), max(wave, floor_)), max(thin.y, thick.y)) * a;
+    }
+    if (kind < 3.5) {
+        // It draws in to the place, again and again.
+        let d = length(p) * half;
+        let ring = line_of(d - half * mix(0.95, 0.35, beat), clamp(half * 0.07, 1.4, 3.4)) * smoothstep(0.0, 0.25, beat) * (1.0 - smoothstep(0.8, 1.0, beat));
+        let dot_ = line_of(max(d - half * 0.12, 0.0), 2.0);
+        return inked(v.tint.rgb, max(ring.x, dot_.x), max(ring.y, dot_.y)) * a;
+    }
+    // An arrow that points down, and rises and sinks.
+    let up = 0.16 * (0.5 + 0.5 * sin(door.time * 5.0));
+    let q = vec2<f32>(abs(p.x), p.y - 0.62 + up);
+    // A kite: wide at the top, its point at the foot.
+    let wing = max(q.x * 0.80 + q.y * 0.60, -q.y - q.x * 0.35 - 0.62) * half;
+    let bright = 1.0 - smoothstep(-0.8, 0.4, wing);
+    let dark = (1.0 - smoothstep(0.4, 3.2, wing)) * 0.6;
+    return inked(v.tint.rgb * mix(1.15, 0.80, step(0.0, p.x)), bright, dark) * a;
+}
+
 @fragment
 fn fs(v: Varying) -> @location(0) vec4<f32> {
+    if (v.j0.z > 0.5) { return marked(v) * door_cover(v.at.xy); }
+    if (v.j0.x < 0.0) {
+        // Somebody's shadow: soft all round, softer the farther from their feet. It needs no picture.
+        let on = v.uv.zw * vec2<f32>(1.0, 0.5) + vec2<f32>(0.0, 0.5);
+        let wide = abs(on.x) / mix(0.75, 1.0, on.y);
+        let dark = smoothstep(1.0, mix(0.35, 0.0, on.y), wide) * smoothstep(1.0, 0.45, on.y) * smoothstep(0.0, 0.10, on.y);
+        let sunny = smoothstep(0.02, 0.35, dot(numbers.sun.rgb, vec3<f32>(0.4)) + 0.12 * numbers.sky.w);
+        return vec4<f32>(numbers.sky.rgb * 0.05, 1.0) * dark * (0.16 + 0.50 * v.who.y * sunny) * v.tint.a * door_cover(v.at.xy);
+    }
+    if (v.j0.x > 0.0) { return dust(v) * door_cover(v.at.xy); }
     var from_ = v.uv.xy;
     let long_ = v.who.x < -2.5 && v.j1.w > 1.0 && v.at.z > v.j1.x - 2.0;
     if (long_ && v.at.z > v.j1.x) {
@@ -338,30 +423,28 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             if (on_.x < v.bounds.z && on_.y > v.bounds.y) { small = max(small, textureSampleLevel(sheet, door_edge, on_ / numbers.sheet.xy, 0.0) * within); }
         }
     }
-    if (v.j0.x < 0.0) {
-        // Somebody's shadow: soft all round, softer the farther from their feet.
-        let on = v.uv.zw * vec2<f32>(1.0, 0.5) + vec2<f32>(0.0, 0.5);
-        let wide = abs(on.x) / mix(0.75, 1.0, on.y);
-        let dark = smoothstep(1.0, mix(0.35, 0.0, on.y), wide) * smoothstep(1.0, 0.45, on.y) * smoothstep(0.0, 0.10, on.y);
-        let sunny = smoothstep(0.02, 0.35, dot(numbers.sun.rgb, vec3<f32>(0.4)) + 0.12 * numbers.sky.w);
-        return vec4<f32>(numbers.sky.rgb * 0.05, 1.0) * dark * (0.16 + 0.50 * v.who.y * sunny) * v.tint.a * door_cover(v.at.xy);
-    }
     let grown = v.light.w;
-    if (v.j0.x > 0.0) { return dust(v) * door_cover(v.at.xy); }
     // Half of every tree's square is air.
     if (small.a <= 0.004) { discard; }
     var c = vec4<f32>(small.rgb * small.a, small.a);
-    if (grown > 1.15 && !long_) {
-        c = sharp(from_, v.bounds, grown);
+    // Sharpening and its grain come in softly from a little over the sheet's own size (1.4 to 1.7).
+    let crisp = select(0.0, smoothstep(1.40, 1.70, grown), !long_);
+    if (crisp > 0.0) {
+        let up = sharp(from_, v.bounds, grown);
         // Its outline: half a pixel of the screen wide, however far it is enlarged.
         let tight = clamp((grown - 1.0) * 0.8, 0.0, 1.0);
-        let hard = clamp((c.a - 0.5) * mix(1.0, grown * 0.8, tight) + 0.5, 0.0, 1.0);
-        let solid = smoothstep(0.55, 0.85, max(small.a, c.a));
-        let a = mix(c.a, hard, tight * step(0.35, c.a) * solid);
-        c = vec4<f32>(c.rgb * (a / max(c.a, 0.001)), a);
-        // And the grain that the painting was too small to hold.
-        let g = (speck(v.at.zw * 3.1) * 0.6 + speck(v.at.zw * 7.3 + 90.0) * 0.4 - 0.5) * numbers.more.z;
-        c = vec4<f32>(c.rgb * (1.0 + g * 0.34 * clamp((grown - 1.4) * 0.6, 0.0, 1.0)), c.a);
+        let hard = clamp((up.a - 0.5) * mix(1.0, grown * 0.8, tight) + 0.5, 0.0, 1.0);
+        let solid = smoothstep(0.55, 0.85, max(small.a, up.a));
+        let a = mix(up.a, hard, tight * step(0.35, up.a) * solid);
+        let crisp_c = vec4<f32>(up.rgb * (a / max(up.a, 0.001)), a);
+        // And the grain that the painting was too small to hold: only where its weight is not yet nothing.
+        let grain_w = clamp((grown - 1.4) * 0.6, 0.0, 1.0);
+        var gain = 1.0;
+        if (grain_w > 0.0 && numbers.how.w >= 0.5) {
+            let g = speck(v.at.zw * 3.1) * 0.6 + speck(v.at.zw * 7.3 + 90.0) * 0.4 - 0.5;
+            gain = 1.0 + g * 0.34 * grain_w;
+        }
+        c = mix(c, vec4<f32>(crisp_c.rgb * gain, crisp_c.a), crisp);
     }
     var dye = v.tint.rgb;
     if (v.who.w > 0.0) {
@@ -405,5 +488,6 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let beyond = textureSampleLevel(sheet, door_edge, clamp(v.uv.xy + step_, v.bounds.xy, v.bounds.zw) / numbers.sheet.xy, 0.0).a;
     let rim = clamp(small.a - beyond, 0.0, 1.0);
     light += numbers.sun.rgb * v.who.y * rim * (0.05 + own * 1.4) * mix(0.35, 1.25, max(low, numbers.sky.w));
+    if (v.j0.y > 0.5) { light = light * 1.15 + CHOSEN * (own * 0.9 + 0.05 + 0.8 * rim) * (0.30 + 0.24 * sin(door.time * 4.2)); }
     return vec4<f32>(as_seen(light), 1.0) * c.a * door_cover(v.at.xy);
 }

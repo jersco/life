@@ -8,3 +8,19 @@ test "a tap on the land says where" {
     p.tap_at(mut app, 201.0, 300.0)
     assert p.sees("Tapped") && app.said.len() > 0u64
 }
+
+test "the hero goes where the land is tapped, waves there and comes to rest" {
+    let p = testing.phone<life_example.Msg>()
+    let app = life_example.App { system: p.system }
+    p.show(mut app)
+    let (x, y) = (app.hero.x, app.hero.y)
+    p.tap_at(mut app, 240.0, 420.0)
+    p.wait(mut app, 1.0)
+    assert app.hero.x != x || app.hero.y != y
+    p.wait(mut app, 30.0)
+    assert p.check(!app.hero.going && app.hero.gait.act == 0.0, "still at ${app.hero.x}, ${app.hero.y}")
+    // At rest nothing is asked for.
+    let drawn = p.work()
+    p.wait(mut app, 2.0)
+    assert p.work().since(drawn).draws() == 0u64
+}

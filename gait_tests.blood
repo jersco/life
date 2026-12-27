@@ -1,0 +1,66 @@
+/// What a gait makes of beats.
+namespace life.gait_tests
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001 }
+
+test "a way over the land is an angle from the viewer, turning to the right" {
+    assert near(life.way(0.0, 5.0), 0.0) && near(life.way(5.0, 0.0), 1.5708) && near(life.way(-5.0, 0.0), -1.5708)
+    assert near(std.f32.abs(life.way(0.0, -5.0)), 3.1416)
+    // A point down is as long on the ground as two across.
+    assert near(life.way(10.0, 5.0), 0.7854) && near(life.way(-10.0, -5.0), 0.7854 - 3.1416)
+    assert life.way(0.0, 0.0) == 0.0
+}
+
+test "steps go on from beat to beat without a jump, and whoever starts to run keeps step" {
+    let g = life.Gait {}
+    g.beat(1.0, .On(0.0), 0.0, 0.1)
+    g.beat(1.0, .On(0.2), 0.0, 0.1)
+    assert near(g.phase, 0.0) && near(g.rate, 2.0)
+    g.beat(1.0, .On(0.1), 0.0, 0.1)
+    assert near(g.phase, 0.2) && near(g.rate, 1.0)
+    g.beat(2.0, .On(0.3), 0.0, 0.1, 1.0)
+    assert near(g.phase, 0.3) && g.was_act == 1.0 && near(g.was_phase, 0.3) && g.gone == 0.0 && g.go == 1.0
+    g.beat(0.0, .Still, 0.0, 0.1)
+    assert g.phase == 0.0 && g.rate == 0.0 && near(g.was_phase, 0.6) && g.was_go == 1.0
+}
+
+test "what is done once begins at its beginning, and whoever is first seen at it has done it" {
+    let g = life.Gait {}
+    g.beat(0.0, .Still, 0.0, 0.1)
+    g.beat(5.0, .To(0.5), 0.0, 0.1)
+    assert g.phase == 0.0 && near(g.rate, 5.0)
+    g.beat(5.0, .To(1.0), 0.0, 0.1)
+    assert near(g.phase, 0.5)
+    // It never runs backward.
+    g.beat(5.0, .To(0.2), 0.0, 0.1)
+    assert near(g.phase, 1.0) && g.rate == 0.0
+    let lies = life.Gait {}
+    lies.beat(5.0, .To(0.3), 0.0, 0.1)
+    assert lies.phase == 1.0 && lies.rate == 0.0 && lies.gone > 1.0
+}
+
+test "a turn takes its time, the shorter way round" {
+    let g = life.Gait {}
+    g.beat(0.0, .Still, 3.0, 0.1)
+    assert g.way == 3.0 && g.to_way == 3.0
+    g.beat(0.0, .Still, -3.0, 0.1)
+    assert near(g.to_way, 6.2832 - 3.0)
+    g.beat(0.0, .Still, 0.0, 0.1)
+    assert near(g.way, 3.2832) && near(g.to_way, 3.2832 + 1.5)
+}
+
+test "its figure goes from where it was to where it is, in the beat" {
+    let g = life.Gait {}
+    g.beat(1.0, .On(0.1), 1.0, 0.1)
+    let f = g.figure(2u32, 7.0, (1.0, 2.0, 3.0), (4.0, 5.0, 6.0), 0.5)
+    assert f.shape == 2u32 && f.x == 1.0 && f.to_lift == 6.0 && f.secs == g.secs && f.way == 1.0 && f.rate == g.rate && f.seed == 0.5
+}
+
+test "one of a herd is 56 bytes, as its shader reads them" {
+    let out: Vec<u8> = []
+    life.Roamer { x: 10.0, y: 20.0, herd: 0.25, seed: 0.5, size: 7.0, fast: 2.0, stride: 1.0, high: 30.0 }.put(mut out)
+    assert out.len() == 56u64
+    assert life.number(out.view_of(), 0u64) == 10.0 && life.number(out.view_of(), 3u64) == 7.0 && life.number(out.view_of(), 11u64) == 30.0
+    // Its speed over 40, as it flies, and its stride over 4.
+    assert out[53u64] == 13u8 && out[54u64] == 64u8
+}

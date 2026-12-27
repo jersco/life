@@ -163,3 +163,19 @@ test "a picture stands for a shape, for its cloth or for its windows" {
     assert life.stands_for(s, life.Sprite { cut: lit, x: 0.0, y: 0.0 }, 4u64) is .Nothing
     assert life.stands_for(s, life.Sprite { cut: hall, x: 0.0, y: 0.0, shadow: true }, 4u64) is .Picture
 }
+
+test "a mark is as wide as it is asked to be, lies on the ground, and moves with a walk" {
+    let ring = life.mark(.Ring, 0.5, 10.0, 20.0, 0.0, 30.0, life.white())
+    assert ring.flat && ring.glows && std.f32.abs(ring.cut.w.to_f32() * 0.5 * ring.size - 30.0) < 0.001
+    let arrow = life.mark(.Arrow, 0.5, 10.0, 20.0, 0.0, 30.0, life.white())
+    assert !arrow.flat && arrow.ahead > 0.0
+    let w = life.World { wide: 100.0, high: 100.0, walks: [life.Walk { sprite: ring, to_x: 20.0, to_y: 20.0, secs: 1.0, first: 0u32, steps: 0u32 }] }
+    let .Some(got) = life.walking(life.note_of(w, 0.5, 0.0, 0.0, []).view_of()) else { assert false; return }
+    assert got.world.walks[0u64].sprite.mark == .Ring && got.world.walks[0u64].sprite.flat
+}
+
+test "the place of the one that is chosen is given to the shaders" {
+    let numbers = life.sprite_numbers(sheet(), life.Sky {}, life.Lamps {}, [], 1.0, .Some((7.0, 9.0)))
+    let at = numbers.len() - 34u64
+    assert numbers[at] == 7.0 && numbers[at + 1u64] == 9.0
+}

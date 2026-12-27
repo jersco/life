@@ -10,7 +10,7 @@ struct Numbers {
     how: vec4<f32>,
     sheet: vec4<f32>,  // how many stuffs come after the last, how long a tile is, how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-    more: vec4<f32>,  // spare, and how many of `spots` there are
+    more: vec4<f32>,  // spare, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
@@ -47,7 +47,7 @@ fn lit(c: vec3<f32>) -> vec3<f32> {
     return select(c / 12.92, pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c > vec3<f32>(0.04045));
 }
 
-// ---- The light: the same in every shader that has it. Change it in Life's light.part.wgsl.txt and run its scripts/light.mjs.
+// ---- The light: the same in every shader that has it. Change it in Life's light.part.wgsl.txt and run its scripts/parts.mjs.
 
 const EYE_OPEN: f32 = 1.0; // 0.4..2 how wide the eye is open
 const NIGHT_BLUE: f32 = 0.62; // 0..1 how far colour is lost in the dark
@@ -107,10 +107,15 @@ fn how_deep(p: vec2<f32>, lift: f32) -> f32 {
 }
 // ---- End of the light.
 
+fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
+// ---- The lamps: the same in every shader that has it. Change it in Life's lamps.part.wgsl.txt and run its scripts/parts.mjs.
+// The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lamps` are lit.
+
 // What the lamps throw on a point of the ground, as light to add.
 fn lamplight(p: vec2<f32>) -> vec3<f32> {
     var sum = 0.0;
-    let n = i32(numbers.sheet.w + 0.5);
+    let now = lamps_now();
+    let n = i32(now.y + 0.5);
     for (var i = 0; i < 40; i++) {
         if (i >= n) { break; }
         let l = numbers.lamps[i];
@@ -122,8 +127,9 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
             sum += f * f * (0.35 + 0.65 * f) * l.w * flick;
         }
     }
-    return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * numbers.sheet.z;
+    return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * now.x;
 }
+// ---- End of the lamps.
 
 const FALLS: f32 = 0.42;   // seconds a piece takes to fall into its place
 
@@ -183,7 +189,8 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     var of_ = c.b.x;
     // Its pale stone stands first among the stuffs, and the same in red last.
     if (s.red > 0.5 && of_ < 3u) { of_ += u32(numbers.sheet.x + 0.5); }
-    out.what = vec4<u32>(of_, c.b.z, piece, 0u);
+    let chosen = numbers.more.z > 0.0 && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6;
+    out.what = vec4<u32>(of_, c.b.z, piece, select(0u, 1u, chosen));
     return out;
 }
 
@@ -201,16 +208,20 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     var left_ = v.at.w;
     let spots_ = i32(numbers.more.y + 0.5);
     for (var k = 0; k < 8; k++) {
-        if (k >= spots_) { break; }
+        if (k >= spots_ || left_ <= 0.1) { break; }
         let who = numbers.spots[k];
         if (v.position.z >= how_deep(who.xy, who.z) - 0.0004) { continue; }
         let d = (v.at.xy - on_screen(who.xy)) / door.zoom + vec2<f32>(0.0, who.z + 9.0);
         left_ = min(left_, 0.10 + 0.90 * smoothstep(17.0, 34.0, length(d)));
     }
     if (left_ < 0.995 && sieve(v.position.xy) >= left_) { discard; }
+    let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
+    if (a <= 0.0) { return vec4<f32>(0.0); }
 
     let c = textureSampleGrad(stuff, door_round, v.uv, v.what.x, dx, dy);
-    var own = as_light(c.rgb);
+    if (numbers.how.w < 0.5) { return vec4<f32>(c.rgb, 1.0) * a; }
+    let raw = as_light(c.rgb);
+    var own = raw;
     if ((v.what.y & 2u) != 0u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
     own *= v.tint.rgb;
     var n = normalize(v.n.xyz);
@@ -228,26 +239,37 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     }
     let open = clamp(v.n.w, 0.0, 1.0);
     let sun_ = over_ridge(v.dark) * v.own.a;
-    let face = max(dot(n, to_sun()), 0.0);
+    let sun_dir = to_sun();
+    let face = max(dot(n, sun_dir), 0.0);
     let bright = numbers.sun.rgb * sun_ * (face * 0.97 + 0.03);
     let ambient = open * open * 0.35 + open * 0.65;
     let around = numbers.sky.rgb * (0.50 + 0.50 * n.z) * ambient * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open);
-    var light = own * (bright + around + v.lamp * (0.40 + 0.60 * open) * exp(-max(v.at.z, 0.0) * 0.55));
+    var light = own * (bright + around);
+    if (max(v.lamp.r, max(v.lamp.g, v.lamp.b)) > 0.0) {
+        light += own * v.lamp * (0.40 + 0.60 * open) * exp(-max(v.at.z, 0.0) * 0.55);
+    }
     // The sky on whatever is turned away from the eye, more of it on metal and glass.
     let eye = to_eye();
-    let turned = pow(1.0 - max(dot(n, eye), 0.0), 4.0);
-    let half_ = normalize(eye + to_sun());
+    let away = 1.0 - max(dot(n, eye), 0.0);
+    let away2 = away * away;
+    let turned = away2 * away2;
     let metal = select(0.0, 1.0, (v.what.y & 9u) != 0u);
     light += numbers.sky.rgb * turned * (0.10 + 0.5 * metal) * open;
-    light += numbers.sun.rgb * sun_ * pow(max(dot(n, half_), 0.0), mix(24.0, 60.0, metal)) * mix(0.035, 0.7, metal) * step(0.001, face);
+    if (sun_ > 0.0 && face >= 0.001) {
+        let half_ = normalize(eye + sun_dir);
+        light += numbers.sun.rgb * sun_ * pow(max(dot(n, half_), 0.0), mix(24.0, 60.0, metal)) * mix(0.035, 0.7, metal);
+    }
     // Lamps are lit behind most windows when it gets dark.
     if ((v.what.y & 1u) != 0u) {
         let some = fract(f32(v.what.z) * 0.6180339 + v.own.r * 7.0);
         let burns = smoothstep(0.42, 0.95, numbers.ground.w) * step(0.22, some);
         light += vec3<f32>(1.0, 0.50, 0.15) * burns * (1.5 + 0.8 * some) * (0.93 + 0.07 * sin(door.time * (3.0 + some * 4.0) + some * 40.0));
     }
-    if ((v.what.y & 4u) != 0u) { light = as_light(c.rgb) * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0)); }
-    let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
-    if (numbers.how.w < 0.5) { return vec4<f32>(c.rgb, 1.0) * a; }
+    if ((v.what.y & 4u) != 0u) { light = raw * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0)); }
+    if (v.what.w > 0u) {
+        // Chosen: it glows, and its edges most.
+        let edge = away2;
+        light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.30 + 0.24 * sin(door.time * 4.2));
+    }
     return vec4<f32>(as_seen(light), 1.0) * a;
 }

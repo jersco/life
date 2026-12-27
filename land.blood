@@ -234,6 +234,8 @@ pub struct Show {
     pub spots: Vec<life.Spot> = []
     /// How dark shadows are, 0 to 1.
     pub shade: f32 = 1.0
+    /// Whatever stands at this place glows: the one that is chosen. `life.mark` is for the ring under it.
+    pub chosen: Option<(f32, f32)> = .None
     /// Sprites of the land by their numbers, of which only so much is there, 0 to 1.
     pub faint: Vec<(u64, f32)> = []
     /// The edges of shapes are smooth (`ui.Door.smooth`, which says what it costs).
@@ -261,8 +263,8 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let grain = show.light.is_there()
     let shine = show.shine ?? show.light.shine()
     let draws = life.ground_draws(v, ground, show.light, show.lamps, show.from, show.coarse)
-    let numbers = life.sprite_numbers(sheet, show.light, show.lamps, show.spots, show.shade, grain)
-    let plain = life.sprite_numbers(sheet, show.light, show.lamps, [], 1.0, grain)
+    let numbers = life.sprite_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
+    let plain = life.sprite_numbers(sheet, show.light, show.lamps, [], 1.0)
     let k = std.num.max<f32>(camera.scale.x, 0.0001)
     let mid = (world.wide / 2.0 - camera.x.x / k, world.high / 2.0 - camera.y.x / k / life.DEEP)
     let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
@@ -298,7 +300,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         }
     }
     for i in 0..count {
-        let own = if show.layers[i].lit { life.sprite_numbers(show.layers[i].sheet, show.light, show.lamps, [], 1.0, grain) } else { life.sprite_numbers(show.layers[i].sheet, life.Sky {}, life.Lamps {}, [], 1.0, grain) }
+        let own = if show.layers[i].lit { life.sprite_numbers(show.layers[i].sheet, show.light, show.lamps, [], 1.0) } else { life.sprite_numbers(show.layers[i].sheet, life.Sky {}, life.Lamps {}, [], 1.0) }
         let px = show.layers[i].sheet.px
         // Its still ones, far to near.
         let r = life.Round.of(camera.turn.x)

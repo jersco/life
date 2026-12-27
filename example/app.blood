@@ -1,5 +1,6 @@
-/// A small land under the fingers, which turn it too: ground with a lake, huts, trees and people who walk, all in one box
-/// (`life.land`), by day and by night. `vein dev` in the folder above runs it, and changes it as you save.
+/// A small land under the fingers, which turn it too: ground with a lake, huts, trees, people who walk, sheep that live by
+/// the clock and a hero who goes where you tap, all in one box (`life.land`), by day and by night. `vein dev` in the folder
+/// above runs it, and changes it as you save.
 namespace life_example
 
 const WIDE: f32 = 1920.0
@@ -15,10 +16,12 @@ const NIGHT: life.Sky = life.Sky {
     haze: [0.05, 0.085, 0.165, 0.5], how: [99.0, 0.0, 0.0, 1.0]
 }
 
-pub enum Msg { Tapped(life.Tap), Night(bool), Viewed(life.MeshView) }
+pub enum Msg { Tapped(life.Tap), Night(bool), Viewed(life.MeshView), Beat }
 
 pub struct App {
     night: bool = false
+    /// The hut that was tapped, if that was one.
+    chosen: Option<u64> = .None
     /// What was tapped, in words.
     said: str = ""
     /// What always stands there, as the screen keeps it; and who walks.
@@ -26,6 +29,8 @@ pub struct App {
     packed: life.Packed = life_example.kept()
     people: life.World = life_example.people()
     ground: life.Mesh = life_example.ground()
+    hero: life_example.Hero = life_example.Hero {}
+    models: Vec<life.Model> = [life.Model.asset(life_example.hero_shader(), "hero", "asset:grain.png", 256u32)]
     /// Dark mode, text size, the time and more, kept up to date for you.
     system: vein.System = vein.System {}
 }
@@ -44,10 +49,13 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
         v.stack("map", ui.Box.fill()) { mut v =>
             let camera = life.eye(mut v, 4.0, 0.7, WIDE, HIGH, .Some((1040.0, 490.0)), .Box)
             let show = life.Show {
-                layers: [life.Layer { sheet: life_example.sheet(), world: life.World { wide: WIDE, high: HIGH, walks: s.people.walks.clone(), cuts: s.people.cuts.clone() } }]
+                layers: [life.Layer { sheet: life_example.sheet(), world: life.World { wide: WIDE, high: HIGH, walks: s.people.walks.clone(), cuts: s.people.cuts.clone() } }, life.Layer { sheet: life_example.sheet(), world: s.hero.marks(), lit: false }]
                 light: if s.night { NIGHT } else { DAY }, lamps: life_example.lamps(s.night), smooth: true
+                // Nothing hides the hero, and the sheep make way for him.
+                figures: [s.hero.figure()], spots: [life.Spot { x: s.hero.x, y: s.hero.y }]
+                chosen: if s.chosen is .Some(i) { .Some((s.world.sprites[i].x, s.world.sprites[i].y)) } else { .None }
             }
-            let seen = life.land(mut v, "land", ui.Box.fill(), s.ground, life_example.sheet(), s.world, s.packed, camera, show)
+            let seen = life.land(mut v, "land", ui.Box.fill(), s.ground, life_example.sheet(), s.world, s.packed, camera, show, s.models)
             // Turned far enough, what stands is ordered for the side it is seen from.
             if seen.view is .Some(view) && s.packed.lacks(s.world, view) { v.answer(.Viewed(view)) }
             if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
@@ -62,14 +70,17 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn App.update(mut s: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+pub fn App.update(mut s: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
         .Night(on) => s.night = on
         .Viewed(view) => s.packed.face(life_example.sheet(), s.world, view)
         .Tapped(tap) => {
             let what: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(i) { if s.world.sprites[i].cut == life_example.HUT { "A hut" } else { "A tree" } } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
             s.said = what
+            s.chosen = if tap.sprite is .Some(i) && s.world.sprites[i].cut == life_example.HUT { .Some(i) } else { .None }
+            if s.hero.goes_to(tap.x, tap.y) { cmds.after(BEAT, .Beat) }
         }
+        .Beat => if s.hero.beat() { cmds.after(BEAT, .Beat) }
     }
 }
 
@@ -111,10 +122,38 @@ pub fn standing() -> life.World {
 
 /// The same as the screen keeps it, with the shapes that stand for its huts.
 priv fn kept() -> life.Packed {
-    let p = life.Packed.new(life_example.shapes())
-    p.stood(life_example.sheet(), life_example.standing())
+    let p = life.Packed.new(life_example.shapes(), [], [life.Crowd { shader: life_example.sheep_shader(), file: "sheep", least: 0.4 }])
+    let world = life_example.standing()
+    // Each herd with the square of the land its home is in, before what stands is put there.
+    for i in 0..HERDS.len() {
+        let (x, y) = HERDS[i]
+        p.grown(life_example.sheet(), world, life.square(WIDE, HIGH, x, y), i + 1u64, 0u64, 0u64, [(0u32, life_example.herd(i))])
+    }
+    p.stood(life_example.sheet(), world)
     p
 }
+
+priv const HERDS: [(f32, f32); 3] = [(1260.0, 640.0), (820.0, 640.0), (1420.0, 330.0)]
+
+/// The records of forty sheep about one home. Nothing is ever sent for them again.
+priv fn herd(i: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let (x, y) = HERDS[i]
+    for k in 0..40u64 {
+        // Each a golden turn on from the one before, and a little farther out.
+        let seed = (k.to_f32() * 0.618034) % 1.0
+        let far = std.f32.sqrt(k.to_f32() + 0.5) * 9.0
+        let (across, down) = life_example.on_circle(seed)
+        life.Roamer { x, y, roams: 70.0, herd: 0.17 + i.to_f32() * 0.29, seed, off_x: across * far, off_y: down * far * 0.5, size: 9.0, fast: 0.9, stride: 0.8 }.put(mut out)
+    }
+    out
+}
+
+/// A place on a circle, `share` of the way round it; near enough for sheep.
+priv fn on_circle(share: f32) -> (f32, f32) {
+    (life_example.wave(share + 0.25), life_example.wave(share))
+}
+priv fn wave(t: f32) -> f32 { let p = (t % 1.0) * 2.0 - 1.0; 4.0 * p * (1.0 - std.f32.abs(p)) }
 
 /// Twelve people walking to and fro in the middle of the land.
 pub fn people() -> life.World {

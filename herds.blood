@@ -1,0 +1,42 @@
+/// Who lives on the land by the clock: herds that graze and go on, birds that circle. Each is told once where its home is.
+/// From then on the graphics chip alone moves it, so that a thousand cost no more than one, and nothing is sent for them.
+///
+/// Their shapes and how their legs go are the app's: its shader has the part `herd.part.wgsl.txt`, which says where each is.
+namespace life
+
+/// One of them.
+@derive(Copy)
+pub struct Roamer {
+    /// The middle of its home, in the world's points, how far that is lifted and how the ground rises from there, to a point.
+    pub x: f32
+    pub y: f32
+    pub lift: f32 = 0.0
+    pub rise_x: f32 = 0.0
+    pub rise_y: f32 = 0.0
+    /// How far from home it goes, or how wide it circles, in the world's points.
+    pub roams: f32 = 40.0
+    /// Which herd it is of: those with the same number, 0 to 1, go together. And which of many it is, 0 to 1.
+    pub herd: f32
+    pub seed: f32
+    /// How far from the middle of the herd it keeps.
+    pub off_x: f32 = 0.0
+    pub off_y: f32 = 0.0
+    /// How high a bird flies; 0 for whoever goes on foot.
+    pub high: f32 = 0.0
+    /// Points of the world to a metre of it.
+    pub size: f32
+    /// Metres a second, up to 4, or 40 in the air; and the metres that one round of its legs takes it, up to 4.
+    pub fast: f32
+    pub stride: f32
+    /// How high the sun must stand to reach its home, as a tangent.
+    pub dark: f32 = 0.0
+    /// Multiplied into its colours; up to 2.
+    pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+}
+
+/// Adds it to the records of its shape, for `Packed.grown`.
+pub fn Roamer.put(r: life.Roamer, mut out: Vec<u8>) {
+    for x in [r.x, r.y, r.lift, r.size, r.off_x, r.off_y, r.herd, r.roams, r.seed, r.rise_x, r.rise_y, r.high] { out.push_u32_le(x.to_bits()) }
+    out.push_u32_le(life.bytes_of_color(ui.Color { r: r.tint.r * 0.5, g: r.tint.g * 0.5, b: r.tint.b * 0.5, a: r.tint.a }))
+    out.push_u32_le(life.bytes_of_color(ui.Color { r: std.num.min<f32>(r.dark / 2.5, 1.0), g: r.fast / (if r.high > 0.0 { 40.0f32 } else { 4.0f32 }), b: r.stride / 4.0, a: 1.0 }))
+}

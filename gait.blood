@@ -1,0 +1,105 @@
+/// How a figure moves whose game goes in beats: so many times a second the rules say what it does, where it is and which
+/// way it looks. A `life.Gait` makes of that what the screen shows sixty or a hundred and twenty times a second: legs
+/// that go as far as it does, blows that go on where they were, one thing done that passes into the next, and turns that
+/// take their time. Keep one for each figure, and tell it each beat.
+namespace life
+
+/// How far on in what it does somebody is after a beat.
+@derive(Copy)
+pub enum Goes {
+    /// It only stands there.
+    Still
+    /// It goes round and round, as steps do, and so many rounds more.
+    On(f32)
+    /// It is done once, and so much of it is done: 0 at its beginning, 1 at its end.
+    To(f32)
+}
+
+@derive(Copy)
+pub struct Gait {
+    /// What it does, how far through that it was at the beat before the last, and how much goes by in a second.
+    pub act: f32 = 0.0
+    pub phase: f32 = 0.0
+    pub rate: f32 = 0.0
+    /// How much its cloth streams, 0 to 1.
+    pub go: f32 = 0.0
+    /// The same of what it did before, and how much of that is gone.
+    pub was_act: f32 = 0.0
+    pub was_phase: f32 = 0.0
+    pub was_go: f32 = 0.0
+    pub gone: f32 = 3.0
+    /// Which way it looks, and will at the end of the beat: `life.way`.
+    pub way: f32 = 0.0
+    pub to_way: f32 = 0.0
+    /// Seconds from the last beat to the next.
+    pub secs: f32 = 0.05
+    /// How far it turns in a second, in radians.
+    pub turns: f32 = 15.0
+    /// What it did last were steps.
+    pub steps: bool = false
+    /// It has been told something. Set it with `act` and `way` for somebody who is to be there without a first beat.
+    pub born: bool = false
+}
+
+priv const ROUND_ABOUT: f32 = 6.2831853
+
+/// Which way somebody looks who goes `dx`, `dy` in the world: 0 to the viewer, turning to the right of the picture. The
+/// world's points down count twice, as the land is seen at a slant.
+pub fn way(dx: f32, dy: f32) -> f32 {
+    if std.f32.abs(dx) + std.f32.abs(dy) < 0.0001 { return 0.0 }
+    let share = 0.25 - life.angle(dx, 2.0 * dy)
+    (if share > 0.5 { share - 1.0 } else { share }) * ROUND_ABOUT
+}
+
+/// The shorter way round from one way to another.
+priv fn round_from(from: f32, to: f32) -> f32 {
+    let d = (to - from) / ROUND_ABOUT
+    (d - std.f32.floor(d + 0.5)) * ROUND_ABOUT
+}
+
+/// A beat: it does `act` now, `goes` so far on, looks `way`, and the next beat comes in `secs`. `go` is how much its cloth
+/// streams. Whoever is told for the first time is there at once: one who fell long ago lies there, and does not fall.
+pub fn Gait.beat(mut g: life.Gait, act: f32, goes: life.Goes, way: f32, secs: f32, go: f32 = 0.0) {
+    // Where the beat before has left it.
+    g.phase += g.rate * g.secs
+    g.gone = std.num.min<f32>(g.gone + g.secs / life.PASSING, 3.0)
+    g.way = g.to_way
+    let steps = goes is .On(_)
+    if !g.born {
+        g.born = true
+        g.act = act
+        g.was_act = act
+        g.go = go
+        g.was_go = go
+        g.way = way
+        g.to_way = way
+        g.phase = if goes is .To(_) { 1.0 } else { 0.0 }
+        g.steps = steps
+    }
+    if act != g.act {
+        g.was_act = g.act
+        g.was_phase = g.phase
+        g.was_go = g.go
+        g.gone = 0.0
+        // Who runs on from walking keeps step.
+        if !(steps && g.steps) { g.phase = 0.0 }
+        g.act = act
+    }
+    g.steps = steps
+    g.go = go
+    g.secs = std.num.max<f32>(secs, 0.01)
+    let next = match goes { .Still => g.phase, .On(more) => g.phase + more, .To(done) => done }
+    g.rate = std.num.max<f32>(next - g.phase, 0.0) / g.secs
+    let most = g.turns * g.secs
+    g.to_way = g.way + std.num.clamp<f32>(life.round_from(g.way, way), 0.0 - most, most)
+}
+
+/// Its figure until the next beat: the model `shape`, with `size` points of the world to a metre, on its way from one place
+/// (`x`, `y` and how far that is lifted) to another.
+pub fn Gait.figure(g: life.Gait, shape: u32, size: f32, from: (f32, f32, f32), to: (f32, f32, f32), seed: f32 = 0.0, tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }) -> life.Figure {
+    life.Figure {
+        shape, x: from.0, y: from.1, lift: from.2, to_x: to.0, to_y: to.1, to_lift: to.2, secs: g.secs, size
+        way: g.way, to_way: g.to_way, act: g.act, phase: g.phase, rate: g.rate, go: g.go
+        was_act: g.was_act, was_phase: g.was_phase, was_go: g.was_go, gone: g.gone, seed, tint
+    }
+}

@@ -149,11 +149,12 @@ fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.
 }
 
 /// A box that shows `list`, whose shapes are `shapes`, in a world `wide` by `high` under `camera`. It takes no taps.
-pub fn figures<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, list: Vec<life.Figure>, wide: f32, high: f32, camera: ui.Zoom, shine: life.Shine) {
+/// `tilted` says that `camera` is a land's (`life.eye`).
+pub fn figures<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, list: Vec<life.Figure>, wide: f32, high: f32, camera: ui.Zoom, shine: life.Shine, tilted: bool = false) {
     let note = life.note_of_figures(list, shapes.len())
     let draws: Vec<ui.Draw> = []
     life.figure_draws(v, mut draws, shapes, list, note.view_of(), shine, true)
-    let _ = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high, moving: 60u32, taps: false, depth: true, note })
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false, depth: true, note })
 }
 
 /// Where each of `list` stands `since` seconds after they were declared, for their shadows in a land's door: how large they
