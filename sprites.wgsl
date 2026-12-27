@@ -343,10 +343,11 @@ fn marked(v: Varying) -> vec4<f32> {
         return inked(v.tint.rgb, max(ring.x * 0.85, rim * 0.13 + step(d, r) * (0.03 + 0.12 * flash)), ring.y * 0.45) * a;
     }
     if (kind > 6.5) {
-        // One of many: a little light under their feet, and no line that moves.
+        // One of many: a thin ring round their feet that lies still, which is seen on bright grass too, and a little light.
         let d = length(p);
         let pool = 1.0 - smoothstep(0.30, 0.92 * into, d);
-        return inked(v.tint.rgb, pool * (0.34 + 0.30 * flash), 0.0) * a;
+        let ring = line_of((d - mix(1.0, 0.74, into)) * half, clamp(half * 0.05, 0.9, 1.8));
+        return inked(v.tint.rgb, max(ring.x * 0.85, pool * (0.20 + 0.30 * flash)), ring.y * 0.5) * a;
     }
     if (kind > 5.5) {
         // One wave along the ground, from the edge of what was put down.
