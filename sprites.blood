@@ -293,7 +293,7 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
         moving: if walks { 60u32 } else { 0u32 }, note: move note, taps
     })
     let .Some(t) = said.tap else { return .None }
-    let tap = life.tapped(world, world, sheet.px, t.x, if tilted { t.y / life.DEEP } else { t.y }, t.time, camera.turn.x)
+    let tap = life.tapped(world, world, sheet.px, t.x, if tilted { t.y / life.DEEP } else { t.y }, t.time, camera.turn.x, 0.0)
     tap.mods = t.mods
     .Some(tap)
 }
@@ -897,7 +897,8 @@ fn angle(x: f32, y: f32) -> f32 {
 
 /// What stands at `x`, `y` of the world, the frontmost first, as the eye sees it on ground turned `turn` degrees. The box
 /// of a piece is taken as wide as the narrower side of where it stands, so that a shadow to one side of it takes no finger.
-fn tapped(stands: life.World, world: life.World, px: f32, x: f32, y: f32, time: f64, turn: f32) -> life.Tap {
+/// Those who walk are where they are `since` seconds after their `Walk.done` was said.
+fn tapped(stands: life.World, world: life.World, px: f32, x: f32, y: f32, time: f64, turn: f32, since: f64) -> life.Tap {
     let tap = life.Tap { x, y, time, turn }
     let r = life.Round.of(turn)
     let (tx, ty) = r.on(x, y)
@@ -912,7 +913,7 @@ fn tapped(stands: life.World, world: life.World, px: f32, x: f32, y: f32, time: 
         }
     }
     for i in 0..world.walks.len() {
-        let s = life.walker(world.walks[i], world, 0.0, time)
+        let s = life.walker(world.walks[i], world, since, time)
         let (sx, sy) = r.on(s.x, s.y)
         if sy > front && life.holds(s, px, tx - sx, ty - sy + s.lift) {
             front = sy

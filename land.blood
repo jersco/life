@@ -38,6 +38,8 @@ pub struct Plot {
     pub live: Vec<(u32, Vec<u8>)> = []
     /// The people who stand there.
     folk: Vec<u32> = []
+    /// Of a square of what stands on the land, all its sprites but the people, as they were given.
+    members: Vec<u32> = []
     /// For which eighth of a turn it is ordered.
     eighth: u64 = 0
     /// Whether its sprites are sorted and its records packed yet, and whether it has been in view.
@@ -60,6 +62,8 @@ priv const SEEN: f32 = 0.16
 priv const LEFT_OUT: f32 = 0.32
 /// How many squares are packed at a time: those in view first, then those beside them.
 priv const AT_ONCE: u64 = 5u64
+/// And how many of what the app puts there, where one with much in it counts for more.
+priv const STOOD_AT_ONCE: u64 = 12u64
 
 /// Something more to be seen on a land: sprites and walks of its own.
 pub struct Layer {
@@ -73,7 +77,14 @@ pub struct Layer {
     pub over: bool = false
     /// A tap on what stands in it is told as one on this layer.
     pub hears: bool = false
+    /// When its walks were as far as their `Walk.done` says, on the engine's clock (`Tap.time`). An app that keeps its world
+    /// in its state says it: then they walk on however often a draw comes, and a tap finds them where they are seen. 0: they
+    /// are so far when they are drawn.
+    pub at: f64 = 0.0
 }
+
+/// Seconds since the walks of a layer were as far as they say, `at` being its `Layer.at`.
+priv fn gone(at: f64, time: f64, drawn: f64) -> f64 { if at > 0.0 { std.num.max<f64>(time - at, 0.0) } else { drawn } }
 
 /// What a land's door tells: what of the world it shows, and a tap.
 @derive(Copy)
@@ -125,9 +136,63 @@ pub fn Packed.grown(mut p: Packed, at: u64, key: u64, from: u64, many: u64, move
 /// The rest of the world's sprites, those after `from`: all of them, in a land that has none of its own.
 pub fn Packed.stood(mut p: Packed, world: life.World, from: u64 = 0) {
     p.pending = []
-    for k in 0..SQUARES { p.plots[SQUARES + k] = Plot { from: from.to_u32() } }
-    for i in from..world.sprites.len() { p.sort_in(world, SQUARES + life.square(world.wide, world.high, world.sprites[i].x, world.sprites[i].y), i) }
+    let found: Vec<Vec<u32>> = []
+    let keys: Vec<u64> = Vec.filled<u64>(SQUARES, 1469598103934665603u64)
+    for k in 0..SQUARES { found.push([]); p.plots[SQUARES + k].folk = [] }
+    for i in from..world.sprites.len() {
+        let k = life.square(world.wide, world.high, world.sprites[i].x, world.sprites[i].y)
+        let own = (i - from).to_u32()
+        if world.sprites[i].cut.figure > 0u8 { if world.sprites[i].cut.w != 0u16 { p.plots[SQUARES + k].folk.push(own) }; continue }
+        found[k].push(own)
+        keys[k] = sum_of(keys[k], world.sprites[i])
+    }
+    for k in 0..SQUARES {
+        let at = SQUARES + k
+        // A square in which nothing changed stays as it is packed: only the numbers of its sprites may be others now.
+        if p.plots[at].key == keys[k] && p.plots[at].members.len() == found[k].len() {
+            p.plots[at].from = from.to_u32()
+            if p.plots[at].members != found[k] {
+                let was = std.mem.replace(mut p.plots[at].members, [])
+                for i in mut p.plots[at].lying { i = found[k][place_in(was, i)] }
+                for i in mut p.plots[at].upright { i = found[k][place_in(was, i)] }
+                for one in mut p.plots[at].built { one.sprite = found[k][place_in(was, one.sprite)] }
+                p.plots[at].members = found[k].clone()
+            }
+            continue
+        }
+        let folk = std.mem.replace(mut p.plots[at].folk, [])
+        p.plots[at] = Plot { key: keys[k], from: from.to_u32(), folk: move folk }
+        for own in found[k] { p.sort_in(world, at, from + own.to_u64()) }
+        p.plots[at].members = found[k].clone()
+    }
 }
+
+/// Where `i` stands in numbers that only grow.
+priv fn place_in(all: Vec<u32>, i: u32) -> u64 {
+    let (lo, hi) = (0u64, all.len())
+    while lo + 1u64 < hi { let mid = (lo + hi) / 2u64; if all[mid] <= i { lo = mid } else { hi = mid } }
+    lo
+}
+
+/// `h` and all of a sprite that its record is made of, or that says how it is sorted.
+priv fn sum_of(h: u64, s: life.Sprite) -> u64 {
+    let c = s.cut
+    let bits: u64 = 0
+    for on in [s.flat, s.glows, s.sways, s.shadow, s.late, s.about_middle, s.dusty, c.mirrored] { bits = bits * 2u64 + (if on { 1u64 } else { 0u64 }) }
+    let kinds = (match s.afar { .Stays => 0u64, .Goes => 1u64, _ => 2u64 }) * 1000u64 + (match s.moves { .Not => 0u64, .Together => 1u64, .Apart => 2u64, .Down => 3u64 }) * 100u64
+    let (answer, ax, ay) = match s.answers { .Still => (0u64, 0.0f32, 0.0f32), .Gives => (1u64, 0.0f32, 0.0f32), .Pops => (2u64, 0.0f32, 0.0f32), .Shakes => (3u64, 0.0f32, 0.0f32), .Comes(x, y) => (4u64, x, y) }
+    let mark = match s.mark { .Not => 0u64, .Ring => 1u64, .Lot => 2u64, .Goal => 3u64, .Arrow => 4u64, .Over => 5u64, .Wave => 6u64, .Foot => 7u64, .Band => 8u64, .Veiled => 9u64 }
+    let sum = h
+    for x in [
+        c.x.to_u64() << 48u64 | c.y.to_u64() << 32u64 | c.w.to_u64() << 16u64 | c.h.to_u64(),
+        (c.foot_x.to_i64() + 65536i64).to_u64() << 32u64 | (c.foot_y.to_i64() + 65536i64).to_u64() << 8u64 | c.grow.to_u64(),
+        two_of(s.x, s.y), two_of(s.lift, s.ahead), two_of(s.tint.r, s.tint.g), two_of(s.tint.b, s.tint.a), two_of(s.dark, s.turn), two_of(s.size, s.begun), two_of(s.spread, ax),
+        two_of(ay, 0.0) ^ (bits << 40u64 | s.seed.to_u64() << 20u64 | mark << 16u64 | kinds + answer)
+    ] { sum = (sum ^ x).wrapping_mul(1099511628211u64); sum = sum ^ (sum >> 29u64) }
+    sum
+}
+
+priv fn two_of(a: f32, b: f32) -> u64 { a.to_bits().to_u64() << 32u64 | b.to_bits().to_u64() }
 
 /// Sorts and packs the plot at `at`, if that is not done yet, for the side it is seen from.
 priv fn Packed.pack_at(mut p: Packed, sheet: life.Sheet, world: life.World, at: u64, eighth: u64) {
@@ -270,8 +335,26 @@ priv fn within_box(world: life.World, at: u64, view: life.MeshView) -> bool {
 pub fn Packed.face(mut p: Packed, sheet: life.Sheet, world: life.World, view: life.MeshView, spent: u64 = 0) {
     if p.plots.len() == 0u64 { return }
     let eighth = eighth_of(view.turn)
+    let squares = squares_of(world, view)
+    // Nearest to the middle of what is seen first.
+    let (mx, my) = (view.x + view.wide / 2.0, view.y + view.high / 2.0)
+    let (w, h) = (world.wide / PLOTS.to_f32(), world.high / PLOTS.to_f32())
+    let far: Vec<f32> = [((k % PLOTS).to_f32() + 0.5) * w - mx for k in squares]
+    for i in 0..squares.len() { let down = ((squares[i] / PLOTS).to_f32() + 0.5) * h - my; far[i] = far[i] * far[i] + 4.0 * down * down }
+    let order = life.by_depth(far)
+    // Towns before woods: what stands there is little, and is what one looks for.
+    let stood = 0u64
+    for k in order {
+        let at = SQUARES + squares[k.to_u64()]
+        if stood >= STOOD_AT_ONCE { break }
+        if !p.plots[at].ready { p.pack_at(sheet, world, at, eighth) }
+        else if view.scale >= SEEN && p.plots[at].eighth != eighth { p.plots[at].order(sheet, world, eighth) }
+        else { continue }
+        stood += 1u64 + p.plots[at].members.len() / 400u64
+    }
     let few = std.num.min<u64>(spent, AT_ONCE - 1u64)
-    for square in squares_of(world, view) {
+    for k in order {
+        let square = squares[k.to_u64()]
         if few >= AT_ONCE { return }
         if !p.plots[square].seen { p.plots[square].seen = true; p.ask_around(square) }
         let did = false
@@ -295,7 +378,7 @@ pub fn Packed.face(mut p: Packed, sheet: life.Sheet, world: life.World, view: li
 priv const LAND: u32 = 0x444E414Cu32
 const NONE: u32 = 0xFFFF_FFFFu32
 priv const HEADER: u64 = 8u64
-priv const EACH: u64 = 5u64
+priv const EACH: u64 = 7u64
 /// After the layers, of each crowd that walks: its draw, that of its shadows and that of who is faded.
 priv const CROWD: u64 = 3u64
 /// How far from somebody a shape may stand and still hide them, in tiles: as high as a shape gets.
@@ -537,7 +620,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     let note: Vec<u8> = []
     for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, 0u32, seen.to_bits()] { note.push_u32_le(x) }
-    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), 0u32] { note.push_u32_le(x) } }
+    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), 0u32, (show.layers[i].at.to_bits() & 0xFFFFFFFFu64).to_u32(), (show.layers[i].at.to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
     if walk { for j in 0..bodies.len() { for x in [if bodies[j] != NONE { bodies[j] } else { others[j] }, under[j], faded[j]] { note.push_u32_le(x) } } }
     note.append_copy(cast)
     for n in notes { note.append_copy(n) }
@@ -553,11 +636,11 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         back += 1u64
         let i = count - back
         if !show.layers[i].hears { continue }
-        let on = life.tapped(show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x)
+        let on = life.tapped(show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x, gone(show.layers[i].at, t.time, 0.0))
         if on.sprite is .Some(_) || on.walk is .Some(_) { on.layer = .Some(i); on.view = view; on.mods = t.mods; return life.Seen { view, tap: .Some(on) } }
     }
     let nobody = life.World { wide: world.wide, high: world.high }
-    let tap = if count > 0u64 { life.tapped(world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x) } else { life.tapped(world, nobody, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x) }
+    let tap = if count > 0u64 { life.tapped(world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x, gone(show.layers[0u64].at, t.time, 0.0)) } else { life.tapped(world, nobody, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x, 0.0) }
     tap.view = view
     tap.mods = t.mods
     life.Seen { view, tap: .Some(tap) }
@@ -641,7 +724,8 @@ fn frame_land(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|
         if size > 0u64 {
             let walks = ui.Frame.note(f, i)[at..at + size]
             if life.notes(walks) is .Some(n) {
-                let (flat, up, dust) = life.on_the_way(n, walks, view, since, time, mut crowd, scale, crowds > 0u64, put)
+                let from = f64.from_bits(life.word(ui.Frame.note(f, i), head + 5u64).to_u64() | (life.word(ui.Frame.note(f, i), head + 6u64).to_u64() << 32u64))
+                let (flat, up, dust) = life.on_the_way(n, walks, view, gone(from, time, since), time, mut crowd, scale, crowds > 0u64, put)
                 let (d0, d1, d2) = (life.word(ui.Frame.note(f, i), head), life.word(ui.Frame.note(f, i), head + 1u64), life.word(ui.Frame.note(f, i), head + 2u64))
                 if d0 != NONE { written.push((d0, move flat)) }
                 if d1 != NONE { written.push((d1, move up)) }

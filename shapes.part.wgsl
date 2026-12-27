@@ -200,7 +200,7 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     if (v.what.w > 0u) {
         // Chosen: it glows, and its edges most.
         let edge = away2;
-        light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.30 + 0.24 * sin(door.time * 4.2));
+        light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.42 + 0.05 * sin(door.time * 2.0));
     }
     return vec4<f32>(as_seen(light), 1.0) * a;
 }

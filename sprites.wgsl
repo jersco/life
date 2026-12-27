@@ -163,7 +163,7 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
         out.light = vec4<f32>(1.0, 1.0, 1.0, rect.z * door.zoom * 0.5);
         return out;
     }
-    if (numbers.more.z > 0.0 && !shadow && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6) { out.j0.y = 1.0; }
+    if (numbers.more.z > 0.0 && !shadow && abs(s.place.x - numbers.more.z) < 0.05 && abs(s.place.y - numbers.more.w) < 0.05) { out.j0.y = 1.0; }
     if ((s.flags & 1u) == 0u) {
         // Lit as the ground it stands on is.
         var here = s.place.xy + vec2<f32>(door.orbit.x, -door.orbit.z) * spot.x;
@@ -491,6 +491,6 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let beyond = textureSampleLevel(sheet, door_edge, clamp(v.uv.xy + step_, v.bounds.xy, v.bounds.zw) / numbers.sheet.xy, 0.0).a;
     let rim = clamp(small.a - beyond, 0.0, 1.0);
     light += numbers.sun.rgb * v.who.y * rim * (0.05 + own * 1.4) * mix(0.35, 1.25, max(low, numbers.sky.w));
-    if (v.j0.y > 0.5) { light = light * 1.15 + CHOSEN * (own * 0.9 + 0.05 + 0.8 * rim) * (0.30 + 0.24 * sin(door.time * 4.2)); }
+    if (v.j0.y > 0.5) { light = light * 1.15 + CHOSEN * (own * 0.9 + 0.05 + 0.8 * rim) * (0.42 + 0.05 * sin(door.time * 2.0)); }
     return vec4<f32>(as_seen(light), 1.0) * c.a * door_cover(v.at.xy);
 }
