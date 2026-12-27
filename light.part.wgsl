@@ -44,6 +44,14 @@ fn laid(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x, p.y / max(length(door
 // The place on the screen of a place of the land.
 fn on_screen(p: vec2<f32>) -> vec2<f32> { return door_on_screen(vec3<f32>(laid(p), 0.0)); }
 
+// Whether something at `at` on the screen that reaches `far` points of the land about it is nowhere to be seen. A shader
+// asks it of a whole record first and leaves the rest of its work (`nowhere`).
+fn beside(at: vec2<f32>, far: f32) -> bool {
+    let d = abs(at - door.box_rect.xy - door.box_rect.zw * 0.5) - door.box_rect.zw * 0.5;
+    return max(d.x, d.y) > far * door.zoom;
+}
+fn nowhere() -> vec4<f32> { return vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+
 // From where on the screen the sun comes: x to the right, y toward the eye.
 fn sun_side() -> vec2<f32> { return seen_way(vec2<f32>(-0.877, 0.481)); }
 

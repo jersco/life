@@ -48,6 +48,10 @@ pub struct Plot {
 /// Squares along a side, and all of them.
 priv const PLOTS: u64 = 8u64
 pub const SQUARES: u64 = 64u64
+/// How far a shape reaches about its foot at most, in tiles.
+priv const BROAD: f32 = 5.0
+/// As long as the record of one of a herd is (`Roamer.put`).
+priv const ROAMER: u64 = 56u64
 /// Smaller than this nobody sees in what order trees stand.
 priv const SEEN: f32 = 0.16
 /// Seen smaller than 0.40 what goes from afar is gone and what stands for it has grown, and from 0.50 on all is there as it
@@ -196,14 +200,26 @@ priv fn Plot.order(mut p: Plot, sheet: life.Sheet, world: life.World, eighth: u6
     p.far_standing = life.packed_of(sheet, world, p.from, life.staying(world, p.from, p.upright), [])
 }
 
-/// Which squares show in what the eye sees, the farthest first, each with whether it does so by a little more turning.
-priv fn in_view(world: life.World, mid: (f32, f32), wide: f32, high: f32, scale: f32, turn: f32) -> Vec<u64> {
-    let r = life.Round.of(turn)
+/// What the eye sees of a land, and what a hand can move and turn it by before that is asked again.
+@derive(Copy)
+priv struct Sight { r: life.Round, mid: (f32, f32), side: f32, up: f32 }
+
+priv fn Sight.of(mid: (f32, f32), wide: f32, high: f32, scale: f32, turn: f32) -> Sight {
     let k = 1.0 / std.num.max<f32>(scale, 0.0001)
     let (hw, hh) = (wide * k * 0.5, high * k * 0.5)
-    // What a hand can move and turn it by before this is asked again.
-    let side = hw + 0.3 * std.num.max<f32>(hw, 2.0 * hh) + 130.0
-    let up = hh + 0.3 * std.num.max<f32>(hh, 0.5 * hw)
+    Sight { r: life.Round.of(turn), mid, side: hw + 0.3 * std.num.max<f32>(hw, 2.0 * hh) + 130.0, up: hh + 0.3 * std.num.max<f32>(hh, 0.5 * hw) }
+}
+
+/// Whether something that reaches `far` points about its place can show. A square is much larger than what the eye sees from near.
+priv fn Sight.has(s: Sight, x: f32, y: f32, far: f32) -> bool {
+    let (a, b) = s.r.on(x - s.mid.0, y - s.mid.1)
+    !(a + far < 0.0 - s.side || a - far > s.side || b + far < 0.0 - s.up - 60.0 || b - far > s.up + 420.0)
+}
+
+/// Which squares show in what the eye sees, the farthest first, each with whether it does so by a little more turning.
+priv fn in_view(world: life.World, mid: (f32, f32), wide: f32, high: f32, scale: f32, turn: f32) -> Vec<u64> {
+    let sight = Sight.of(mid, wide, high, scale, turn)
+    let (r, side, up) = (sight.r, sight.side, sight.up)
     let found: Vec<(f32, u64)> = []
     let (w, h) = (world.wide / PLOTS.to_f32(), world.high / PLOTS.to_f32())
     for at in 0..PLOTS * PLOTS {
@@ -371,6 +387,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let afar = seen <= LEFT_OUT
     let woods = life.afar_numbers(numbers, show.far)
     let mid = (world.wide / 2.0 - camera.x.x / k, world.high / 2.0 - camera.y.x / k / life.DEEP)
+    let sight = Sight.of(mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x)
     let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
     let both: Vec<u64> = []
     for at in near { both.push(at) }
@@ -396,7 +413,9 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for at in both {
         for own in packed.plots[at].built {
             let one = Stands { sprite: packed.plots[at].from + own.sprite, ..own }
-            if world.sprites[one.sprite.to_u64()].answers is .Still {} else { moves = true }
+            let stands = world.sprites[one.sprite.to_u64()]
+            if !sight.has(stands.x, stands.y, BROAD * packed.shapes.tile) { continue }
+            if stands.answers is .Still {} else { moves = true }
             let left = 1.0f32
             for (n, a) in show.faint { if n == one.sprite.to_u64() { left = a } }
             piles.put(world, one, left, hiding[at % SQUARES])
@@ -452,7 +471,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for at in near {
         for (which, records) in packed.plots[at].live {
             let n = which.to_u64()
-            if n < packed.herds.len() && seen >= packed.herds[n].least && records.len() > 0u64 { live = true; herds.whole[n].append_copy(records) }
+            if n < packed.herds.len() && seen >= packed.herds[n].least && records.len() > 0u64 { live = life.herd_in(mut herds.whole[n], records, sight) || live }
         }
     }
     let (walk, fades) = (false, false)
@@ -550,6 +569,19 @@ priv fn part_of_note(note: [u8], at: u64, len: u64) -> Vec<u8> {
     out.resize_u8(len, 0u8)
     if len > 0u64 { out.copy_from_slice(0u64, note, at, len) }
     out
+}
+
+/// Adds those of a herd's records whose home can show, and says whether any does.
+priv fn herd_in(mut out: Vec<u8>, records: Vec<u8>, sight: Sight) -> bool {
+    let before = out.len()
+    let bytes = records.view_of()
+    for i in 0..records.len() / ROAMER {
+        let at = i * ROAMER
+        // As far as it goes from the middle of its home, and as large as it is itself.
+        let far = life.read(bytes, at + 28u64) * 1.4 + std.f32.abs(life.read(bytes, at + 16u64)) + std.f32.abs(life.read(bytes, at + 20u64)) + life.read(bytes, at + 44u64) + 120.0
+        if sight.has(life.read(bytes, at), life.read(bytes, at + 4u64), far) { for b in bytes[at..at + ROAMER] { out.push(b) } }
+    }
+    out.len() > before
 }
 
 /// The numbers for what stands and lies, which grows or goes when it is seen from afar: from how far (`Show.far`).

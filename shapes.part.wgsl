@@ -69,6 +69,7 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     let high = f32(piece / 128u) / 255.0;
     let some = f32(piece % 128u) / 127.0;
     var out: Varying;
+    if (beside(on_screen(s.place.xy) - vec2<f32>(0.0, s.place.z * door.zoom), 5.0 * numbers.sheet.y * max(s.place.w, 1.0))) { out.position = nowhere(); return out; }
     var there = 1.0;
     if (s.when.z > 0.5 && door.time > 0.0) {
         let gone = door.time - s.when.x;
