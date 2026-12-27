@@ -253,3 +253,42 @@ test "a mark keeps when it came, on a clock of ten minutes" {
     assert of(.None) == 0u16 && of(.Some(0.0)) == 1u16 && of(.Some(1.5)) == 151u16 && of(.Some(601.5)) == 151u16
     assert of(.Some(3599.99)) > 59990u16
 }
+
+test "whoever is read from a note is where they would be without it, and never out of their box" {
+    for people in [true, false] {
+    let w = life.World { wide: 900.0, high: 900.0, strides: [9.0] }
+    for k in 0..6u16 { w.cuts.push(life.Cut { x: k * 9000u16, y: 0u16, w: 20u16, h: 40u16, foot_x: 10i16, foot_y: 38i16, figure: if people { 1u8 } else { 0u8 } }) }
+    for i in 0..9u64 {
+        let n = (i * 37u64 % 11u64).to_f32()
+        w.bends.push(life.Bend { x: 100.0 + n * 31.0, y: 80.0 + i.to_f32() * 23.0, lift: n, first: (i % 6u64).to_u32(), back: ((i + 1u64) % 6u64).to_u32() })
+    }
+    for k in 0..24u64 {
+        let cut = w.cuts[k % 6u64]
+        let (bend, bends) = ((k % 5u64).to_u32(), (k % 4u64).to_u32())
+        w.walks.push(life.Walk {
+            sprite: life.Sprite { cut, x: 40.0 + k.to_f32() * 7.0, y: 60.0 }, to_x: 300.0, to_y: 280.0 - k.to_f32(), secs: 3.0 + k.to_f32() / 5.0
+            first: (k % 6u64).to_u32(), steps: 1u32, back: if k % 3u64 == 0u64 { .Some(1u32) } else { .None }, bend, bends
+            stay: if k % 2u64 == 0u64 { 1.0 } else { 0.0 }, off_x: 12.0, off_y: -5.0, off_since: 1.0, off_secs: if k % 7u64 == 0u64 { 0.8 } else { 0.0 }
+        })
+    }
+    // Somebody of nothing is not written down at all.
+    w.walks.push(life.Walk { sprite: life.Sprite { cut: life.nothing(), x: 0.0, y: 0.0 }, to_x: 9.0, to_y: 9.0, secs: 1.0, first: 99u32, steps: 0u32 })
+    let note = life.note_of(w, 1.0, 0.0, 0.0, [9.0])
+    let .Some(n) = life.notes(note.view_of()) else { assert false; return }
+    assert n.walks == 24u64
+    for i in 0..24u64 {
+        let box = life.box_of(w.walks[i], w, 1.0)
+        // Only this one is read, with the pieces they need.
+        let alone = n.stage(note.view_of())
+        let one = n.walk(note.view_of(), i, mut alone)
+        for t in 0..40u64 {
+            let now = t.to_f64() * 0.173
+            let (a, b) = (life.walker(w.walks[i], w, now, now), life.walker(one, alone, now, now))
+            assert std.f32.abs(a.x - b.x) < 0.02 && std.f32.abs(a.y - b.y) < 0.02 && std.f32.abs(a.lift - b.lift) < 0.02 && a.cut.w == b.cut.w && a.cut.figure == b.cut.figure
+            // Their face and their step, as shares of a round: a hair's breadth apart at most.
+            for (p, q) in [(a.cut.x, b.cut.x), (a.cut.y, b.cut.y)] { let d = if p > q { p - q } else { q - p }; assert d < 200u16 || d > 65335u16 }
+            assert a.x > box[0u64] && a.x < box[2u64] && a.y > box[1u64] && a.y < box[3u64]
+        }
+    }
+    }
+}

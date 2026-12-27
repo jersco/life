@@ -6,9 +6,11 @@ namespace life
 priv const OURS: u32 = 0x4546494Cu32
 priv const HEAD: u64 = 8u64
 priv const CUT: u64 = 4u64
-priv const BEND: u64 = 5u64
-/// Before the cut that a walker stands as.
-priv const WALK: u64 = 38u64
+priv const BEND: u64 = 6u64
+/// Before the cut that a walker stands as. The first four are the box it never leaves: see `Walk.box`.
+priv const WALK: u64 = 44u64
+/// In the word of flags: the walk falls, topples, fades, swells, catches up or turns. Most do none of it, and it is not read.
+priv const MORE: u32 = 256u32
 /// `Walk.back` when there is none.
 priv const NEVER: u32 = 0xFFFF_FFFFu32
 
@@ -17,13 +19,23 @@ priv const NEVER: u32 = 0xFFFF_FFFFu32
 struct Walking { world: life.World, px: f32, up: f32, down: f32 }
 
 fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) -> Vec<u8> {
-    let words = HEAD + world.walks.len() * (WALK + CUT) + world.bends.len() * BEND + world.cuts.len() * CUT + strides.len()
+    // Many a walk is of nothing: a person has one for each thing they could be drawn with.
+    let shown: Vec<u32> = [i.to_u32() for i in 0..world.walks.len() if !life.of_nothing(world.walks[i], world)]
+    let words = HEAD + shown.len() * (WALK + CUT) + world.bends.len() * BEND + world.cuts.len() * CUT + strides.len()
     let out: Vec<u8> = Vec.with_capacity<u8>(words * 4u64)
-    for x in [OURS, px.to_bits(), up.to_bits(), down.to_bits(), world.walks.len().to_u32(), world.bends.len().to_u32(), world.cuts.len().to_u32(), strides.len().to_u32()] { out.push_u32_le(x) }
-    for w in world.walks {
+    for x in [OURS, px.to_bits(), up.to_bits(), down.to_bits(), shown.len().to_u32(), world.bends.len().to_u32(), world.cuts.len().to_u32(), strides.len().to_u32()] { out.push_u32_le(x) }
+    // How far it is over the ground to each bend from the first of all, one after the other.
+    let along: Vec<f32> = Vec.with_capacity<f32>(world.bends.len())
+    for i in 0..world.bends.len() {
+        along.push(if i == 0u64 { 0.0 } else { along[i - 1u64] + life.over_ground(world.bends[i].x - world.bends[i - 1u64].x, world.bends[i].y - world.bends[i - 1u64].y) })
+    }
+    for i in shown {
+        let w = world.walks[i.to_u64()]
         let s = w.sprite
+        for x in life.box_of(w, world, px) { out.push_u32_le(x.to_bits()) }
+        for x in life.lengths(w, world, along) { out.push_u32_le(x.to_bits()) }
         for x in [s.x, s.y, s.lift, w.to_x, w.to_y, w.to_lift, w.secs, w.done, w.beat] { out.push_u32_le(x.to_bits()) }
-        for x in [w.first, w.steps, w.back ?? NEVER, w.bend, w.bends, life.bytes_of_color(s.tint), (if s.glows { 1u32 } else { 0u32 }) | (if s.sways { 2u32 } else { 0u32 }) | (if s.dusty { 4u32 } else { 0u32 }) | (if s.flat { 8u32 } else { 0u32 }) | (life.mark_number(s.mark) << 4u32) | (s.seed.to_u32() << 16u32)] { out.push_u32_le(x) }
+        for x in [w.first, w.steps, w.back ?? NEVER, w.bend, w.bends, life.bytes_of_color(s.tint), (if s.glows { 1u32 } else { 0u32 }) | (if s.sways { 2u32 } else { 0u32 }) | (if s.dusty { 4u32 } else { 0u32 }) | (if s.flat { 8u32 } else { 0u32 }) | (if life.more(w) { MORE } else { 0u32 }) | (life.mark_number(s.mark) << 4u32) | (s.seed.to_u32() << 16u32)] { out.push_u32_le(x) }
         for x in [w.wait, w.drop, w.spin, w.topple, w.fade, w.swell, s.size, s.turn, s.ahead] { out.push_u32_le(x.to_bits()) }
         for x in [w.off_x, w.off_y, w.off_lift, w.off_secs] { out.push_u32_le(x.to_bits()) }
         let since = w.off_since.to_bits()
@@ -33,58 +45,187 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
         for x in [w.stay.to_bits(), w.rest.to_bits(), w.work, w.idle, w.faced.to_bits(), (faced & 0xFFFFFFFFu64).to_u32(), (faced >> 32u64).to_u32()] { out.push_u32_le(x) }
         life.put_cut(mut out, s.cut)
     }
-    for b in world.bends {
-        for x in [b.x.to_bits(), b.y.to_bits(), b.lift.to_bits(), b.first, b.back] { out.push_u32_le(x) }
+    for i in 0..world.bends.len() {
+        let b = world.bends[i]
+        for x in [b.x.to_bits(), b.y.to_bits(), b.lift.to_bits(), b.first, b.back, along[i].to_bits()] { out.push_u32_le(x) }
     }
     for c in world.cuts { life.put_cut(mut out, c) }
     for x in strides { out.push_u32_le(x.to_bits()) }
     out
 }
 
-/// What `note_of` wrote, or `.None` for a note that is not ours.
-fn walking(note: [u8]) -> Option<life.Walking> {
+priv fn more(w: life.Walk) -> bool {
+    w.wait != 0.0 || w.drop != 0.0 || w.spin != 0.0 || w.topple != 0.0 || w.fade != 0.0 || w.swell != 1.0 || w.off_secs > 0.0 || w.faced >= 0.0
+}
+
+/// Whether there is never anything to see of a walk.
+fn of_nothing(w: life.Walk, world: life.World) -> bool {
+    if w.sprite.cut.w > 0u16 { return false }
+    let back = w.back ?? w.first
+    for k in 0..std.num.max<u32>(w.steps, 1u32) { if life.wide_at(world, w.first + k) > 0u16 || life.wide_at(world, back + k) > 0u16 { return false } }
+    if w.stay + w.rest > 0.0 && (life.wide_at(world, w.work) > 0u16 || life.wide_at(world, w.idle) > 0u16) { return false }
+    for i in 0..life.bends_of(w, world) {
+        let b = world.bends[w.bend.to_u64() + i]
+        for k in 0..std.num.max<u32>(w.steps, 1u32) { if life.wide_at(world, b.first + k) > 0u16 || life.wide_at(world, b.back + k) > 0u16 { return false } }
+    }
+    true
+}
+
+priv fn wide_at(world: life.World, at: u32) -> u16 { if at.to_u64() < world.cuts.len() { world.cuts[at.to_u64()].w } else { 0u16 } }
+
+/// The box of the ground a walk is never seen outside of, whatever part of its way it is on: left, top, right and bottom.
+/// What is out of view by it need not be worked out at all.
+fn box_of(w: life.Walk, world: life.World, px: f32) -> [f32; 4] {
+    let s = w.sprite
+    let (x0, x1) = (std.num.min<f32>(s.x, w.to_x), std.num.max<f32>(s.x, w.to_x))
+    let (y0, y1) = (std.num.min<f32>(s.y, w.to_y), std.num.max<f32>(s.y, w.to_y))
+    let lift = std.num.max<f32>(std.f32.abs(s.lift), std.f32.abs(w.to_lift))
+    let back = w.back ?? w.first
+    let size = life.widest(world, w.first, w.steps, std.num.max<f32>(life.across(s.cut), life.widest(world, back, w.steps, 0.0)))
+    if w.stay + w.rest > 0.0 { size = life.widest(world, w.work, 1u32, life.widest(world, w.idle, 1u32, size)) }
+    for i in 0..life.bends_of(w, world) {
+        let b = world.bends[w.bend.to_u64() + i]
+        x0 = std.num.min<f32>(x0, b.x)
+        x1 = std.num.max<f32>(x1, b.x)
+        y0 = std.num.min<f32>(y0, b.y)
+        y1 = std.num.max<f32>(y1, b.y)
+        lift = std.num.max<f32>(lift, std.f32.abs(b.lift))
+        size = life.widest(world, b.first, w.steps, life.widest(world, b.back, w.steps, size))
+    }
+    lift += std.f32.abs(w.drop) + std.f32.abs(w.off_lift)
+    let m = 40.0 + 2.0 * lift + size * px * s.size * std.num.max<f32>(w.swell, 1.0)
+    let (ox, oy) = (std.f32.abs(w.off_x) + m, std.f32.abs(w.off_y) + m)
+    [x0 - ox, y0 - oy, x1 + ox, y1 + oy]
+}
+
+/// How far a piece reaches from where it stands, in pixels of its sheet.
+priv fn across(c: life.Cut) -> f32 {
+    let (l, r, above, below) = life.sides(c)
+    std.num.max<f32>(std.num.max<f32>(l, r), std.num.max<f32>(above, below))
+}
+priv fn widest(world: life.World, first: u32, steps: u32, least: f32) -> f32 {
+    let out = least
+    for k in 0..std.num.max<u32>(steps, 1u32) { if (first + k).to_u64() < world.cuts.len() { out = std.num.max<f32>(out, life.across(world.cuts[(first + k).to_u64()])) } }
+    out
+}
+
+/// How far it is over the ground from the start of a walk to its first bend, and all the way.
+priv fn lengths(w: life.Walk, world: life.World, along: Vec<f32>) -> [f32; 2] {
+    let n = life.bends_of(w, world)
+    if n == 0u64 { return [0.0, life.over_ground(w.to_x - w.sprite.x, w.to_y - w.sprite.y)] }
+    let from = w.bend.to_u64()
+    let (a, b) = (world.bends[from], world.bends[from + n - 1u64])
+    let lead = life.over_ground(a.x - w.sprite.x, a.y - w.sprite.y)
+    [lead, lead + along[from + n - 1u64] - along[from] + life.over_ground(w.to_x - b.x, w.to_y - b.y)]
+}
+
+/// A note of ours, read bit by bit: what is not in view stays unread.
+struct Notes { walks: u64, bends: u64, cuts: u64, strides: u64, px: f32, up: f32, down: f32 }
+
+fn notes(note: [u8]) -> Option<life.Notes> {
     if note.len() < HEAD * 4u64 || life.word(note, 0u64) != OURS { return .None }
-    let (walks, bends, cuts, strides) = (life.word(note, 4u64).to_u64(), life.word(note, 5u64).to_u64(), life.word(note, 6u64).to_u64(), life.word(note, 7u64).to_u64())
-    if note.len() != (HEAD + walks * (WALK + CUT) + bends * BEND + cuts * CUT + strides) * 4u64 { return .None }
-    // Read before every picture: as large at once as it gets.
-    let w = life.World {
-        wide: 0.0, high: 0.0, walks: Vec.with_capacity<life.Walk>(walks), bends: Vec.with_capacity<life.Bend>(bends)
-        cuts: Vec.with_capacity<life.Cut>(cuts), strides: Vec.with_capacity<f32>(strides)
+    let n = life.Notes {
+        walks: life.word(note, 4u64).to_u64(), bends: life.word(note, 5u64).to_u64(), cuts: life.word(note, 6u64).to_u64(), strides: life.word(note, 7u64).to_u64()
+        px: life.number(note, 1u64), up: life.number(note, 2u64), down: life.number(note, 3u64)
     }
-    let at = HEAD
-    for _ in 0..walks {
-        let back = life.word(note, at + 11u64)
-        let sprite = life.Sprite {
-            cut: life.cut_at(note, at + WALK), x: life.number(note, at), y: life.number(note, at + 1u64), lift: life.number(note, at + 2u64)
-            tint: life.color_of(life.word(note, at + 14u64)), glows: life.word(note, at + 15u64) & 1u32 != 0u32
-            sways: life.word(note, at + 15u64) & 2u32 != 0u32, seed: (life.word(note, at + 15u64) >> 16u32).to_u16()
-            dusty: life.word(note, at + 15u64) & 4u32 != 0u32, flat: life.word(note, at + 15u64) & 8u32 != 0u32, mark: life.mark_of((life.word(note, at + 15u64) >> 4u32) & 15u32)
-            size: life.number(note, at + 22u64), turn: life.number(note, at + 23u64), ahead: life.number(note, at + 24u64)
-        }
-        w.walks.push(life.Walk {
-            sprite, to_x: life.number(note, at + 3u64), to_y: life.number(note, at + 4u64), to_lift: life.number(note, at + 5u64)
-            secs: life.number(note, at + 6u64), done: life.number(note, at + 7u64), beat: life.number(note, at + 8u64)
-            first: life.word(note, at + 9u64), steps: life.word(note, at + 10u64), back: if back == NEVER { .None } else { .Some(back) }
-            bend: life.word(note, at + 12u64), bends: life.word(note, at + 13u64)
-            wait: life.number(note, at + 16u64), drop: life.number(note, at + 17u64), spin: life.number(note, at + 18u64)
-            topple: life.number(note, at + 19u64), fade: life.number(note, at + 20u64), swell: life.number(note, at + 21u64)
-            off_x: life.number(note, at + 25u64), off_y: life.number(note, at + 26u64), off_lift: life.number(note, at + 27u64)
-            off_secs: life.number(note, at + 28u64), off_since: f64.from_bits(life.word(note, at + 29u64).to_u64() | (life.word(note, at + 30u64).to_u64() << 32u64))
-            stay: life.number(note, at + 31u64), rest: life.number(note, at + 32u64), work: life.word(note, at + 33u64), idle: life.word(note, at + 34u64)
-            faced: life.number(note, at + 35u64), faced_at: f64.from_bits(life.word(note, at + 36u64).to_u64() | (life.word(note, at + 37u64).to_u64() << 32u64))
-        })
-        at += WALK + CUT
+    if note.len() != (HEAD + n.walks * (WALK + CUT) + n.bends * BEND + n.cuts * CUT + n.strides) * 4u64 { return .None }
+    .Some(n)
+}
+
+/// A world for the walks of a note, in which nobody walks yet. Its pieces come with whoever needs them.
+fn Notes.stage(n: life.Notes, note: [u8]) -> life.World {
+    let w = life.World { wide: 0.0, high: 0.0, cuts: Vec.filled<life.Cut>(n.cuts, UNREAD), strides: Vec.with_capacity<f32>(n.strides) }
+    let at = HEAD + n.walks * (WALK + CUT) + n.bends * BEND + n.cuts * CUT
+    for k in 0..n.strides { w.strides.push(life.number(note, at + k)) }
+    w
+}
+
+/// Where a piece is not read yet: no piece reaches so far from its foot.
+priv const UNREAD: life.Cut = life.Cut { x: 0u16, y: 0u16, w: 0u16, h: 0u16, foot_x: -32768i16, foot_y: -32768i16 }
+
+/// Reads `many` pieces from `first`, those that were not yet.
+priv fn Notes.need(n: life.Notes, note: [u8], mut world: life.World, first: u32, many: u32) {
+    for k in first.to_u64()..std.num.min<u64>(first.to_u64() + many.to_u64(), n.cuts) {
+        if world.cuts[k].foot_x != -32768i16 { continue }
+        world.cuts[k] = life.cut_at(note, HEAD + n.walks * (WALK + CUT) + n.bends * BEND + k * CUT)
     }
-    for _ in 0..bends {
-        w.bends.push(life.Bend {
-            x: life.number(note, at), y: life.number(note, at + 1u64), lift: life.number(note, at + 2u64)
-            first: life.word(note, at + 3u64), back: life.word(note, at + 4u64)
-        })
-        at += BEND
+}
+
+/// Whether the box of walk `k` meets this one.
+fn Notes.meets(_n: life.Notes, note: [u8], k: u64, left: f32, top: f32, right: f32, bottom: f32) -> bool {
+    let at = HEAD + k * (WALK + CUT)
+    life.number(note, at) <= right && life.number(note, at + 2u64) >= left && life.number(note, at + 1u64) <= bottom && life.number(note, at + 3u64) >= top
+}
+
+/// Walk `k`, its bends put behind those `world` has, and its pieces where they belong.
+fn Notes.walk(n: life.Notes, note: [u8], k: u64, mut world: life.World) -> life.Walk {
+    let at = HEAD + k * (WALK + CUT) + 6u64
+    let back = life.word(note, at + 11u64)
+    let how = life.word(note, at + 15u64)
+    let sprite = life.Sprite {
+        cut: life.cut_at(note, at + WALK - 6u64), x: life.number(note, at), y: life.number(note, at + 1u64), lift: life.number(note, at + 2u64)
+        tint: life.color_of(life.word(note, at + 14u64)), glows: how & 1u32 != 0u32
+        sways: how & 2u32 != 0u32, seed: (how >> 16u32).to_u16()
+        dusty: how & 4u32 != 0u32, flat: how & 8u32 != 0u32, mark: life.mark_of((how >> 4u32) & 15u32)
+        size: life.number(note, at + 22u64), turn: life.number(note, at + 23u64), ahead: life.number(note, at + 24u64)
     }
-    for _ in 0..cuts { w.cuts.push(life.cut_at(note, at)); at += CUT }
-    for k in 0..strides { w.strides.push(life.number(note, at + k)) }
-    .Some(life.Walking { world: w, px: life.number(note, 1u64), up: life.number(note, 2u64), down: life.number(note, 3u64) })
+    let (first, steps) = (life.word(note, at + 9u64), life.word(note, at + 10u64))
+    // A person has one piece for each leg of their way, whatever the count of their steps.
+    let each = if sprite.cut.figure > 0u8 { 1u32 } else { std.num.max<u32>(steps, 1u32) }
+    n.need(note, mut world, first, each)
+    if back != NEVER { n.need(note, mut world, back, each) }
+    let (bend, bends) = (life.word(note, at + 12u64).to_u64(), life.word(note, at + 13u64).to_u64())
+    let mine = world.bends.len()
+    // Leg after leg mostly has the same pieces.
+    let (was, home_was) = (first, back)
+    let some = if bend + bends <= n.bends { bends } else { 0u64 }
+    for i in bend..bend + some {
+        let b = HEAD + n.walks * (WALK + CUT) + i * BEND
+        let (out, home) = (life.word(note, b + 3u64), life.word(note, b + 4u64))
+        if out != was { n.need(note, mut world, out, each); was = out }
+        if back != NEVER && home != home_was { n.need(note, mut world, home, each); home_was = home }
+        world.bends.push(life.Bend { x: life.number(note, b), y: life.number(note, b + 1u64), lift: life.number(note, b + 2u64), first: out, back: home, along: life.number(note, b + 5u64) })
+    }
+    let walk = life.Walk {
+        sprite, to_x: life.number(note, at + 3u64), to_y: life.number(note, at + 4u64), to_lift: life.number(note, at + 5u64)
+        secs: life.number(note, at + 6u64), done: life.number(note, at + 7u64), beat: life.number(note, at + 8u64)
+        first, steps, back: if back == NEVER { .None } else { .Some(back) }
+        bend: mine.to_u32(), bends: some.to_u32(), lead: life.number(note, at - 2u64), long: life.number(note, at - 1u64)
+        stay: life.number(note, at + 31u64), rest: life.number(note, at + 32u64)
+    }
+    if walk.stay + walk.rest > 0.0 {
+        walk.work = life.word(note, at + 33u64)
+        walk.idle = life.word(note, at + 34u64)
+        n.need(note, mut world, walk.work, 1u32)
+        n.need(note, mut world, walk.idle, 1u32)
+    }
+    if how & MORE == 0u32 { return walk }
+    walk.wait = life.number(note, at + 16u64)
+    walk.drop = life.number(note, at + 17u64)
+    walk.spin = life.number(note, at + 18u64)
+    walk.topple = life.number(note, at + 19u64)
+    walk.fade = life.number(note, at + 20u64)
+    walk.swell = life.number(note, at + 21u64)
+    walk.off_x = life.number(note, at + 25u64)
+    walk.off_y = life.number(note, at + 26u64)
+    walk.off_lift = life.number(note, at + 27u64)
+    walk.off_secs = life.number(note, at + 28u64)
+    walk.off_since = f64.from_bits(life.word(note, at + 29u64).to_u64() | (life.word(note, at + 30u64).to_u64() << 32u64))
+    walk.faced = life.number(note, at + 35u64)
+    walk.faced_at = f64.from_bits(life.word(note, at + 36u64).to_u64() | (life.word(note, at + 37u64).to_u64() << 32u64))
+    walk
+}
+
+/// All that `note_of` wrote, or `.None` for a note that is not ours.
+fn walking(note: [u8]) -> Option<life.Walking> {
+    let .Some(n) = life.notes(note) else { return .None }
+    let w = n.stage(note)
+    n.need(note, mut w, 0u32, n.cuts.to_u32())
+    for k in 0..n.walks {
+        let walk = n.walk(note, k, mut w)
+        w.walks.push(walk)
+    }
+    .Some(life.Walking { world: w, px: n.px, up: n.up, down: n.down })
 }
 
 fn word(note: [u8], at: u64) -> u32 { std.bytes.load_u32_le(note, at * 4u64) }

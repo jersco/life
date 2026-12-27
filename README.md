@@ -82,10 +82,12 @@ tap. `vein dev`, `vein dev siege` and `vein dev wilds` in this folder run them.
 - **A sprite** is a cut at a place in the world, with a tint. A flat one lies on the ground and is under all that stands;
   the others are painted from the top of the world down. A **lift** draws it that far above where it stands.
 - **A walk** is a sprite on its way, flipping through cuts. With `back` it goes to and fro. A way that bends names its
-  `bends` in `World.bends`, each with the cuts for the leg that begins there.
+  `bends` in `World.bends`, each with the cuts for the leg that begins there. A frame costs what the walks in view cost:
+  the others are not even read, however many walk the land.
 - **A tap** gives the point of the world and the frontmost sprite or walk there.
 - **`world.within(x0, y0, x1, y1)`** gives the sprites and walks that stand in a rectangle of the world, numbered as a
-  tap numbers them: for picking many at once.
+  tap numbers them: for picking many at once. Give it the engine's clock and the seconds since your last draw, and it
+  has everybody where they are by now.
 - **The camera** goes by the arrow keys, `+` and `-` as well as by fingers. `v.zoom_by_fingers` gives the same camera
   without the keys, and `v.slide_to(camera.x, …)` sends either of them somewhere.
 - **`light`** is a `life.Sky`, and `lamps` are the lights on the ground: dusk without a second set of pictures. Without a

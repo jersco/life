@@ -218,12 +218,23 @@ pub struct Walk {
     /// ways toward the second: they turn from there to where this walk has them look, and not at once. Below 0 for never.
     pub faced: f32 = -1.0
     pub faced_at: f64 = 0.0
+    /// How far it is over the ground to the first bend and all the way, where that was worked out: see `life.lengths`.
+    lead: f32 = 0.0
+    long: f32 = -1.0
 }
 
 /// A bend in a walk's way, and the pieces for the leg that begins here: `first` going, `back` coming, as a walk's own
 /// are for its first leg.
 @derive(Copy)
-pub struct Bend { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub first: u32, pub back: u32 = 0 }
+pub struct Bend {
+    pub x: f32
+    pub y: f32
+    pub lift: f32 = 0.0
+    pub first: u32
+    pub back: u32 = 0
+    /// How far it is over the ground from the first bend of the world to this one: only in what is read from a note.
+    along: f32 = 0.0
+}
 
 /// A finger tapped a world at `x`, `y` of it. `sprite` and `walk` name the frontmost thing that stands there, by its
 /// place in `World.sprites` or `World.walks`; the ground is never named, and one of the two at most. `time` is the
@@ -349,8 +360,9 @@ pub fn frame_with(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
 /// degrees has it on the screen (`Round.on`), numbered as a tap
 /// reports them: by their places in `World.sprites` and `World.walks`. What lies flat is the ground and is not named. A
 /// walk is taken where its `done` puts it, as the next draw would show it; one that goes to and fro, where it is at
-/// `time` on the engine's clock, which a `Tap` gives.
-pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64 = 0.0, turn: f32 = 0.0) -> (Vec<u64>, Vec<u64>) {
+/// `time` on the engine's clock, which a `Tap` gives. With `since`, the seconds since that draw, all are where they are by
+/// now. A walk of nothing is never named.
+pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64 = 0.0, turn: f32 = 0.0, since: f64 = 0.0) -> (Vec<u64>, Vec<u64>) {
     let (left, right) = (std.num.min<f32>(x0, x1), std.num.max<f32>(x0, x1))
     let (top, bottom) = (std.num.min<f32>(y0, y1), std.num.max<f32>(y0, y1))
     let sprites: Vec<u64> = []
@@ -363,7 +375,8 @@ pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64
         if !s.flat && sx >= left && sx <= right && foot >= top && foot <= bottom { sprites.push(i) }
     }
     for i in 0..w.walks.len() {
-        let s = life.walker(w.walks[i], w, 0.0, time)
+        if life.of_nothing(w.walks[i], w) { continue }
+        let s = life.walker(w.walks[i], w, since, time)
         let (sx, sy) = r.on(s.x, s.y)
         let foot = sy - s.lift
         if sx >= left && sx <= right && foot >= top && foot <= bottom { walks.push(i) }
@@ -576,7 +589,7 @@ fn crosses(walk: life.Walk, world: life.World, reach: f32, left: f32, top: f32, 
 }
 
 /// How many bends a walk has: none when it names more than the world holds.
-priv fn bends_of(walk: life.Walk, world: life.World) -> u64 {
+fn bends_of(walk: life.Walk, world: life.World) -> u64 {
     let n = walk.bends.to_u64()
     if walk.bend.to_u64() + n <= world.bends.len() { n } else { 0u64 }
 }
@@ -586,7 +599,7 @@ priv fn bends_of(walk: life.Walk, world: life.World) -> u64 {
 priv struct Leg { ax: f32, ay: f32, bx: f32, by: f32, al: f32, bl: f32, f: f32, first: u32, back: u32, gone: f32 = 0.0, whole: f32 = 0.0 }
 
 /// How far it is over the ground, which is seen from so low that what goes away from the eye looks half as long.
-priv fn over_ground(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + 4.0 * dy * dy) }
+fn over_ground(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + 4.0 * dy * dy) }
 
 priv fn Leg.at(l: Leg) -> (f32, f32, f32) { (l.ax + (l.bx - l.ax) * l.f, l.ay + (l.by - l.ay) * l.f, l.al + (l.bl - l.al) * l.f) }
 
@@ -600,6 +613,7 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
         return whole
     }
     let from = walk.bend.to_u64()
+    if walk.long >= 0.0 { return life.leg_known(walk, world, share, n, whole) }
     let total = 0.0f32
     let (x, y) = (walk.sprite.x, walk.sprite.y)
     for i in 0..=n {
@@ -629,6 +643,41 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
         on.first = world.bends[from + i].first
         on.back = world.bends[from + i].back
     }
+    on
+}
+
+/// The same where the length of the way and of its parts are known: this is asked four times a frame for everybody in view.
+priv fn leg_known(walk: life.Walk, world: life.World, share: f32, n: u64, move on: Leg) -> Leg {
+    let from = walk.bend.to_u64()
+    let left = share * walk.long
+    on.whole = walk.long
+    on.gone = left
+    // The first bend that is not passed yet, by halves.
+    let start = world.bends[from].along - walk.lead
+    let (lo, hi) = (0u64, n)
+    while lo < hi {
+        let mid = (lo + hi) / 2u64
+        if world.bends[from + mid].along - start < left { lo = mid + 1u64 } else { hi = mid }
+    }
+    let was = 0.0f32
+    if lo > 0u64 {
+        let b = world.bends[from + lo - 1u64]
+        was = b.along - start
+        on.ax = b.x
+        on.ay = b.y
+        on.al = b.lift
+        on.first = b.first
+        on.back = b.back
+    }
+    let end = walk.long
+    if lo < n {
+        let b = world.bends[from + lo]
+        end = b.along - start
+        on.bx = b.x
+        on.by = b.y
+        on.bl = b.lift
+    }
+    on.f = if end > was { std.num.clamp<f32>((left - was) / (end - was), 0.0, 1.0) } else { 1.0 }
     on
 }
 
