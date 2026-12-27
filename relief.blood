@@ -60,7 +60,11 @@ pub struct Relief {
     /// For water, tiles out from land; for land, tiles to the nearest water. Where they are 0 it is the other.
     pub shore: life.Field = life.Field {}
     pub inland: life.Field = life.Field {}
+    /// How high one stands on a tile that something is built over, `NO_DECK` elsewhere; empty while there is none.
+    decks: Vec<f32> = []
 }
+
+priv const NO_DECK: f32 = 99999.0
 
 /// Where a land's tiles lie in a world: tile 0, 0 is `left` points left of the world's corner and `top` above it (so both are
 /// mostly under 0), and each is a diamond `wide` points wide and half as high.
@@ -129,16 +133,41 @@ pub fn Relief.dark(r: life.Relief, x: f32, y: f32) -> f32 { if r.wide == 0u64 { 
 /// How much of the sky is seen from there, 0 to 1: a hollow sees less than a ridge.
 pub fn Relief.open(r: life.Relief, x: f32, y: f32) -> f32 { if r.wide == 0u64 { 1.0 } else { r.read(r.sky, x, y) } }
 
+/// Lays a deck over tile `tx`, `ty`, `high` steps high: a bridge, a landing, or the seat of a boat. Whoever is there stands on
+/// it and is tapped on it; the ground under it stays as it is. Does nothing on an empty relief.
+pub fn Relief.deck(mut r: life.Relief, tx: u64, ty: u64, high: f32) {
+    let wide = r.inland.wide
+    if tx + 2u64 * PAD >= wide || ty + 2u64 * PAD >= wide { return }
+    if r.decks.len() == 0u64 { r.decks = Vec.filled<f32>(wide * wide, NO_DECK) }
+    r.decks[(ty + PAD) * wide + tx + PAD] = high
+}
+
+/// Takes all decks away.
+pub fn Relief.undeck(mut r: life.Relief) { r.decks = [] }
+
+/// How high whoever is at tile `x`, `y` or between tiles stands, in steps: on the deck there, or else on the ground.
+pub fn Relief.stands(r: life.Relief, x: f32, y: f32) -> f32 {
+    if r.decks.len() > 0u64 {
+        let wide = r.inland.wide
+        let (i, j) = (x + PAD.to_f32() + 0.5, y + PAD.to_f32() + 0.5)
+        if i >= 0.0 && j >= 0.0 && i < wide.to_f32() && j < wide.to_f32() {
+            let high = r.decks[j.to_u64() * wide + i.to_u64()]
+            if high < NO_DECK { return high }
+        }
+    }
+    r.height(x, y)
+}
+
 /// How far what is at `x`, `y` of the world laid flat is lifted.
 pub fn Relief.lift(r: life.Relief, t: life.Tiles, x: f32, y: f32) -> f32 {
     let (tx, ty) = t.at(x, y)
-    t.lift(r.height(tx, ty))
+    t.lift(r.stands(tx, ty))
 }
 
 /// `p` stood on the land at its own place, in the shade of what is before the sun there.
 pub fn Relief.stood(r: life.Relief, t: life.Tiles, p: life.Sprite) -> life.Sprite {
     let (tx, ty) = t.at(p.x, p.y)
-    life.Sprite { lift: p.lift + t.lift(r.height(tx, ty)), dark: r.dark(tx, ty), ..p }
+    life.Sprite { lift: p.lift + t.lift(r.stands(tx, ty)), dark: r.dark(tx, ty), ..p }
 }
 
 /// Carries the walks and bends of `w`, laid out as on flat ground, up onto the land.

@@ -176,6 +176,8 @@ if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
 - **`life.Tiles`** says where the tiles lie in the world. A tile is a diamond, 48 points wide and 24 high if you say nothing.
 - **Heights** are in steps. Water lies at 1, open land at about 2, hills go to 6 or so. How high rock stands is found: the
   deeper in its range, the higher, and never so that it hides ground one could walk on. `life.Rock` has the numbers of it.
+- **Bridges**: `lies.deck(tx, ty, high)` lays a deck over a tile. Whoever crosses is lifted onto it and tapped on it, and the
+  ground under it stays as it is. `lies.undeck()` takes them all away.
 - **An area** (`life.Area`) is a piece to be made: `a.points()` of them, `a.place(i)` in tiles. `a.patches` makes the patches of
   what each layer does at each point, and leaves out what lies hidden under another.
 - **Edges**: `life.Kinds.cover` says how far ground of one kind covers an area, with an edge that curves between the tiles, and

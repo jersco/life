@@ -70,6 +70,24 @@ test "whatever is laid out as on flat ground is stood on the land" {
     assert up > 20.0 && w.sprites[0u64].lift == 3.0 + up && w.walks[0u64].sprite.lift == up && w.walks[0u64].to_lift == r.lift(LIES, bx, by)
 }
 
+test "a deck lifts whoever is on it, and leaves the ground as it is" {
+    let r = life.Relief.of(48u64, tile)
+    let (x, y) = LIES.place(4.3, 23.8)
+    let sea = r.height(4.3, 23.8)
+    r.deck(4u64, 24u64, 3.0)
+    assert r.height(4.3, 23.8) == sea && r.stands(4.3, 23.8) == 3.0
+    assert std.f32.abs(r.lift(LIES, x, y) - 7.125) < 0.001 && r.stands(4.6, 23.8) == r.height(4.6, 23.8)
+    // A finger that sees it finds it.
+    let (dx, dy) = life.Round.of(45.0).back(0.0, 1.0)
+    let (gx, gy) = r.under(LIES, x - dx * 7.125, y - dy * 7.125, 45.0)
+    assert std.f32.abs(gx - x) < 1.5 && std.f32.abs(gy - y) < 1.5
+    // Past the land there is nothing to lay one on.
+    r.deck(48u64, 3u64, 9.0)
+    assert r.stands(48.0, 3.0) == r.height(48.0, 3.0) && r.stands(-90.0, 500.0) == r.height(-90.0, 500.0)
+    r.undeck()
+    assert r.stands(4.3, 23.8) == sea
+}
+
 test "an empty relief is flat land" {
     let r = life.Relief {}
     assert r.height(5.0, 5.0) == 2.0 && r.lift(LIES, 10.0, 10.0) == 0.0 && r.open(1.0, 1.0) == 1.0
