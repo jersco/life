@@ -28,6 +28,31 @@ pub fn Sky.numbers(s: life.Sky) -> Vec<f32> {
     out
 }
 
+/// The light a share `t` of the way from `s` to `to`.
+pub fn Sky.toward(s: life.Sky, to: life.Sky, t: f32) -> life.Sky {
+    let out = s
+    for k in 0..4u64 {
+        out.sun[k] += (to.sun[k] - s.sun[k]) * t
+        out.sky[k] += (to.sky[k] - s.sky[k]) * t
+        out.ground[k] += (to.ground[k] - s.ground[k]) * t
+        out.haze[k] += (to.haze[k] - s.haze[k]) * t
+        out.how[k] += (to.how[k] - s.how[k]) * t
+    }
+    out
+}
+
+/// Has every draw that is lit by `light` go on to `next` within a second (`ui.Draw.drift`).
+fn goes_on(mut draws: Vec<ui.Draw>, light: life.Sky, next: life.Sky) {
+    let (now, then) = (light.numbers(), next.numbers())
+    let n = now.len()
+    let by: Vec<f32> = [then[i] - now[i] for i in 0..n]
+    if for x in by { if x != 0.0 { break false } } else { true } { return }
+    for d in mut draws {
+        if d.numbers.len() < n { continue }
+        if for i in 0..n { if d.numbers[i] != now[i] { break false } } else { true } { d.drift = by.clone() }
+    }
+}
+
 /// The same light for figures: they are lit from the left and from this side.
 pub fn Sky.shine(s: life.Sky) -> life.Shine {
     let night = s.sky[3u64]

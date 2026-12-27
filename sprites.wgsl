@@ -20,7 +20,7 @@ struct Numbers {
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
     more: vec4<f32>,  // how dark shadows are, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire that clears its place
-    forest: vec4<f32>,  // how large and dark the one tree of a far wood is, and how much of the small things beside it shows
+    forest: vec4<f32>,  // from how far the one tree of a far wood grows and darkens and the small things beside it go: 0 for never
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var sheet: texture_2d<f32>;
@@ -57,9 +57,11 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     let tag = s.flags >> 16u;
     let tree = tag == 65535u;
     let minor = tag == 65534u;
-    let grow = select(1.0, numbers.forest.x, tree);
-    let dark = select(1.0, numbers.forest.y, tree);
-    let veil = select(1.0, numbers.forest.w, minor);
+    // By the eye of this very frame, so that a zoom takes them along: `LEFT_OUT` in land.blood.
+    let nearby = select(clamp((door.zoom / max(numbers.forest.x, 0.01) - 0.40) / 0.10, 0.0, 1.0), 1.0, numbers.forest.x <= 0.0);
+    let grow = select(1.0, 1.25 - 0.25 * nearby, tree);
+    let dark = select(1.0, 0.84 + 0.16 * nearby, tree);
+    let veil = select(1.0, nearby, minor);
     let rect = vec4<f32>(s.rect.xy * grow, s.rect.zw * grow);
     // From its foot. What stands faces the eye wherever that is; what lies is part of the ground.
     var spot = rect.xy + corner * rect.zw;

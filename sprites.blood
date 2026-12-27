@@ -295,8 +295,8 @@ fn sprite_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: 
         let s = if i < n { spots[i] } else { life.Spot { x: 0.0, y: 0.0 } }
         for x in [s.x, s.y, s.lift, if s.cleared { 1.0f32 } else { 0.0f32 }] { numbers.push(x) }
     }
-    // How large and how dark what grows from afar is; and how much is left of what goes (`land.blood`).
-    for x in [1.0f32, 1.0f32, 0.0f32, 1.0f32] { numbers.push(x) }
+    // From how far what stands grows and goes: 0 for never (`land.blood`).
+    for _ in 0..4u64 { numbers.push(0.0) }
     numbers
 }
 

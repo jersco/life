@@ -50,10 +50,10 @@ priv const PLOTS: u64 = 8u64
 pub const SQUARES: u64 = 64u64
 /// Smaller than this nobody sees in what order trees stand.
 priv const SEEN: f32 = 0.16
-/// Seen smaller than the first, what goes from afar is gone and what stands for it has grown; from the second on all is
-/// there as it is.
-priv const AFAR: f32 = 0.40
-priv const CLOSE_BY: f32 = 0.50
+/// Seen smaller than 0.40 what goes from afar is gone and what stands for it has grown, and from 0.50 on all is there as it
+/// is: the shader does that (`forest` in sprites.wgsl) by the eye of each frame, so that a zoom changes nothing at once. Left
+/// out it is only from a little farther, so that it is there before it is seen again.
+priv const LEFT_OUT: f32 = 0.32
 /// How many squares are packed at a time: those in view first, then those beside them.
 priv const AT_ONCE: u64 = 5u64
 
@@ -293,6 +293,9 @@ pub struct Show {
     pub figures: Vec<life.Figure> = []
     /// The light of the hour; and that on figures, when it is another than the sky's (`Sky.shine`).
     pub light: life.Sky = life.Sky {}
+    /// The light a second from now. With it the light goes on by itself in every frame, and with it the shadows; without it it
+    /// steps with each draw.
+    pub next: Option<life.Sky> = .None
     pub shine: Option<life.Shine> = .None
     pub lamps: life.Lamps = life.Lamps {}
     /// Whom nothing that stands may hide.
@@ -365,9 +368,8 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let k = std.num.max<f32>(camera.scale.x, 0.0001)
     // What is left out from afar goes by this.
     let seen = k / show.far
-    let afar = seen <= AFAR
-    let t = std.num.clamp<f32>((seen - AFAR) / (CLOSE_BY - AFAR), 0.0, 1.0)
-    let woods = if afar { life.afar_numbers(numbers, 1.25, 0.84, 1.0) } else { life.afar_numbers(numbers, 1.25 - 0.25 * t, 0.84 + 0.16 * t, t) }
+    let afar = seen <= LEFT_OUT
+    let woods = life.afar_numbers(numbers, show.far)
     let mid = (world.wide / 2.0 - camera.x.x / k, world.high / 2.0 - camera.y.x / k / life.DEEP)
     let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
     let both: Vec<u64> = []
@@ -520,6 +522,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     if walk { for j in 0..bodies.len() { for x in [if bodies[j] != NONE { bodies[j] } else { others[j] }, under[j], faded[j]] { note.push_u32_le(x) } } }
     note.append_copy(cast)
     for n in notes { note.append_copy(n) }
+    if show.next is .Some(next) { life.goes_on(mut draws, show.light, next) }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws: move draws, camera: .Some(camera), wide: world.wide, high: world.high * life.DEEP, moving: if show.rate > 0u32 { show.rate } else if moves || live { 60u32 } else { 30u32 }
         follow: true, depth: true, smooth: show.smooth, coarser: true, dots: show.dots, holds: show.holds, note: move note
@@ -549,14 +552,10 @@ priv fn part_of_note(note: [u8], at: u64, len: u64) -> Vec<u8> {
     out
 }
 
-/// The numbers for what stands and lies, seen from so far: how large and how dark what grows is, and how much is left of
-/// what goes.
-priv fn afar_numbers(numbers: Vec<f32>, grow: f32, dark: f32, left: f32) -> Vec<f32> {
+/// The numbers for what stands and lies, which grows or goes when it is seen from afar: from how far (`Show.far`).
+priv fn afar_numbers(numbers: Vec<f32>, far: f32) -> Vec<f32> {
     let out = numbers.clone()
-    let n = out.len()
-    out[n - 4u64] = grow
-    out[n - 3u64] = dark
-    out[n - 1u64] = left
+    out[out.len() - 4u64] = std.num.max<f32>(far, 0.01)
     out
 }
 

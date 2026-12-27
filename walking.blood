@@ -44,7 +44,11 @@ fn walking(note: [u8]) -> Option<life.Walking> {
     if note.len() < HEAD * 4u64 || life.word(note, 0u64) != OURS { return .None }
     let (walks, bends, cuts, strides) = (life.word(note, 4u64).to_u64(), life.word(note, 5u64).to_u64(), life.word(note, 6u64).to_u64(), life.word(note, 7u64).to_u64())
     if note.len() != (HEAD + walks * (WALK + CUT) + bends * BEND + cuts * CUT + strides) * 4u64 { return .None }
-    let w = life.World { wide: 0.0, high: 0.0 }
+    // Read before every picture: as large at once as it gets.
+    let w = life.World {
+        wide: 0.0, high: 0.0, walks: Vec.with_capacity<life.Walk>(walks), bends: Vec.with_capacity<life.Bend>(bends)
+        cuts: Vec.with_capacity<life.Cut>(cuts), strides: Vec.with_capacity<f32>(strides)
+    }
     let at = HEAD
     for _ in 0..walks {
         let back = life.word(note, at + 11u64)
