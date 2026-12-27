@@ -87,7 +87,7 @@ priv struct Way { x: f32, y: f32, z: f32 }
 
 priv fn along(a: life.Way, b: life.Way) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
 priv fn from_to(a: life.Way, b: life.Way) -> life.Way { life.Way { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z } }
-priv fn eye(a: life.Way) -> f32 { (a.x + a.y) * EYE_SIDE + a.z * EYE_UP }
+priv fn nearness(a: life.Way) -> f32 { (a.x + a.y) * EYE_SIDE + a.z * EYE_UP }
 priv fn size(a: f32) -> f32 { if a < 0.0 { 0.0 - a } else { a } }
 
 /// The three axes of a turned thing.
@@ -103,12 +103,12 @@ priv fn axes_of(q: (f32, f32, f32, f32)) -> [life.Way; 3] {
 /// A solid as it is sorted: its axes, half its size along each, how far each looks at the eye, and the rectangle it
 /// takes on the picture, in meters.
 @derive(Copy)
-priv struct Seen {
+priv struct Facing {
     at: life.Way, axes: [life.Way; 3], half: [f32; 3], facing: [f32; 3], block: bool, dust: bool
     left: f32, right: f32, top: f32, bottom: f32, depth: f32
 }
 
-priv fn seen_of(s: life.Solid) -> life.Seen {
+priv fn seen_of(s: life.Solid) -> life.Facing {
     let at = life.Way { x: s.x, y: s.y, z: s.z }
     let axes = life.axes_of(s.turn)
     let half: [f32; 3] = [s.wide, s.deep, s.high]
@@ -124,15 +124,15 @@ priv fn seen_of(s: life.Solid) -> life.Seen {
     }
     let x = (s.x - s.y) * 0.7071068
     let y = (s.x + s.y) * 0.3535534 - s.z * 0.8660254
-    life.Seen {
-        at, axes, half, facing: [life.eye(axes[0]), life.eye(axes[1]), life.eye(axes[2])], block, dust: s.shape == .Dust
-        left: x - across, right: x + across, top: y - down, bottom: y + down, depth: life.eye(at)
+    life.Facing {
+        at, axes, half, facing: [life.nearness(axes[0]), life.nearness(axes[1]), life.nearness(axes[2])], block, dust: s.shape == .Dust
+        left: x - across, right: x + across, top: y - down, bottom: y + down, depth: life.nearness(at)
     }
 }
 
 /// Whether `b` hides part of `a` (1), `a` part of `b` (-1), or neither. Two that do not run into each other have a plane
 /// between them; whoever is on the eye's side of it is in front.
-priv fn hides(a: life.Seen, b: life.Seen) -> i32 {
+priv fn hides(a: life.Facing, b: life.Facing) -> i32 {
     if !a.block && !b.block { return if a.dust && b.dust { 0 } else if b.depth > a.depth { 1 } else { -1 } }
     if !b.block { return life.round_hides(a, b.at) }
     if !a.block { return 0 - life.round_hides(b, a.at) }
@@ -163,7 +163,7 @@ priv fn hides(a: life.Seen, b: life.Seen) -> i32 {
 }
 
 /// Whether something round at `p` is in front of block `a` (1) or behind it (-1).
-priv fn round_hides(a: life.Seen, p: life.Way) -> i32 {
+priv fn round_hides(a: life.Facing, p: life.Way) -> i32 {
     let to = life.from_to(a.at, p)
     let looks = 0.0f32
     let outside = false
@@ -172,14 +172,14 @@ priv fn round_hides(a: life.Seen, p: life.Way) -> i32 {
         let over = life.size(d) - a.half[k]
         if over > 0.0 { outside = true; looks += (if d < 0.0 { 0.0 - over } else { over }) * a.facing[k] }
     }
-    if !outside { looks = life.eye(to) }
+    if !outside { looks = life.nearness(to) }
     if looks > 0.0 { 1 } else { -1 }
 }
 
 /// The numbers of `solids` from the far to the near, so that each can be painted over those behind it.
 fn far_to_near(solids: [life.Solid]) -> Vec<u32> {
     let n = solids.len()
-    let all: Vec<life.Seen> = Vec.with_capacity<life.Seen>(n)
+    let all: Vec<life.Facing> = Vec.with_capacity<life.Facing>(n)
     let across: Vec<(f32, u32)> = Vec.with_capacity<(f32, u32)>(n)
     let deep: Vec<(f32, u32)> = Vec.with_capacity<(f32, u32)>(n)
     for i in 0..n {

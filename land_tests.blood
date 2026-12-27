@@ -1,0 +1,165 @@
+/// A land in one door, on a phone without a screen: what its app is asked for, what is written in a frame, and who is
+/// under a finger. No shader runs here.
+namespace life.land_tests
+
+enum Msg { Tapped(life.Tap), Viewed }
+
+const WIDE: f32 = 2400.0
+const HIGH: f32 = 1200.0
+
+/// One who stands and one who walks, both persons; a herd of two; a figure; a mark on a layer that hears.
+struct App {
+    world: life.World = stood()
+    packed: life.Packed = packed()
+    models: Vec<life.Model> = [life.Model.asset(life.sprites_shader(), "nobody", "asset:paint.png", 64u32), life.Model.asset(life.sprites_shader(), "hero", "asset:paint.png", 64u32)]
+    tapped: Option<life.Tap> = .None
+}
+
+priv fn stood() -> life.World {
+    let w = life.World { wide: WIDE, high: HIGH }
+    w.sprites.push(life.Sprite { cut: tree(), x: 1200.0, y: 640.0 })
+    w.sprites.push(life.Sprite { cut: life.person(3u8, 0.25, 0.0), x: 1140.0, y: 600.0 })
+    w.sprites.push(life.Sprite { cut: tree(), x: 200.0, y: 100.0 })
+    w
+}
+
+priv fn tree() -> life.Cut { life.Cut { x: 0u16, y: 0u16, w: 20u16, h: 40u16, foot_x: 10i16, foot_y: 38i16 } }
+priv fn sheet() -> life.Sheet { life.Sheet { source: "asset:sheet.png", wide: 64u32, high: 64u32, px: 1.0, strides: [10.0, 10.0, 10.0, 25.0] } }
+priv fn crowd(file: str, least: f32) -> life.Crowd { life.Crowd { shader: life.sprites_shader(), file: file.clone(), least } }
+
+priv fn packed() -> life.Packed {
+    let w = stood()
+    let p = life.Packed.new(life.Shapes {}, [crowd("folk", 0.0)], [crowd("sheep", 0.5)])
+    let own: Vec<u8> = []
+    own.resize_u8(96u64, 7u8)
+    // Its square is the one the middle of the land is in.
+    p.grown(sheet(), w, life.square(WIDE, HIGH, 1210.0, 610.0), 1u64, 0u64, 0u64, [(0u32, move own)])
+    p.stood(sheet(), w)
+    p
+}
+
+/// A person as this app draws one: where they are, their step and the scale, in the 48 bytes that the shader's record has.
+priv fn put(mut piles: Vec<Vec<u8>>, who: life.Sprite, scale: f32) {
+    for x in [who.x, who.y, who.cut.x.to_f32() / 65536.0, who.cut.y.to_f32() / 65536.0, scale, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32] { piles[0u64].push_u32_le(x.to_bits()) }
+}
+
+impl ui.App<Msg> for App {
+    fn draw(s: Self, mut v: ui.View<Msg>) {
+        v.stack("map", ui.Box.fill()) { mut v =>
+            let camera = life.eye(mut v, 2.0, 0.5, WIDE, HIGH)
+            let going = life.World { wide: WIDE, high: HIGH, cuts: [life.person(3u8, 0.0, 0.0)] }
+            going.walks.push(life.Walk { sprite: life.Sprite { cut: life.person(3u8, 0.0, 0.0), x: 1100.0, y: 560.0 }, to_x: 1200.0, to_y: 560.0, secs: 2.0, first: 0u32, steps: 8u32 })
+            let signs = life.World { wide: WIDE, high: HIGH, sprites: [life.Sprite { cut: tree(), x: 1260.0, y: 560.0 }] }
+            let hero = life.Figure { shape: 1u32, x: 1000.0, y: 600.0, to_x: 1010.0, to_y: 600.0, secs: 1.0, size: 7.0, way: 0.0, to_way: 0.0, act: 1.0, phase: 0.0, rate: 1.0, go: 0.0, was_act: 0.0, was_phase: 0.0, was_go: 0.0, gone: 1.0 }
+            let show = life.Show { layers: [life.Layer { sheet: sheet(), world: going }, life.Layer { sheet: sheet(), world: signs, hears: true }], figures: [hero], light: life.Sky { how: [99.0, 0.0, 0.0, 1.0] } }
+            let seen = life.land_with(mut v, "land", ui.Box.fill(), life.Mesh.new(WIDE, HIGH), sheet(), s.world, s.packed, camera, show, s.models, put)
+            if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
+        }
+    }
+    fn frame(mut s: Self, mut f: ui.Frame) { life.frame_with(mut f, put) }
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { if msg is .Tapped(t) { s.tapped = .Some(t) } }
+}
+
+/// The numbers of every run of records in the frame on screen, those that `frame` wrote or the others.
+priv fn records(p: testing.Phone<Msg>, written: bool) -> Vec<Vec<f32>> {
+    let bytes = ui.ios.frame_bytes(p.w, false)
+    let all: Vec<Vec<f32>> = []
+    for c in life.life_tests.calls(bytes) {
+        if c.0 != 1u32 || c.1 != written { continue }
+        all.push([f32.from_bits(std.bytes.load_u32_le(bytes.view_of(), c.2 + k * 4u64)) for k in 0..c.3 / 4u64])
+    }
+    all
+}
+
+/// Of those runs, the first record of 12 numbers that begins with a place from `x0` to `x1` on the height of `y`.
+priv fn at(all: Vec<Vec<f32>>, x0: f32, x1: f32, y: f32) -> Option<Vec<f32>> {
+    for run in all { if run.len() == 12u64 && run[0u64] >= x0 && run[0u64] <= x1 && run[1u64] == y { return .Some([x for x in run]) } }
+    .None
+}
+
+test "whoever stands is asked for in the draw, and whoever walks in each frame, their steps as long as their stride" {
+    let p = testing.phone<Msg>()
+    let app = App {}
+    p.show(mut app)
+    let .Some(still) = at(records(p, false), 1140.0, 1140.0, 600.0) else { assert false; return }
+    assert still[4u64] == 1.0
+    let drawn = p.work()
+    p.wait(mut app, 1.0)
+    let .Some(half) = at(records(p, true), 1140.0, 1160.0, 560.0) else { assert false; return }
+    assert p.work().since(drawn).draws() == 0u64
+    // They have gone some 50 points, two strides of 25: the way over the ground is what their legs count.
+    let steps = (half[0u64] - 1100.0) / 25.0
+    assert p.check(std.f32.abs(half[3u64] - (steps - std.f32.floor(steps))) < 0.01, "step ${half[3u64]} at ${half[0u64]}")
+}
+
+test "a herd is drawn by its square, and left out where nobody could make it out" {
+    let world = stood()
+    let p = testing.phone<Msg>()
+    let app = App {}
+    p.show(mut app)
+    let herd = 0u64
+    for run in records(p, false) { if run.len() == 24u64 { herd += 1u64 } }
+    assert herd == 1u64
+    app.packed.herds[0u64].least = 1.5
+    p.show(mut app)
+    for run in records(p, false) { assert run.len() != 24u64 }
+    assert world.sprites.len() == 3u64
+}
+
+test "a figure goes on between two draws, and no farther than where it is" {
+    let hero = life.Figure { shape: 1u32, x: 10.0, y: 20.0, to_x: 30.0, to_y: 20.0, secs: 1.0, size: 7.0, way: 0.0, to_way: 1.0, act: 1.0, phase: 0.0, rate: 2.0, go: 0.0, was_act: 0.0, was_phase: 0.0, was_go: 0.0, gone: 0.0 }
+    let note = life.note_of_figures([hero], 2u64)
+    assert life.models_of(note.view_of()) == 2u32
+    assert life.posed(note.view_of(), 0u32, 0.5, 1u64).len() == 0u64
+    let half = life.posed(note.view_of(), 1u32, 0.5, 1u64)
+    assert life.number(half.view_of(), 0u64) == 20.0 && life.number(half.view_of(), 3u64) == 0.5 && life.number(half.view_of(), 5u64) == 1.0
+    let late = life.posed(note.view_of(), 1u32, 9.0, 1u64)
+    assert life.number(late.view_of(), 0u64) == 30.0
+}
+
+test "a tap names what stands on the land, and what is on a layer that hears" {
+    let p = testing.phone<Msg>()
+    let app = App {}
+    p.show(mut app)
+    // The land's middle, 1200, 600, is in the middle of the screen: the tree stands 40 under it.
+    p.tap_at(mut app, 201.0, 467.0)
+    let got = app.tapped ?? life.Tap { x: 0.0, y: 0.0 }
+    assert p.check(got.sprite is .Some(0) && got.layer is .None, "${got.x}, ${got.y}")
+    p.rest(mut app, 1.0)
+    p.tap_at(mut app, 261.0, 387.0)
+    let sign = app.tapped ?? life.Tap { x: 0.0, y: 0.0 }
+    assert p.check(sign.sprite is .Some(0) && sign.layer is .Some(1), "${sign.x}, ${sign.y}")
+}
+
+test "ground that is turned keeps its places, and a square is ordered anew for the side it is seen from" {
+    let r = life.Round.of(90.0)
+    let (x, y) = r.on(0.0, 10.0)
+    assert std.f32.abs(x + 20.0) < 0.001 && std.f32.abs(y) < 0.001
+    let (bx, by) = r.back(x, y)
+    assert std.f32.abs(bx) < 0.001 && std.f32.abs(by - 10.0) < 0.001
+    let world = stood()
+    let packed = packed()
+    let view = life.MeshView { x: 1000.0, y: 500.0, wide: 400.0, high: 200.0, scale: 1.0, turn: 90.0 }
+    assert packed.lacks(world, view)
+    packed.face(sheet(), world, view)
+    assert !packed.lacks(world, view)
+}
+
+test "things are put in order by how far away they are, equal ones as they were given" {
+    let got = life.by_depth([5.0, 1.0, 5.0, -3.0, 2.0])
+    assert got[0u64] == 3u32 && got[1u64] == 1u32 && got[2u64] == 4u32 && got[3u64] == 0u32 && got[4u64] == 2u32
+}
+
+test "a picture stands for a shape, for its cloth or for its windows" {
+    let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
+    let (hall, cloth, lit) = (tree(), life.Cut { x: 30u16, ..tree() }, life.Cut { y: 9u16, ..tree() })
+    s.shape(hall, "hall")
+    s.cloth(cloth)
+    s.windows(lit)
+    s.done()
+    assert s.of(hall) is .Some(0) && s.of(life.Cut { x: 1u16, ..tree() }) is .None
+    assert life.stands_for(s, life.Sprite { cut: hall, x: 0.0, y: 0.0 }, 4u64) is .Shape(_)
+    assert life.stands_for(s, life.Sprite { cut: cloth, x: 0.0, y: 0.0 }, 4u64) is .Cloth
+    assert life.stands_for(s, life.Sprite { cut: lit, x: 0.0, y: 0.0 }, 4u64) is .Nothing
+    assert life.stands_for(s, life.Sprite { cut: hall, x: 0.0, y: 0.0, shadow: true }, 4u64) is .Picture
+}

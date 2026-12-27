@@ -1,19 +1,31 @@
-/// A small land under the fingers: ground with a lake (`life.mesh`), trees and people who walk (`life.sprites`), and
-/// dusk. `vein dev` in the folder above runs it, and changes it as you save.
+/// A small land under the fingers, which turn it too: ground with a lake, huts, trees and people who walk, all in one box
+/// (`life.land`), by day and by night. `vein dev` in the folder above runs it, and changes it as you save.
 namespace life_example
 
 const WIDE: f32 = 1920.0
 const HIGH: f32 = 960.0
 
-pub enum Msg { Tapped(life.Tap), Night(bool), Moved(life.Move) }
+/// Noon, and a night with a moon.
+const DAY: life.Sky = life.Sky {
+    sun: [1.56, 1.32, 1.01, 0.85], sky: [0.31, 0.40, 0.55, 0.0], ground: [0.33, 0.32, 0.25, 0.0]
+    haze: [0.70, 0.76, 0.82, 0.16], how: [99.0, 0.0, 0.0, 1.0]
+}
+const NIGHT: life.Sky = life.Sky {
+    sun: [0.205, 0.30, 0.48, 0.95], sky: [0.036, 0.062, 0.135, 1.0], ground: [0.04, 0.06, 0.08, 1.0]
+    haze: [0.05, 0.085, 0.165, 0.5], how: [99.0, 0.0, 0.0, 1.0]
+}
+
+pub enum Msg { Tapped(life.Tap), Night(bool), Viewed(life.MeshView) }
 
 pub struct App {
     night: bool = false
-    moves: life.Moves = life.Moves {}
     /// What was tapped, in words.
     said: str = ""
-    world: life.World = life_example.people()
-    ground: life.Mesh = life_example.land()
+    /// What always stands there, as the screen keeps it; and who walks.
+    world: life.World = life_example.standing()
+    packed: life.Packed = life_example.kept()
+    people: life.World = life_example.people()
+    ground: life.Mesh = life_example.ground()
     /// Dark mode, text size, the time and more, kept up to date for you.
     system: vein.System = vein.System {}
 }
@@ -30,11 +42,15 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
     let e = s.system.env(vein.Theme {})
     v.stack("all", ui.Box.fill()) { mut v =>
         v.stack("map", ui.Box.fill()) { mut v =>
-            let camera = life.camera(mut v, life.Camera { wide: WIDE, high: HIGH, most: 3.0, least: 0.4 }, s.moves) { by => .Moved(by) }
-            let sheet = life.Sheet { source: "asset:tiles.png", wide: 268u32, high: 66u32, px: 0.5 }
-            let light = if s.night { ui.Color.srgb(120u8, 135u8, 190u8, 1.0) } else { life.white() }
-            let _ = life.mesh(mut v, "ground", ui.Box.fill(), s.ground, camera, light)
-            if life.sprites(mut v, "world", ui.Box.fill(), sheet, s.world, camera, light) is .Some(tap) { v.answer(.Tapped(tap)) }
+            let camera = life.eye(mut v, 4.0, 0.7, WIDE, HIGH, .Some((1040.0, 490.0)), .Box)
+            let show = life.Show {
+                layers: [life.Layer { sheet: life_example.sheet(), world: life.World { wide: WIDE, high: HIGH, walks: s.people.walks.clone(), cuts: s.people.cuts.clone() } }]
+                light: if s.night { NIGHT } else { DAY }, lamps: life_example.lamps(s.night), smooth: true
+            }
+            let seen = life.land(mut v, "land", ui.Box.fill(), s.ground, life_example.sheet(), s.world, s.packed, camera, show)
+            // Turned far enough, what stands is ordered for the side it is seen from.
+            if seen.view is .Some(view) && s.packed.lacks(s.world, view) { v.answer(.Viewed(view)) }
+            if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
         }
         v.col("foot", ui.Box.fill()) { mut v =>
             v.spacer("space", .Fill, .Fill)
@@ -49,26 +65,61 @@ pub fn App.screen(s: App, mut v: ui.View<Msg>) {
 pub fn App.update(mut s: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     match msg {
         .Night(on) => s.night = on
-        .Moved(by) => s.moves.take(by)
+        .Viewed(view) => s.packed.face(life_example.sheet(), s.world, view)
         .Tapped(tap) => {
-            let said: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(_) { "A tree" } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
-            s.said = said
+            let what: str = if tap.walk is .Some(_) { "A walker" } else if tap.sprite is .Some(i) { if s.world.sprites[i].cut == life_example.HUT { "A hut" } else { "A tree" } } else { "${tap.x.to_i32()}, ${tap.y.to_i32()}" }
+            s.said = what
         }
     }
 }
 
-/// Trees over the land, and twelve people walking to and fro in the middle of it.
-pub fn people() -> life.World {
+fn sheet() -> life.Sheet { life.Sheet { source: "asset:tiles.png", wide: 268u32, high: 66u32, px: 0.5 } }
+
+/// Not in the sheet: it stands for the shape in `assets/hut`. Its size is what a finger finds.
+const HUT: life.Cut = life.Cut { x: 0u16, y: 0u16, w: 120u16, h: 110u16, foot_x: 60i16, foot_y: 90i16 }
+
+priv fn shapes() -> life.Shapes {
+    let s = life.Shapes.new("asset:stuff.png", 128u32, 4u32, 1u32, 3u32)
+    s.shape(HUT, "hut")
+    s.done()
+    s
+}
+
+priv const HUTS: [(f32, f32); 4] = [(1010.0, 470.0), (1090.0, 530.0), (930.0, 540.0), (1180.0, 450.0)]
+
+/// A light before each hut.
+priv fn lamps(night: bool) -> life.Lamps {
+    life.Lamps { all: [life.Lamp { x: at.0 - 14.0, y: at.1 + 20.0, reach: 90.0 } for at in HUTS], night: if night { 1.0 } else { 0.0 } }
+}
+
+/// Four huts, and trees over the rest of the land.
+pub fn standing() -> life.World {
     let tree = life.Cut { x: 200u16, y: 0u16, w: 36u16, h: 66u16, foot_x: 19i16, foot_y: 60i16 }
-    let step = life.Cut { x: 240u16, y: 0u16, w: 12u16, h: 32u16, foot_x: 6i16, foot_y: 30i16 }
     let w = life.World { wide: WIDE, high: HIGH }
+    for (x, y) in HUTS { w.sprites.push(life.Sprite { cut: HUT, x, y }) }
     for row in 0..19u64 {
         for col in 0..39u64 {
             let x = 40.0 + col.to_f32() * 48.0 + (row % 2u64).to_f32() * 24.0
             let y = 60.0 + row.to_f32() * 48.0
-            if (col * 7u64 + row * 13u64) % 5u64 == 0u64 && !life_example.in_lake(x, y) { w.sprites.push(life.Sprite { cut: tree, x, y }) }
+            let near = false
+            for (hx, hy) in HUTS { if std.f32.abs(hx - x) < 70.0 && std.f32.abs(hy - y) < 45.0 { near = true } }
+            if (col * 7u64 + row * 13u64) % 5u64 == 0u64 && !near && !life_example.in_lake(x, y) { w.sprites.push(life.Sprite { cut: tree, x, y, sways: true }) }
         }
     }
+    w
+}
+
+/// The same as the screen keeps it, with the shapes that stand for its huts.
+priv fn kept() -> life.Packed {
+    let p = life.Packed.new(life_example.shapes())
+    p.stood(life_example.sheet(), life_example.standing())
+    p
+}
+
+/// Twelve people walking to and fro in the middle of the land.
+pub fn people() -> life.World {
+    let step = life.Cut { x: 240u16, y: 0u16, w: 12u16, h: 32u16, foot_x: 6i16, foot_y: 30i16 }
+    let w = life.World { wide: WIDE, high: HIGH }
     w.cuts.push(step)
     w.cuts.push(life.Cut { x: 254u16, ..step })
     for i in 0..12u64 {
@@ -90,16 +141,20 @@ priv fn water(x: f32, y: f32) -> f32 {
 
 priv fn in_lake(x: f32, y: f32) -> bool { life_example.water(x, y) > 0.35 }
 
-priv fn point(x: f32, y: f32, a: f32) -> life.Point {
-    life.Point { x, y, u: x / 128.0, v: y / 128.0, color: ui.Color { r: 1.0, g: 1.0, b: 1.0, a } }
+/// Under a sky a point's colour is four shares (`life.Point`): the ground is open to the sky and level, and the water is so
+/// far from land.
+priv fn point(x: f32, y: f32, wet: bool) -> life.Point {
+    let a = life_example.water(x, y)
+    let color = if wet { ui.Color { r: std.num.clamp<f32>((a - 0.5) * 0.7, 0.0, 1.0), g: 0.0, b: 0.0, a } } else { ui.Color { r: 1.0, g: 0.5, b: 0.0, a: 1.0 } }
+    life.Point { x, y, u: x / 128.0, v: y / 64.0, color }
 }
 
 /// Grass everywhere, and water over it where the lake is: a grid of squares 40 across, in pieces of 8 by 8.
-pub fn land() -> life.Mesh {
+pub fn ground() -> life.Mesh {
     let m = life.Mesh.new(WIDE, HIGH)
     m.textures = life.Textures { source: "asset:ground.png", side: 128u32, across: 2u32 }
-    m.paints.push(life.Paint { texture: 0u32 })
-    m.paints.push(life.Paint { texture: 1u32, soft: 0.03, ragged: 0.5, drift_x: 0.02, drift_y: 0.01 })
+    m.paints.push(life.Paint { texture: 0u32, vary: 0.4, tint: ui.Color { r: 0.72, g: 0.70, b: 0.62, a: 1.0 } })
+    m.paints.push(life.Paint { texture: 1u32, soft: 0.03, ragged: 0.1, drift_x: 0.02, drift_y: 0.01, water: true, bed: 0u32 })
     for down in 0..3u32 {
         for across in 0..6u32 {
             let grass: Vec<life.Patch> = []
@@ -110,14 +165,14 @@ pub fn land() -> life.Mesh {
                     let y = (down * 8u32 + j).to_f32() * 40.0
                     let corners: [(f32, f32); 4] = [(x, y), (x + 40.0, y), (x, y + 40.0), (x + 40.0, y + 40.0)]
                     let points: Vec<life.Point> = []
-                    for (px, py) in corners { points.push(life_example.point(px, py, 1.0)) }
+                    for (px, py) in corners { points.push(life_example.point(px, py, false)) }
                     grass.push(life.Patch { paint: 0u32, points, triangles: [0u16, 1u16, 2u16, 2u16, 1u16, 3u16] })
                     let wet: Vec<life.Point> = []
                     let any = false
                     for (px, py) in corners {
                         let a = life_example.water(px, py)
                         if a > 0.0 { any = true }
-                        wet.push(life_example.point(px, py, a))
+                        wet.push(life_example.point(px, py, true))
                     }
                     if any { lake.push(life.Patch { paint: 1u32, points: wet, triangles: [0u16, 1u16, 2u16, 2u16, 1u16, 3u16] }) }
                 }

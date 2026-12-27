@@ -14,6 +14,9 @@ fn bytes_of_color(c: ui.Color) -> u32 {
     life.byte_of(c.r, 255.0) | (life.byte_of(c.g, 255.0) << 8u32) | (life.byte_of(c.b, 255.0) << 16u32) | (life.byte_of(c.a, 255.0) << 24u32)
 }
 
+/// One shader for one more draw.
+fn copied(s: ui.Shader) -> ui.Shader { ui.Shader { id: s.id, code: s.code.clone(), record: s.record, shape: s.shape } }
+
 fn byte_of(v: f32, one: f32) -> u32 {
     let x = v * one + 0.5
     if x >= 255.0 { 255u32 } else if x > 0.0 { x.to_u32() } else { 0u32 }

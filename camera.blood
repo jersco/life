@@ -64,9 +64,9 @@ pub fn camera<Msg>(mut v: ui.View<Msg>, c: life.Camera, moves: life.Moves, send:
     let y = z.y.to * scale / from - dy * page_h * STRIDE
     let (far_x, far_y) = (std.num.max<f32>(scale * c.wide - page_w, 0.0) / 2.0, std.num.max<f32>(scale * c.high - page_h, 0.0) / 2.0)
     let (to_x, to_y) = life.kept(c, scale, std.num.clamp<f32>(x, 0.0 - far_x, far_x), std.num.clamp<f32>(y, 0.0 - far_y, far_y))
-    if scale != from { ui.View.slide_to(mut v, z.scale, scale, ui.motion.SETTLE) }
-    ui.View.slide_to(mut v, z.x, to_x, ui.motion.SETTLE)
-    ui.View.slide_to(mut v, z.y, to_y, ui.motion.SETTLE)
+    if scale != from { ui.View.slide_to(mut v, z.scale, scale, motion.SETTLE) }
+    ui.View.slide_to(mut v, z.x, to_x, motion.SETTLE)
+    ui.View.slide_to(mut v, z.y, to_y, motion.SETTLE)
     z
 }
 

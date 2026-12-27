@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions:
   contents: read
 env:
-  VEIN: 0.4.3
+  VEIN: 0.5.17
 jobs:
   test:
     runs-on: ubuntu-24.04

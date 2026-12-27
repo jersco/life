@@ -4,14 +4,26 @@
 namespace life
 
 /// A corner of a surface: where it is, in the world's points; which place of its texture shows there, counted in copies
-/// of the texture, so that 2.5 is half way through the third; and what that is multiplied by. `color.a` is the opacity,
-/// or in a layer with an edge of its own (`Paint.soft`, `Paint.ragged`) how far the layer covers here. Red, green and
-/// blue may go up to 2, to brighten what a sun falls on.
+/// of the texture, so that 2.5 is half way through the third; and its colour. Without a sky (`life.Sky`) that is
+/// multiplied into the texture; `color.a` is the opacity, or in a layer with an edge of its own (`Paint.soft`,
+/// `Paint.ragged`) how far the layer covers here.
 ///
 /// A floor plan's room is four of these: `life.Point { x: 0.0, y: 0.0, u: 0.0, v: 0.0, color: life.white() }` at one
 /// corner, `u: 3.0` three textures along at the next, and the triangles `[0, 1, 2, 2, 1, 3]`.
 @derive(Copy)
-pub struct Point { pub x: f32, pub y: f32, pub u: f32, pub v: f32, pub color: ui.Color }
+pub struct Point {
+    pub x: f32, pub y: f32, pub u: f32, pub v: f32
+    /// How far above its place it is drawn, as a sprite's is.
+    pub lift: f32 = 0.0
+    /// Under a sky, four shares, 0 to 1: of ground how open the sky is, its tone, its height over 48 steps
+    /// and how far its layer covers; of water how far out it is, how waves break, a spare one, and how far it covers.
+    pub color: ui.Color
+    /// How the ground leans, in tiles up for a tile along x and along y, and how high the sun must stand to be seen from
+    /// here, as a tangent.
+    pub lean_x: f32 = 0.0
+    pub lean_y: f32 = 0.0
+    pub dark: f32 = 0.0
+}
 
 /// Triangles painted by one of `Mesh.paints`: three of `triangles` after another name the corners of one, among `points`.
 pub struct Patch { pub paint: u32 = 0, pub points: Vec<life.Point>, pub triangles: Vec<u16> }
@@ -19,7 +31,7 @@ pub struct Patch { pub paint: u32 = 0, pub points: Vec<life.Point>, pub triangle
 /// The part of a surface's world that its box showed: its left and top and its size in the world's points, and how many
 /// points of the screen one of them takes.
 @derive(Copy)
-pub struct MeshView { pub x: f32, pub y: f32, pub wide: f32, pub high: f32, pub scale: f32 }
+pub struct MeshView { pub x: f32, pub y: f32, pub wide: f32, pub high: f32, pub scale: f32, pub turn: f32 = 0.0 }
 
 /// How the patches that name it are painted. Changing one repaints; no point is sent again.
 @derive(Copy)
@@ -41,6 +53,12 @@ pub struct Paint {
     /// How much of the same texture, larger and turned a quarter, is mixed in: 0 to 1. A repeat stops showing at
     /// about 0.4.
     pub vary: f32 = 0.0
+    /// Under a sky it is water: waves, the sky on them, foam, and where it is shallow the texture `bed` under it. It has no
+    /// `band`.
+    pub water: bool = false
+    pub bed: u32 = 0
+    /// Under a sky it is rock: painted upright where it is steep, in beds, and overgrown where it is not.
+    pub rock: bool = false
     /// Copies of the texture that go by in a second, across and down: water. While there is such a paint the surface is
     /// painted 30 times a second; it stands still where motion is reduced or power is saved.
     pub drift_x: f32 = 0.0
@@ -74,8 +92,9 @@ pub fn Mesh.new(wide: f32, high: f32) -> life.Mesh { life.Mesh { wide, high } }
 ///
 /// A piece holds 65,536 points; a patch that would pass that is left out, as is a triangle that names a point its patch
 /// does not have.
-pub fn Mesh.put(mut m: life.Mesh, piece: u32, patches: Vec<life.Patch>) {
-    let .Some(packed) = life.pack(piece, patches) else { m.remove(piece); return }
+/// In a door with depth a piece that is `coarser` than another lies under it wherever both are.
+pub fn Mesh.put(mut m: life.Mesh, piece: u32, patches: Vec<life.Patch>, coarser: u32 = 0) {
+    let .Some(packed) = life.pack(piece, patches, coarser) else { m.remove(piece); return }
     let at = life.place_of(m.pieces, piece)
     if at < m.pieces.len() && m.pieces[at].id == piece { m.pieces[at] = packed; return }
     m.pieces.push(packed)
@@ -90,35 +109,17 @@ pub fn Mesh.remove(mut m: life.Mesh, piece: u32) {
 
 /// A box that shows `surface` under `camera`, its middle in the box's middle until the fingers move it, as
 /// `life.sprites` shows a world: give both the same camera and size, one over the other, and sprites stand on the
-/// surface. `light` is multiplied into all of it, as it is into sprites.
+/// surface. `light` falls on it as it does on sprites.
 ///
 /// Gives what of the world the box showed, so that a surface too large to keep can be made piece by piece near what is
 /// looked at, and coarser far out: `.None` before the box was ever on screen. `draw` runs again each time the camera
 /// has gone a quarter of the view on, or grown or shrunk it by a quarter.
 pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, camera: ui.Zoom,
-    light: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }) -> Option<life.MeshView> {
+    light: life.Sky = life.Sky {}, lamps: life.Lamps = life.Lamps {}) -> Option<life.MeshView> {
     let textured = surface.textures.source.len() > 0u64
-    let numbers = life.numbers_of(surface, light, textured)
-    let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(surface.pieces.len())
-    let shader = life.surface_shader()
-    let across = std.num.max<u32>(surface.textures.across, 1u32)
-    let down = std.num.max<u32>(surface.textures.down, 1u32)
-    for i in 0..surface.pieces.len() {
-        let textures: Vec<ui.Texture> = []
-        if textured {
-            let side = surface.textures.side
-            textures.push(ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down })
-        }
-        let same: Vec<f32> = Vec.with_capacity<f32>(numbers.len())
-        same.append_copy(numbers)
-        draws.push(ui.Draw {
-            shader: ui.Shader { id: shader.id, code: shader.code.clone(), record: shader.record, shape: shader.shape }
-            records: ui.View.held(v, surface.pieces[i].place), vertices: ui.View.held(v, surface.pieces[i].points)
-            indices: ui.View.held(v, surface.pieces[i].indices), textures, numbers: same
-        })
-    }
+    let draws = life.ground_draws(v, surface, light, lamps, 0u32, 0u32)
     let drifts = false
-    for p in surface.paints { if textured && (p.drift_x != 0.0 || p.drift_y != 0.0) { drifts = true } }
+    for p in surface.paints { if p.water || textured && (p.drift_x != 0.0 || p.drift_y != 0.0) { drifts = true } }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws, camera: .Some(camera), wide: surface.wide, high: surface.high, moving: if drifts { 30u32 } else { 0u32 }
         follow: true, taps: false
@@ -127,8 +128,36 @@ pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, c
     .Some(life.MeshView { x: view.x, y: view.y, wide: view.wide, high: view.high, scale: view.zoom })
 }
 
+/// The pieces of `surface` as a door draws them, where what is seen now is `coarse`, without those numbered from 1 to
+/// under `from`.
+fn ground_draws<Msg>(v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32) -> Vec<ui.Draw> {
+    let textured = surface.textures.source.len() > 0u64
+    let numbers = life.numbers_of(surface, light, textured, lamps, coarse)
+    let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(surface.pieces.len() + 24u64)
+    let shader = life.surface_shader()
+    let across = std.num.max<u32>(surface.textures.across, 1u32)
+    let down = std.num.max<u32>(surface.textures.down, 1u32)
+    for i in 0..surface.pieces.len() {
+        if surface.pieces[i].id > 0u32 && surface.pieces[i].id < from { continue }
+        let textures: Vec<ui.Texture> = []
+        if textured {
+            let side = surface.textures.side
+            textures.push(ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down })
+            if light.is_there() { textures.push(life.grain()) }
+        }
+        let same: Vec<f32> = Vec.with_capacity<f32>(numbers.len())
+        same.append_copy(numbers)
+        draws.push(ui.Draw {
+            shader: life.copied(shader)
+            records: ui.View.held(v, surface.pieces[i].place), vertices: ui.View.held(v, surface.pieces[i].points)
+            indices: ui.View.held(v, surface.pieces[i].indices), textures, numbers: same
+        })
+    }
+    draws
+}
+
 /// The bytes of one point, as `surface.wgsl` reads them.
-const POINT: u64 = 16u64
+const POINT: u64 = 20u64
 priv const POINTS: u64 = 65536u64
 priv const PAINTS: u64 = 16u64
 
@@ -136,16 +165,21 @@ priv const PAINTS: u64 = 16u64
 struct Piece { id: u32, place: ui.Kept, points: ui.Kept, indices: ui.Kept }
 
 /// What the shader is given of the light and the paints: see `surface.wgsl`.
-priv fn numbers_of(m: life.Mesh, light: ui.Color, textured: bool) -> Vec<f32> {
-    let numbers: Vec<f32> = Vec.with_capacity<f32>(8u64 + PAINTS * 12u64)
-    for x in [light.r, light.g, light.b, light.a, if textured { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0] { numbers.push(x) }
+priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.Lamps, coarse: u32) -> Vec<f32> {
+    let numbers = light.numbers()
+    for x in [if textured { 1.0f32 } else { 0.0f32 }, coarse.to_f32()] { numbers.push(x) }
+    let lit: Vec<f32> = []
+    life.lamp_numbers(mut lit, lamps)
+    numbers.push(lit[0u64])
+    numbers.push(lit[1u64])
     let last = std.num.max<u32>(m.textures.across, 1u32) * std.num.max<u32>(m.textures.down, 1u32) - 1u32
     for i in 0..PAINTS {
         let p = if i < m.paints.len() { m.paints[i] } else { life.Paint {} }
         for x in [p.tint.r, p.tint.g, p.tint.b, p.tint.a,
             std.num.min<u32>(p.texture, last).to_f32(), std.num.max<f32>(p.soft, 0.0), std.num.max<f32>(p.ragged, 0.0), p.cover,
-            p.drift_x, p.drift_y, std.num.max<f32>(p.band, 0.0), std.num.clamp<f32>(p.vary, 0.0, 1.0)] { numbers.push(x) }
+            p.drift_x, p.drift_y, if p.water && light.is_there() { std.num.min<u32>(p.bed, last).to_f32() } else { std.num.max<f32>(p.band, 0.0) }, std.num.clamp<f32>(p.vary, 0.0, 1.0) + (if p.rock { 4.0 } else if p.water { 2.0 } else { 0.0 })] { numbers.push(x) }
     }
+    for i in 2..lit.len() { numbers.push(lit[i]) }
     numbers
 }
 
@@ -172,7 +206,7 @@ priv fn steps(v: f32, from: f32, step: f32) -> u32 {
 }
 
 /// `patches` as piece `id`, or `.None` when nothing of them is left.
-priv fn pack(id: u32, patches: Vec<life.Patch>) -> Option<life.Piece> {
+priv fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32) -> Option<life.Piece> {
     let far = std.f32.MAX
     let (x0, y0, x1, y1) = (far, far, 0.0 - far, 0.0 - far)
     let (u0, v0, u1, v1) = (far, far, 0.0 - far, 0.0 - far)
@@ -229,12 +263,14 @@ priv fn pack(id: u32, patches: Vec<life.Patch>) -> Option<life.Piece> {
             data.push_u32_le(life.steps(p.x, x0, step) | (life.steps(p.y, y0, step) << 16u32))
             data.push_u32_le(life.steps(p.u, u0, fine) | (life.steps(p.v, v0, fine) << 16u32))
             let c = p.color
-            data.push_u32_le(life.byte_of(c.r, 128.0) | (life.byte_of(c.g, 128.0) << 8u32) | (life.byte_of(c.b, 128.0) << 16u32) | (life.byte_of(c.a, 255.0) << 24u32))
-            data.push_u32_le(paint)
+            data.push_u32_le(life.byte_of(c.r, 255.0) | (life.byte_of(c.g, 255.0) << 8u32) | (life.byte_of(c.b, 255.0) << 16u32) | (life.byte_of(c.a, 255.0) << 24u32))
+            // A lean of 4 tiles to one is the most there is.
+            data.push_u32_le(paint | (life.byte_of(p.lean_x / 8.0 + 0.50196, 255.0) << 8u32) | (life.byte_of(p.lean_y / 8.0 + 0.50196, 255.0) << 16u32) | (life.byte_of(p.dark / 2.5, 255.0) << 24u32))
+            data.push_u32_le((std.num.clamp<f32>(p.lift * 64.0, -32000.0, 32000.0).to_i32() + 65536).to_u32() & 0xFFFFu32)
         }
     }
     let place: Vec<u8> = []
     // A texture repeats, so only where in it the first place falls matters.
-    for x in [x0, y0, step, fine, u0 - std.f32.floor(u0), v0 - std.f32.floor(v0)] { place.push_u32_le(x.to_bits()) }
+    for x in [x0, y0, step, fine, u0 - std.f32.floor(u0), v0 - std.f32.floor(v0), coarser.to_f32(), 0.0f32] { place.push_u32_le(x.to_bits()) }
     .Some(life.Piece { id, place: ui.Kept.of(place.view_of()), points: ui.Kept.of(data.view_of()), indices: ui.Kept.of(indices.view_of()) })
 }

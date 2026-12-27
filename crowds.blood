@@ -1,0 +1,42 @@
+/// Crowds: hundreds of one shape, bent by a shader of the app's own, one record each. Those of a land's walkers are written
+/// anew in each frame, from its sprites and walks that are persons (`life.person`). Those of its herds are written once,
+/// with their square of the land (`Packed.grown`): their shader moves them by the clock, so a thousand cost no more than
+/// one.
+///
+/// Their shader is given the land's light, lamps and `spots` as `shapes.wgsl` has them. README.md has the whole of it.
+namespace life
+
+/// One shape that many have.
+pub struct Crowd {
+    pub shader: ui.Shader
+    /// Its corners are `file.v` of `assets/`, and its triangles `file.i`.
+    pub file: str
+    /// Of a herd: seen smaller than this, nobody makes them out and none is drawn.
+    pub least: f32 = 0.0
+}
+
+/// An empty pile of records for each of `n` crowds.
+fn piles_of(n: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = Vec.with_capacity<Vec<u8>>(n)
+    for _ in 0..n { out.push([]) }
+    out
+}
+
+/// The numbers of one draw; none for one that shows nothing and is only there so that its shape is kept.
+fn own_numbers(numbers: Vec<f32>, shows: bool) -> Vec<f32> {
+    let own: Vec<f32> = []
+    if shows { own.reserve(numbers.len()); own.append_copy(numbers) }
+    own
+}
+
+/// The draws of all piles, one for each of `crowds`. Every shape is named, so that the screen keeps it. `written` ones are
+/// filled frame by frame.
+fn crowd_draws(mut draws: Vec<ui.Draw>, crowds: Vec<life.Crowd>, piles: Vec<Vec<u8>>, written: bool, numbers: Vec<f32>) {
+    for k in 0..crowds.len() {
+        let file = crowds[k].file
+        draws.push(ui.Draw {
+            shader: life.copied(crowds[k].shader), records: ui.Kept.of(piles[k].view_of()), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
+            numbers: life.own_numbers(numbers, written || piles[k].len() > 0u64), written, cull_back: true
+        })
+    }
+}
