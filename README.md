@@ -144,6 +144,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
 - **From afar** a wood need not have all its trees: `Sprite.afar` says of each that it stays, goes, or grows in place of
   those that go. `Show.far`, `Show.dots` and `Show.smooth` say how finely a land is drawn, for a weak machine, and `Show.holds`
   lets it stand still while a list scrolls over it.
+- **Light that goes on.** Give `Show.next`, and the last word of `life.clouds`, the light a second from now, and it changes in
+  every picture and not in steps from draw to draw. `Sky.toward` is the light between two others.
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through.
@@ -339,8 +341,8 @@ A `life.Mesh` whose pieces you number yourself is painted in the order of their 
 - `Packed.grown` and `Packed.stood` take neither the sheet nor the side: `packed.grown(at, key, from, many, live)`,
   `packed.stood(world)`. Nothing stands on a land before `packed.face` was called for what is in view; `life.land` says what
   that is, and `packed.lacks` whether there is something left to do.
-- A crowd's numbers have four more at their end: how large and how dark what grows from afar is, a spare one, and how much is
-  left of what goes. A shader that does not ask for them needs no change.
+- A crowd's numbers have four more at their end. The first is from how far what stands grows and goes, 0 for never, and the
+  others are spare. A shader that does not ask for them needs no change.
 
 ## Coming from 0.2
 
