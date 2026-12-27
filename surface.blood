@@ -166,7 +166,7 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
             if textured {
                 let side = surface.textures.side
                 textures.push(ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down })
-                if light.is_there() { textures.push(life.grain()) }
+                if light.is_there() { textures.push(life.soil()) }
             }
             draws.push(ui.Draw {
                 shader: life.copied(shader)
