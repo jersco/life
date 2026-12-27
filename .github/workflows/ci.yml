@@ -1,0 +1,51 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  VEIN: 0.4.3
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Vein
+        run: curl -fsSL "https://github.com/jersco/vein/releases/download/v$VEIN/install.sh" | sh -s -- "$VEIN"
+      - run: vein check
+      - run: vein test
+      - run: vein build life_example web
+      - run: vein build siege web
+
+  # As somebody else would use it: a new app, and this commit added by its address.
+  added:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install Vein
+        run: curl -fsSL "https://github.com/jersco/vein/releases/download/v$VEIN/install.sh" | sh -s -- "$VEIN"
+      - name: Add life to a new app
+        run: |
+          vein new land
+          cd land
+          vein add "github.com/$GITHUB_REPOSITORY@$GITHUB_SHA"
+          cat package.blood
+      - name: Use it
+        run: |
+          cd land
+          cat >land_tests.blood <<'EOF'
+          namespace land.land_tests
+
+          test "life is there" {
+              let w = life.World { wide: 100.0, high: 50.0 }
+              w.sprites.push(life.Sprite { cut: life.Cut { x: 0u16, y: 0u16, w: 4u16, h: 4u16, foot_x: 2i16, foot_y: 4i16 }, x: 50.0, y: 25.0 })
+              let (sprites, _walks) = w.within(0.0, 0.0, 100.0, 50.0)
+              assert sprites.len() == 1u64
+          }
+          EOF
+          vein check
+          vein test

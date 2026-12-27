@@ -19,11 +19,10 @@ own through Vein's door (`View.door`). It knows nothing of physics. That is
 
 ## What it needs
 
-A Vein with `View.door`, which is not in a release yet. Until it is released, keep a checkout of this repository beside
-your app and add the folder:
+[Vein](https://github.com/jersco/vein) 0.4.3 or later. In your app's folder:
 
 ```sh
-vein add ../life
+vein add github.com/jersco/life
 ```
 
 ## Where it stands
@@ -100,7 +99,7 @@ fn frame(mut s: Self, mut f: ui.Frame) {
 
 The types have the same names and fields. In your app:
 
-1. `vein add ../life`, and write `life.World`, `life.Sprite`, `life.Walk`, `life.Cut`, `life.Sheet`, `life.Bend` and
+1. `vein add github.com/jersco/life`, and write `life.World`, `life.Sprite`, `life.Walk`, `life.Cut`, `life.Sheet`, `life.Bend` and
    `life.Tap` where you wrote `ui.…`.
 2. `v.sprites(…)` becomes `life.sprites(mut v, …)`.
 3. Add `fn frame(mut s: Self, mut f: ui.Frame) { life.frame(mut f) }`: one line for all your worlds. Without it nobody
