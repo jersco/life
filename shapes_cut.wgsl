@@ -47,25 +47,25 @@ fn walled(v: Varying) -> bool { return in_blocks(v.what.x) && f32((v.what.w >> 1
 
 // How high a broken wall still stands over a place of its tile: bitten deepest in the middle, ragged all along. All that
 // is over that has fallen and all that is under it stands, so that nothing hangs in the air.
-fn crest(at: vec2<f32>, gone: f32, which: f32, high: f32, fallen: bool) -> f32 {
+fn crest(at: vec2<f32>, gone: f32, which: f32, high: f32) -> f32 {
     let p = at * 3.1 + which * 0.37;
     let i = floor(p);
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
     let wave = mix(mix(dice3(vec3<f32>(i, which)), dice3(vec3<f32>(i + vec2<f32>(1.0, 0.0), which)), u.x), mix(dice3(vec3<f32>(i + vec2<f32>(0.0, 1.0), which)), dice3(vec3<f32>(i + vec2<f32>(1.0, 1.0), which)), u.x), u.y);
     let bite = 1.0 - smoothstep(0.06, 0.60, length(at));
-    let most = min(gone, 1.0);
-    let ruin = select(clamp((gone - 1.0) * 1.6, 0.0, 1.0), 0.0, fallen);
-    return high * (1.05 - pow(most, 0.88) * (0.40 + 0.30 * bite + 0.42 * wave) - 0.16 * ruin * (0.6 + wave));
+    return high * (1.05 - pow(gone, 0.88) * (0.40 + 0.30 * bite + 0.42 * wave));
 }
 
 // The same for one block of it: how much wall is left over that, as a share of its height.
-fn bears(at: vec3<f32>, gone: f32, which: f32, high: f32, fallen: bool) -> f32 {
+fn bears(at: vec3<f32>, gone: f32, which: f32, high: f32) -> f32 {
     let row = floor(at.z / COURSE.z);
     let slip = 0.5 * (row - 2.0 * floor(row * 0.5));
     let cell = floor(at.xy / COURSE.xy + slip);
     let own_ = dice3(vec3<f32>(cell, row) + which) - 0.5;
-    return (crest((cell + 0.5 - slip) * COURSE.xy, gone, which, high, fallen) + 0.16 * own_ * min(gone * 4.0, 1.0) - (row + 0.5) * COURSE.z) / high;
+    // Here and there one has been knocked out of its face.
+    if (row > 0.5 && own_ > 0.5 - 0.11 * smoothstep(0.02, 0.16, gone)) { return -0.02; }
+    return (crest((cell + 0.5 - slip) * COURSE.xy, gone, which, high) + 0.16 * own_ * min(gone * 4.0, 1.0) - (row + 0.5) * COURSE.z) / high;
 }
 
 // How long a place of a breaking shape lasts: less than 0 when it is gone, and how far from what is gone else. It goes in
@@ -77,10 +77,15 @@ fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
     let gone = f32((v.what.w >> 2u) & 255u) / 100.0;
     let which = f32((v.what.w >> 10u) & 255u);
     let high = f32((v.what.w >> 18u) & 63u) / 8.0;
-    let fallen = ((v.what.w >> 24u) & 1u) != 0u;
     let stone = in_blocks(v.what.x);
-    if (walled(v)) { return select(bears(at, gone, which, high, fallen), 1.0, gone <= 0.0); }
     let block = select(vec3<f32>(0.075, 0.075, 0.26), vec3<f32>(0.21, 0.21, 0.115), stone);
+    // When it comes down it goes course by course from its top: what is over that is no longer its own.
+    let stands = f32(v.what.w >> 26u) / 63.0;
+    if (stands < 1.0) {
+        let over = (floor(at.z / block.z) + 0.5) * block.z + 0.10 * (dice3(floor(at / block) + which) - 0.5) - stands * high;
+        if (over > 0.0) { return -over; }
+    }
+    if (walled(v)) { return select(bears(at, gone, which, high), 1.0, gone <= 0.0); }
     var q = at / block;
     let row = floor(q.z);
     q.x += 0.5 * (row % 2.0);
@@ -91,10 +96,10 @@ fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
     // It differs along the wall far more than up it: what is above goes before what bears it, and nothing hangs in the air.
     let lump = clamp((lumps(mid * vec3<f32>(2.3, 2.3, 0.55) + which * 0.37) - 0.5) * 1.5 + 0.5, 0.0, 1.0);
     let own_ = dice3(cell + which) - 0.5;
-    // Before it falls in at most the greater half goes; then the walls down to their stumps.
+    // At most the greater half goes before it comes down.
     // Deepest in the middle of a section, so that a wall is bitten into and not planed off.
     let bite = 1.0 + select(0.0, 0.30 * (1.0 - smoothstep(0.10, 0.62, length(mid.xy))), stone && high < 4.0);
-    let level = pow(min(gone, 1.0), 0.80) * select(0.68, 0.82, stone) * bite + select(select(0.34, 0.22, stone) * clamp((gone - 1.0) * 1.6, 0.0, 1.0), 0.0, fallen);
+    let level = pow(gone, 0.80) * select(0.68, 0.82, stone) * bite;
     // Of the crown nothing is left hanging over what has gone from under it.
     let crown = 0.30 * smoothstep(0.74, 0.90, up) * smoothstep(0.40, 0.80, gone);
     return 0.62 * (1.0 - up) + 0.40 * lump + 0.10 * own_ + 0.02 - crown - level + deep * select(0.95, 1.35, stone) * (1.0 - 0.72 * smoothstep(0.35, 0.95, up));
@@ -159,10 +164,13 @@ fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
     let edge = 1.0 - smoothstep(0.0, 0.16, left);
     var k = 1.0 - (select(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt;
     if (inside) { k *= select(0.42, 0.80, stone); }
+    // Cracks run through what still stands, the more the nearer to where it broke.
+    let runs = abs(lumps(v.world * vec3<f32>(3.4, 3.4, 2.1) + 11.0) + 0.22 * lumps(v.world * 13.0) - 0.61);
+    if (stone) { k *= 1.0 - 0.72 * (1.0 - smoothstep(0.006, 0.026, runs)) * smoothstep(0.05, 0.20, gone) * (1.0 - smoothstep(0.25, 0.70, left)); }
     // The fire eats on in thin lines that creep, not over whole blocks.
     let eats = lumps(v.world * 7.7 + vec3<f32>(0.0, 0.0, -door.time * 0.16));
     let line = 1.0 - smoothstep(0.0, 0.055, abs(eats - 0.5));
-    let glows = select(1.0, 0.0, stone || ((v.what.w >> 25u) & 1u) == 0u) * smoothstep(0.30, 0.60, min(gone, 1.0)) * edge * edge * line * smoothstep(0.40, 0.62, grime) * (0.75 + 0.25 * sin(door.time * 5.0 + grime * 30.0));
+    let glows = select(1.0, 0.0, stone || ((v.what.w >> 25u) & 1u) == 0u) * smoothstep(0.20, 0.50, gone) * edge * edge * line * smoothstep(0.40, 0.62, grime) * (0.75 + 0.25 * sin(door.time * 5.0 + grime * 30.0));
     return vec4<f32>(c.rgb * k + vec3<f32>(1.0, 0.33, 0.06) * glows * 0.95 * c.a, c.a);
 }
 
@@ -195,8 +203,7 @@ fn fs(seen: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     // A wall is full: one never looks at its skin from within.
     if (!front && walled(v)) { discard; }
     if (left < 0.0) {
-        // Of what is falling in nothing is left between its blocks.
-        if (!front || (((v.what.w >> 24u) & 1u) != 0u && !walled(v))) { discard; }
+        if (!front) { discard; }
         let hit = within(v);
         if (hit.w < 0.0) { discard; }
         return cored(v, hit, dx, dy, wx, wy);

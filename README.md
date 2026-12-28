@@ -336,8 +336,10 @@ and `high` is how far over the ground its middle is seen. All of them are one dr
 ## What breaks
 
 A sprite with a shape whose `answers` is `.Breaks(was, is, high)` is broken: `was` of it was gone and `is` is gone `spread` seconds
-after `begun`, `high` tiles tall. From 0 to 1 it loses blocks from the top down and one looks into its insides; from 1 to 2 what is
-left falls in. With `glows` what is of wood smoulders along its edges. What flies off it is yours to throw.
+after `begun`, `high` tiles tall. From 0 to 1 it loses single blocks out of its face, with cracks between them, and then the more
+from the top down, and one looks into its insides. If `is` is 2 it comes down: in `spread` seconds it goes course by course from its
+top to the ground, and the blocks are yours to throw from where they were (`life.Chunk`). With `glows` what is of wood smoulders
+along its edges.
 
 ```blood
 s.world.sprites[i].answers = .Breaks(0.3, 0.6, 2.0)

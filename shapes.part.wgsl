@@ -83,16 +83,14 @@ fn shake_angle(age: f32) -> f32 {
     return 0.05235988 * sin(6.2831853 * age / SHAKE_T);
 }
 
-// How much of a breaking shape is gone, 0 to 2, and seconds since the last of it began to fall in, or less than 0.
+// How much of a breaking shape is gone, 0 to 1, and how much of its height still stands, 1 to 0, when it comes down.
 fn undone(s: Solid) -> vec2<f32> {
     let was = s.more.z % 256.0 / 100.0;
     let is_ = floor(s.more.z / 256.0) / 100.0;
     let age = select(1000.0, max(door.time - s.when.x, 0.0), door.time > 0.0);
-    let now = was + (is_ - was) * clamp(age / max(s.when.y, 0.01), 0.0, 1.0);
-    var falls = -1.0;
-    if (is_ > 1.0) { falls = max(age - s.when.y * max(1.0 - was, 0.0) / max(is_ - was, 0.01), 0.0); }
-    if (is_ <= 1.0 || now <= 1.0) { falls = -1.0; }
-    return vec2<f32>(now, falls);
+    let t = clamp(age / max(s.when.y, 0.01), 0.0, 1.0);
+    if (is_ > 1.0) { return vec2<f32>(min(was, 1.0), 1.0 - t); }
+    return vec2<f32>(was + (is_ - was) * t, 1.0);
 }
 
 // Turned so many quarters over the ground: what looks down the land's y looks up its x after one.
@@ -215,28 +213,13 @@ fn vs(s_: Solid, shape: Corner) -> Varying {
             if (age > SUNK) { there = 0.0; }
         }
     }
-    // Broken: what is gone of it no pixel shows (shapes_cut.wgsl). When it falls in, what does not stand on the ground comes
-    // down and lies there.
-    let whole = p;
+    // Broken: what is gone of it no pixel shows (shapes_cut.wgsl).
     var marks = 0u;
     if (s.more.y > 5.5) {
-        let gone = undone(s);
+        let left = undone(s);
         let some_ = fract(s.place.x * 0.137 + s.place.y * 0.311);
-        var down = 0u;
-        if (gone.y >= 0.0 && high > 0.09) {
-            down = 1u;
-            let t = max(gone.y - 0.30 * (1.0 - high) - 0.45 * some, 0.0);
-            let foot = high * s.more.w;
-            let lies = max(p.y - foot, 0.0) * 0.30 + 0.02 + 0.22 * some;
-            let left = max(foot - lies, 0.0);
-            let fell = min(3.4 * t * t, left);
-            let k = select(1.0, fell / max(left, 0.001), left > 0.0);
-            p.y = mix(p.y, foot + (p.y - foot) * 0.30, k) - fell;
-            let off = vec2<f32>(sin(some * 40.0 + some_ * 9.0), cos(some * 29.0 + some_ * 5.0)) * 0.34 * k;
-            p.x += off.x + (p.y - lies) * 0.12 * off.x;
-            p.z += off.y;
-        }
-        marks = 2u | (u32(clamp(gone.x, 0.0, 2.0) * 100.0) << 2u) | (u32(some_ * 255.0) << 10u) | (u32(clamp(s.more.w * 8.0, 1.0, 63.0)) << 18u) | (down << 24u) | (select(0u, 1u, s.more.y > 6.5) << 25u);
+        if (left.y <= 0.0) { there = 0.0; }
+        marks = 2u | (u32(clamp(left.x, 0.0, 1.0) * 100.0) << 2u) | (u32(some_ * 255.0) << 10u) | (u32(clamp(s.more.w * 8.0, 1.0, 63.0)) << 18u) | (select(0u, 1u, s.more.y > 6.5) << 25u) | (u32(ceil(left.y * 63.0)) << 26u);
     }
     let flat_ = s.place.xy + trail + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * tile;
     let lift = s.place.z + p.y * 0.612375 * tile;
@@ -250,7 +233,7 @@ fn vs(s_: Solid, shape: Corner) -> Varying {
     if (crop) { uv_.x = along_wind(flat_ / tile); }
     out.uv = uv_;
     out.n = vec4<f32>(n.x, n.z, n.y, c.n.w);
-    out.world = select(vec3<f32>(p.x, p.z, p.y), vec3<f32>(whole.x, whole.z, whole.y), marks > 0u);
+    out.world = vec3<f32>(p.x, p.z, p.y);
     out.dark = vec2<f32>(f32(c.b.y), f32(c.b.w)) / 255.0;
     // A crop has no room for them: it stands in the open.
     if (quarters > 0u) { out.dark.x = select(quarter_sun(c.b.w, quarters), 0.0, (c.b.z & 240u) != 0u); }

@@ -147,8 +147,10 @@ pub enum Pieces { Not, Together, Apart, Down }
 /// done; it shakes, for no; it comes to where it stands from so far off, across and down, as what is carried does; or it
 /// falls over that way, as a felled tree does, and is gone two seconds later. Or it breaks: `Breaks` says how much of it was
 /// gone, how much is gone `spread` seconds after `begun`, and how tall it is, in tiles. From 0 to 1 it loses blocks of
-/// itself from the top down, with holes in its walls, and one sees into it; from 1 to 2 what is left of it falls in, and stumps of its
-/// walls stand in what fell. What of it is of wood smoulders along its edges if the sprite `glows`. What flies off it meanwhile is yours to throw.
+/// itself, first single ones out of its face, with cracks, then the more from the top down, and one sees into it. If it is to be 2 it
+/// comes down: in `spread` seconds it goes course by course from its top to the ground, as much of it gone as was, and then nothing
+/// of it is drawn. What of it is of wood smoulders along its edges if the sprite `glows`. The blocks that come off are yours to throw
+/// (`life.Chunk`).
 @derive(Copy)
 pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32), Breaks(f32, f32, f32) }
 
@@ -234,6 +236,8 @@ pub struct Walk {
     /// ways toward the second: they turn from there to where this walk has them look, and not at once. Below 0 for never.
     pub faced: f32 = -1.0
     pub faced_at: f64 = 0.0
+    /// The seconds that turn takes them: a person is quick about it, what has wheels and weight is not.
+    pub turns: f32 = life.TURNS
     /// So far to the right of its way it goes, whichever way that is, so that those who come and those who go do not walk
     /// through each other; and so far it strays to both sides as it goes, as nobody walks along a ruler. At the ends of its
     /// way it is on it.
@@ -732,9 +736,9 @@ priv fn leg_known(walk: life.Walk, world: life.World, share: f32, n: u64, move o
 /// that shows it.
 pub fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.Sprite {
     let s = life.walking_at(walk, world, since, now)
-    if walk.faced < 0.0 || s.cut.figure == 0u8 || now >= walk.faced_at + TURNS.to_f64() || now < walk.faced_at { return s }
+    if walk.faced < 0.0 || s.cut.figure == 0u8 || now >= walk.faced_at + walk.turns.to_f64() || now < walk.faced_at { return s }
     let to = s.cut.x.to_f32() / 65535.0
-    let k = ((now - walk.faced_at) / TURNS.to_f64()).to_f32()
+    let k = ((now - walk.faced_at) / walk.turns.to_f64()).to_f32()
     life.Sprite { cut: life.Cut { x: life.share(walk.faced + life.round_to(walk.faced, to) * k * k * (3.0 - 2.0 * k)), ..s.cut }, ..s }
 }
 
@@ -917,7 +921,7 @@ priv fn round_to(a: f32, b: f32) -> f32 { b - a - std.f32.floor(b - a + 0.5) }
 
 /// Seconds a round of what somebody does standing takes, and those they turn in as they come to it and go from it.
 priv const WORKS: f64 = 1.36
-priv const TURNS: f32 = 0.35
+const TURNS: f32 = 0.35
 
 /// In place of a piece of `World.cuts`, for `Walk.work` or `Walk.idle`: they have gone in there and are not seen until they
 /// come out again.

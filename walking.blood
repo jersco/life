@@ -8,7 +8,7 @@ priv const HEAD: u64 = 8u64
 priv const CUT: u64 = 4u64
 priv const BEND: u64 = 6u64
 /// Before the cut that a walker stands as. The first four are the box it never leaves: see `Walk.box`.
-priv const WALK: u64 = 48u64
+priv const WALK: u64 = 49u64
 /// In the word of flags: the walk falls, topples, fades, swells, catches up or turns. Most do none of it, and it is not read.
 priv const MORE: u32 = 256u32
 /// `Walk.back` and `Walk.haste` when there is none.
@@ -46,7 +46,7 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
         out.push_u32_le((since & 0xFFFFFFFFu64).to_u32())
         out.push_u32_le((since >> 32u64).to_u32())
         let faced = w.faced_at.to_bits()
-        for x in [w.stay.to_bits(), w.rest.to_bits(), w.work, w.idle, w.faced.to_bits(), (faced & 0xFFFFFFFFu64).to_u32(), (faced >> 32u64).to_u32(), w.haste, w.aside.to_bits(), w.loose.to_bits(), w.yields.to_bits()] { out.push_u32_le(x) }
+        for x in [w.stay.to_bits(), w.rest.to_bits(), w.work, w.idle, w.faced.to_bits(), (faced & 0xFFFFFFFFu64).to_u32(), (faced >> 32u64).to_u32(), w.haste, w.aside.to_bits(), w.loose.to_bits(), w.yields.to_bits(), w.turns.to_bits()] { out.push_u32_le(x) }
         life.put_cut(mut out, s.cut)
     }
     for i in 0..world.bends.len() {
@@ -222,6 +222,7 @@ fn Notes.walk(n: life.Notes, note: [u8], k: u64, mut world: life.World) -> life.
     walk.faced = life.number(note, at + 35u64)
     walk.faced_at = f64.from_bits(life.word(note, at + 36u64).to_u64() | (life.word(note, at + 37u64).to_u64() << 32u64))
     walk.haste = life.word(note, at + 38u64)
+    walk.turns = life.number(note, at + 42u64)
     if walk.off_secs > 0.0 && walk.haste != NEVER { n.need(note, mut world, walk.haste, 1u32) }
     walk
 }
