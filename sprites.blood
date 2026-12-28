@@ -220,7 +220,7 @@ pub struct Walk {
     pub haste: u32 = life.NEVER
     /// Seconds a person who goes to and fro stays at the far end, at the piece `work` of `World.cuts`, and at the near one,
     /// at `idle`: they turn to it as they come and to the way back as they go, and `done` then counts on through all of
-    /// that, in `secs`. One who goes only one way and has a `stay` is at their piece when they are there, and not still.
+    /// that, in `secs`. `life.INDOORS` for a piece has them go in there and come out again. One who goes only one way and has a `stay` is at their piece when they are there, and not still.
     pub stay: f32 = 0.0
     pub rest: f32 = 0.0
     pub work: u32 = 0
@@ -712,14 +712,17 @@ pub fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.
 /// The same without the turn from another way.
 priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.Sprite {
     let secs = std.num.max<f64>(walk.secs.to_f64(), 0.001)
+    // What a person has just done, and for how long they have not any more.
+    let came: Option<life.Cut> = .None
+    let fresh = 0.0f32
     let (going, returning, there): (f64, bool, bool) = if walk.back is .Some(_) && walk.stay + walk.rest > 0.0 {
         let (stay, rest) = (walk.stay.to_f64(), walk.rest.to_f64())
         let all = 2.0 * secs + stay + rest
         let t = now + walk.done.to_f64() * secs
         t -= std.f64.floor(t / all) * all
-        if t < secs { (t / secs, false, false) }
+        if t < secs { if rest > 0.0 && t < PASSING.to_f64() { came = life.piece_at(world, walk.idle); fresh = t.to_f32() }; (t / secs, false, false) }
         else if t < secs + stay { return life.led(walk, world, life.stander(walk, world, false, walk.work, (t - secs).to_f32(), (secs + stay - t).to_f32(), now), life.leg(walk, world, 1.0), false, now) }
-        else if t < 2.0 * secs + stay { (1.0 - (t - secs - stay) / secs, true, false) }
+        else if t < 2.0 * secs + stay { if t - secs - stay < PASSING.to_f64() { came = life.piece_at(world, walk.work); fresh = (t - secs - stay).to_f32() }; (1.0 - (t - secs - stay) / secs, true, false) }
         else { return life.led(walk, world, life.stander(walk, world, true, walk.idle, (t - 2.0 * secs - stay).to_f32(), (all - t).to_f32(), now), life.leg(walk, world, 0.0), false, now) }
     } else if walk.back is .Some(_) {
         // To and fro goes by the engine's clock, so that a new draw moves nobody.
@@ -740,7 +743,11 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
         share = (share - walk.wait.to_f64()) / std.num.max<f64>(1.0 - walk.wait.to_f64(), 0.001)
     }
     let on = life.leg(walk, world, (if walk.swell == 1.0 { share } else { 1.0 - (1.0 - share) * (1.0 - share) }).to_f32())
-    if s.cut.figure > 0u8 { return life.led(walk, world, life.strider(walk, world, on, share.to_f32(), returning, there, now), on, !there, now) }
+    if s.cut.figure > 0u8 {
+        let one = life.strider(walk, world, on, share.to_f32(), returning, there, now)
+        if came is .Some(c) { one.was = life.was_of(c, now, s.seed, fresh) }
+        return life.led(walk, world, one, on, !there, now)
+    }
     let cut = if !there && walk.steps > 0u32 {
         let beat = std.num.max<f64>(walk.beat.to_f64(), 0.001)
         let step = (std.f64.floor(now / beat) - std.f64.floor(now / beat / walk.steps.to_f64()) * walk.steps.to_f64()).to_u64()
@@ -817,7 +824,7 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     // They turn to it as they set out, and as they come to stand.
     let some = std.num.clamp<f32>(t * walk.off_secs / 0.25, 0.0, 1.0)
     if !going { some = std.num.min<f32>(some, (1.0 - t) * walk.off_secs / 0.5) }
-    let step = world.stride(cut)
+    let step = world.stride(cut) * std.num.max<f32>(s.size, 0.1)
     let steps = (if going { s.cut.y.to_f32() / 65535.0 } else { 0.0 }) + life.over_ground(walk.off_x, walk.off_y) * (1.0 - left) / step
     out.cut = life.Cut { x: life.share(faced + turn * some), y: life.share(steps), ..cut }
     out
@@ -874,6 +881,21 @@ priv fn round_to(a: f32, b: f32) -> f32 { b - a - std.f32.floor(b - a + 0.5) }
 priv const WORKS: f64 = 1.36
 priv const TURNS: f32 = 0.35
 
+/// In place of a piece of `World.cuts`, for `Walk.work` or `Walk.idle`: they have gone in there and are not seen until they
+/// come out again.
+pub const INDOORS: u32 = 0xFFFF_FFFEu32
+/// Seconds in which they are gone, and are there again.
+priv const GOES_IN: f32 = 0.34
+
+priv fn piece_at(world: life.World, at: u32) -> Option<life.Cut> { if at.to_u64() < world.cuts.len() { .Some(world.cuts[at.to_u64()]) } else { .None } }
+
+/// What a person did before, for `Sprite.was`, `fresh` seconds after they left it.
+priv fn was_of(cut: life.Cut, now: f64, seed: u16, fresh: f32) -> u32 {
+    if cut.figure == 0u8 || fresh >= PASSING { return 0u32 }
+    let turn = now / WORKS + seed.to_f64() / 65536.0
+    cut.figure.to_u32() | (((turn - std.f64.floor(turn)) * 255.0).to_u32() << 8u32) | ((std.num.max<f32>(fresh, 0.0) / PASSING * 255.0).to_u32() << 16u32)
+}
+
 /// A person at one end of their way, the near one or the far: they came `since` seconds ago and go in `left`, and are at the
 /// piece `at` of the world's, or at their own when it has none of that number.
 priv fn stander(walk: life.Walk, world: life.World, near: bool, at: u32, since: f32, left: f32, now: f64) -> life.Sprite {
@@ -897,7 +919,17 @@ priv fn stander(walk: life.Walk, world: life.World, near: bool, at: u32, since: 
         faced = own - life.round_to(came, own) * (1.0 - still)
         if left < TURNS { faced = own + life.round_to(own, goes) * (1.0 - left / TURNS) }
     }
-    life.Sprite { cut: life.Cut { x: life.share(faced), y: life.share((turn - std.f64.floor(turn)).to_f32()), ..cut }, x, y, lift, ..s }
+    let one = life.Sprite { cut: life.Cut { x: life.share(faced), y: life.share((turn - std.f64.floor(turn)).to_f32()), ..cut }, x, y, lift, ..s }
+    if at == INDOORS {
+        // Through the door, and out of it, on their feet.
+        let there = std.num.max<f32>(1.0 - since / GOES_IN, 1.0 - left / GOES_IN)
+        one.tint = ui.Color { a: s.tint.a * std.num.clamp<f32>(there, 0.0, 1.0), ..s.tint }
+    } else if since < PASSING && on.whole >= 1.0 {
+        // Out of their steps into what they do there.
+        let steps = if near { walk.back ?? walk.first } else { walk.first }
+        if life.piece_at(world, steps) is .Some(c) { one.was = life.was_of(c, 0.0, 8000u16, since) }
+    }
+    one
 }
 
 /// A person on their way. Nothing here goes by steps: they turn as their way turns, and their legs go as far as they do.

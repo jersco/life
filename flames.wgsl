@@ -55,17 +55,28 @@ fn soft(p: vec2<f32>) -> f32 {
     return mix(mix(dice(i), dice(i + vec2<f32>(1.0, 0.0)), u.x), mix(dice(i + vec2<f32>(0.0, 1.0)), dice(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
 }
 
-// How hot it is at `p`: tongues that rise, bend and tear off.
+// How hot it is at `p`: five tongues out of one bed, each rising and sinking by itself, that lean together, fray at their
+// edges and let go of rags at their tips.
 fn heat(p: vec2<f32>, seed: f32, broad: f32, t: f32) -> f32 {
     let up = max(p.y, 0.0);
-    // The higher, the more the air throws it about.
-    let sway = (soft(vec2<f32>(seed * 7.1, up * 1.7 - t * 1.5)) - 0.5) * 0.42 * up + (soft(vec2<f32>(seed * 3.7 + 9.0, up * 4.3 - t * 3.1)) - 0.5) * 0.20 * up;
-    let x = (p.x - sway) / broad;
-    let fine = soft(vec2<f32>(x * 4.2 + seed * 13.0, p.y * 2.7 - t * 3.0)) * 0.62 + soft(vec2<f32>(x * 9.5 - seed * 5.0, p.y * 5.6 - t * 4.8)) * 0.38;
-    // Broadest a little over its foot, and drawn out to a point.
-    let half_ = 0.40 * smoothstep(-0.16, 0.16, p.y) * pow(max(1.0 - up / 1.32, 0.0), 0.72) + 0.03;
-    let body = 1.0 - abs(x) / half_;
-    return body * 0.95 + (fine - 0.52) * (0.85 + 0.95 * up) - up * 0.46;
+    // The air throws about what is higher up, all of it alike.
+    let wind = (soft(vec2<f32>(seed * 7.1, up * 1.2 - t * 1.3)) - 0.5) * 0.34 * up;
+    var most = -1.0;
+    for (var k = 0; k < 5; k++) {
+        let n = f32(k);
+        let own = seed * 5.3 + n * 2.37;
+        let side = (n - 2.0) * 0.5; // -1 to 1
+        let high = (1.16 - 0.62 * side * side) * (0.62 + 0.58 * soft(vec2<f32>(t * (1.7 + 0.23 * n) + own * 3.0, own)));
+        let lick = (soft(vec2<f32>(own * 3.7, up * 3.4 - t * 2.9)) - 0.5) * 0.34 * up;
+        let x = p.x / broad - side * (0.27 - 0.13 * up) - wind - lick;
+        let u = p.y / high;
+        let half_ = 0.205 * smoothstep(-0.24, 0.10, u) * pow(max(1.0 - max(u, 0.0), 0.0), 0.80) + 0.012 * step(0.0, u) + 0.0001;
+        let body = (1.0 - abs(x) / half_) * step(u, 1.0) - max(u, 0.0) * 0.30;
+        // One flows into the next at the foot of the fire.
+        most = max(most, body) + 0.16 * max(min(most, body), 0.0) * (1.0 - min(up, 1.0));
+    }
+    let fine = soft(vec2<f32>(p.x * 7.0 / broad + seed * 13.0, p.y * 3.4 - t * 3.6)) * 0.6 + soft(vec2<f32>(p.x * 15.0 / broad - seed * 5.0, p.y * 7.5 - t * 5.6)) * 0.4;
+    return most * 0.86 + 0.08 + (fine - 0.56) * (0.62 + 0.80 * up) - up * 0.12 - max(-p.y - 0.03, 0.0) * 7.0;
 }
 
 @fragment
@@ -76,12 +87,13 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let strong = v.how.w * (0.90 + 0.16 * soft(vec2<f32>(t * 5.0, seed)));
     let h = heat(p / vec2<f32>(1.0, strong), seed, v.how.y, t);
     // From a dull red rim through orange to a core that is all but white, as it is with what glows.
-    let on = smoothstep(0.02, 0.26, h);
-    var c = mix(vec3<f32>(0.62, 0.075, 0.012), vec3<f32>(1.0, 0.33, 0.045), smoothstep(0.08, 0.40, h));
-    c = mix(c, vec3<f32>(1.0, 0.72, 0.24), smoothstep(0.34, 0.72, h));
-    c = mix(c, vec3<f32>(1.0, 0.95, 0.74), smoothstep(0.68, 1.05, h) * (1.0 - smoothstep(0.25, 0.75, p.y)));
+    let on = smoothstep(0.02, 0.30, h);
+    var c = mix(vec3<f32>(0.62, 0.075, 0.012), vec3<f32>(1.0, 0.33, 0.045), smoothstep(0.10, 0.52, h));
+    c = mix(c, vec3<f32>(1.0, 0.72, 0.24), smoothstep(0.46, 0.92, h));
+    c = mix(c, vec3<f32>(1.0, 0.95, 0.74), smoothstep(0.74, 1.05, h) * (1.0 - smoothstep(0.10, 0.50, p.y)));
     // Light that is laid over what is there, and hides only a part of it.
-    var out = vec4<f32>(c, 0.72) * on;
+    // Thin at its rims and tips, where one sees through it.
+    var out = vec4<f32>(c, 0.60) * on * mix(0.72, 1.0, smoothstep(0.1, 0.5, h));
     // The air about it glows, more by night.
     let about = length((p - vec2<f32>(0.0, 0.36)) * vec2<f32>(1.25, 0.95));
     let halo = pow(max(1.0 - about, 0.0), 2.2) * (0.16 + 0.24 * numbers.sky.w) * strong;

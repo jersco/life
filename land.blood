@@ -714,7 +714,7 @@ fn put_one(mut folk: life.Folk, who: life.Sprite, scale: f32, put: |mut Vec<Vec<
 }
 
 /// Whether whoever goes this way is not all there, or not all the way.
-fn fades(w: life.Walk) -> bool { w.sprite.tint.a < 1.0 || w.fade > 0.0 || w.drop < 0.0 }
+fn fades(w: life.Walk) -> bool { w.sprite.tint.a < 1.0 || w.fade > 0.0 || w.drop < 0.0 || w.stay > 0.0 && (w.work == INDOORS || w.idle == INDOORS) }
 
 /// Whether anything walks in a world that is nobody.
 priv fn others_walk(world: life.World) -> bool { for w in world.walks { if !life.somebody(world, w) { break true } } else { false } }
