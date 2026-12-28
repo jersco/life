@@ -360,7 +360,10 @@ sprite has that cut. `scripts/hut.mjs` makes the example's, and is short. A corn
 | u16 | which piece it is of, for a shape put together or taken apart: 128 × how high the piece lies (0 to 255) + any number under 128 |
 | 4 × i8 | the way it faces, times 127, and how open the sky over it is, 0 to 127 |
 | 2 × i16 | its place in its stuff, times 2048 |
-| 4 × u8 | which stuff; how high the sun must stand to reach it, as a tangent times 102; 1 a window, 2 the owner's cloth, 4 fire, 8 metal, 16 a leaf; how bright that leaf is, 1 to 255, or, of what is built, how the sun reaches it turned one, two and three quarters: the first of the steps 0, 0.36, 0.65, 1.1, 1.8, 2.5 plus 6 times the second plus 36 times the third |
+| 4 × u8 | which stuff; how high the sun must stand to reach it, as a tangent times 102; 1 a window, 2 the owner's cloth, 10 what is sewn on that and waves with it, 4 fire, 8 metal, 16 a leaf, 24 a blade of grass; how bright that leaf is, 1 to 255, or, of what is built, how the sun reaches it turned one, two and three quarters: the first of the steps 0, 0.36, 0.65, 1.1, 1.8, 2.5 plus 6 times the second plus 36 times the third |
+
+What walks is a shape too, when its cut has one: a boat, a banner that is carried. A walk of a cloth's cut that comes after it on the
+same way gives it its colour. A walk whose sprite is `flat` or `dusty` stays a picture.
 
 Of what there are thousands of, more files help: `shapes.levels("tree", [2.2, 1.1, 0.6])` draws `tree.0` seen as large as 2.2 or
 larger, and `tree.3` under 0.6. `shapes.levels_all([0.95, 0.42])` says it for all given so far.
@@ -388,6 +391,8 @@ Set it back to `.Still` when you like: while one answers, the land is painted 60
 **Trees.** A sprite that `sways` and has a shape is one that grows: each is turned its own way by where it stands, all of it leans
 with the wind, and its leaves take the sprite's `tint` as their own colour, while trunk and boughs stay as they are. So ten
 shapes and a colour for the season make a wood that is a wood from every side. From afar `Sprite.afar` thins it, as it does pictures.
+Grass is the same with 24 for 16: its blades bow far lower than a tree, to gusts that run over the land. The back is not drawn: give a
+blade both sides.
 
 **Crops.** A corner with 32 (ripe), 64 or 128 (green) among its marks is of a field: it sways, has a colour of its own, and a slow
 wave of light runs over all fields along the wind. With 16 it is a stalk, whose `v` is how high up it is; without, the dark inside of a row.

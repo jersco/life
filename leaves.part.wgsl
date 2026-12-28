@@ -20,10 +20,17 @@ fn turned_by(place: vec2<f32>) -> vec2<f32> {
 }
 fn turned_so(p: vec3<f32>, by: vec2<f32>) -> vec3<f32> { return vec3<f32>(p.x * by.x + p.z * by.y, p.y, p.z * by.x - p.x * by.y); }
 
-// All of it leans with the wind, the more the higher, and its leaves tremble. `p` in tiles, y up.
-fn in_wind(p: vec3<f32>, place: vec2<f32>, leaf: bool) -> vec3<f32> {
+// All of it leans with the wind, the more the higher, and its leaves tremble. A `blade` of grass bows to gusts that run over the
+// meadow one after another, and comes up again. `p` in tiles, y up.
+fn in_wind(p: vec3<f32>, place: vec2<f32>, leaf: bool, blade: bool) -> vec3<f32> {
     if (door.time <= 0.0) { return p; }
     let high = max(p.y, 0.0);
+    if (blade) {
+        let at = place.x + 2.0 * place.y;
+        let gust = 0.55 + 0.45 * sin(door.time * 0.9 - at * 0.012);
+        let bow = min(high * high * 1.6, high * 0.6) * (0.35 * gust + 0.16 * sin(door.time * 2.3 - at * 0.045 + p.x * 4.0) + 0.05 * sin(door.time * 6.1 + p.z * 21.0 + place.x));
+        return p + vec3<f32>(bow, -0.35 * bow * bow / max(high, 0.02), -bow * 0.6);
+    }
     let lean = high * high * (0.0085 * sin(door.time * 1.3 + place.x * 0.021 + place.y * 0.013) + 0.0045 * sin(door.time * 3.1 + place.x * 0.11));
     var q = p + vec3<f32>(lean, 0.0, -lean * 0.6);
     if (leaf) { q.y += 0.010 * sin(door.time * 4.1 + p.x * 9.0 + p.z * 13.0 + place.x) * min(high, 1.0); }

@@ -384,10 +384,12 @@ pub fn Packed.face(mut p: Packed, sheet: life.Sheet, world: life.World, view: li
 /// What a note of a land begins with, and what stands for no draw.
 priv const LAND: u32 = 0x444E414Cu32
 const NONE: u32 = 0xFFFF_FFFFu32
-priv const HEADER: u64 = 10u64
+priv const HEADER: u64 = 11u64
 priv const EACH: u64 = 7u64
 /// After the layers, of each crowd that walks: its draw, that of its shadows and that of who is faded.
 priv const CROWD: u64 = 3u64
+/// Then of each cut a walk shows that stands for a shape: which cut, which shape, its draw, and that of those that are faded.
+const BORNE: u64 = 4u64
 /// How far from somebody a shape may stand and still hide them, in tiles: as high as a shape gets.
 priv const HIDES: f32 = 3.0
 
@@ -517,6 +519,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let crowd = life.Folk.of(packed.walkers.len())
     let made_out = for c in packed.walkers { if seen >= c.least { break true } } else { false }
     if made_out { for at in both { for i in packed.plots[at].folk { life.put_one(mut crowd, world.sprites[(packed.plots[at].from + i).to_u64()], seen, put) } } }
+    let borne: Vec<life.Borne> = []
     let flats: Vec<Vec<u8>> = []
     let moves = show.figures.len() > 0u64
     // Which file of a shape is drawn goes by a scale that follows the eye with some slack.
@@ -571,6 +574,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         let up: Vec<u8> = Vec.with_capacity<u8>(order.len() * RECORD)
         for (_, j) in order { life.record(mut up, show.layers[i].world.sprites[j], px) }
         still.push(move up)
+        if same { life.bear(mut borne, packed.shapes, show.layers[i].world) }
         let at: [u32; 3] = [NONE, NONE, NONE]
         let (flat, dust) = (false, false)
         for w in show.layers[i].world.walks { if w.sprite.flat { flat = true } else if w.sprite.dusty { dust = true } }
@@ -586,6 +590,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         flats.push(move lying)
         lights.push(move own)
     }
+    for b in borne { if b.shape < WINDOWS { piles.has[(b.shape & 0xFFFFu32).to_u64()] = true } }
     piles.pair()
     let live = false
     let herds = life.Folk.of(packed.herds.len())
@@ -601,6 +606,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     // First what is solid, and the ground last of it: whatever is hidden by what is there already is not painted.
     let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(ground.pieces.len() + 64u64)
     life.shape_draws(mut draws, packed.shapes, piles, numbers, false)
+    life.borne_draws(mut draws, packed.shapes, piles, mut borne, numbers, false)
     let bodies = folk_draws(mut draws, .First, packed, herds, crowd, walk, fades, numbers)
     life.shape_draws(mut draws, packed.shapes, piles, numbers, true)
     let (chunks, fallen) = (NONE, NONE)
@@ -628,6 +634,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     // Then what is seen through, and what is cut out of a picture.
     life.faded_draws(mut draws, packed.shapes, piles, numbers)
+    life.borne_draws(mut draws, packed.shapes, piles, mut borne, numbers, true)
     let faded = folk_draws(mut draws, .Faded, packed, herds, crowd, walk, fades, numbers)
     let others = folk_draws(mut draws, .Rest, packed, herds, crowd, walk, fades, numbers)
     for at in both {
@@ -670,9 +677,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     if show.ahead { draws.append_move(life.ahead(ground, sheet, packed, models, show, numbers, shine)) }
     let note: Vec<u8> = []
-    for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, glares, seen.to_bits(), chunks, fallen] { note.push_u32_le(x) }
-    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), 0u32, (show.layers[i].at.to_bits() & 0xFFFFFFFFu64).to_u32(), (show.layers[i].at.to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
+    for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, glares, seen.to_bits(), chunks, fallen, borne.len().to_u32()] { note.push_u32_le(x) }
+    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), if show.layers[i].sheet.source == sheet.source { 1u32 } else { 0u32 }, (show.layers[i].at.to_bits() & 0xFFFFFFFFu64).to_u32(), (show.layers[i].at.to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
     if walk { for j in 0..bodies.len() { for x in [if bodies[j] != NONE { bodies[j] } else { others[j] }, under[j], faded[j]] { note.push_u32_le(x) } } }
+    for b in borne { for x in [b.cut, b.shape, b.whole, b.faded] { note.push_u32_le(x) } }
     note.append_copy(cast)
     for n in notes { note.append_copy(n) }
     if show.next is .Some(next) { life.goes_on(mut draws, show.light, next) }
@@ -760,7 +768,16 @@ fn frame_land(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|
     let scale = life.number(ui.Frame.note(f, i), 7u64)
     let crowd = life.Folk.of(crowds)
     let own = HEADER + count * EACH
-    let at = (own + crowds * CROWD) * 4u64
+    let carries = own + crowds * CROWD
+    let borne: Vec<life.Borne> = []
+    let none: Vec<life.Borne> = []
+    let loads: Vec<(Vec<u8>, Vec<u8>)> = []
+    for k in 0..life.word(ui.Frame.note(f, i), 10u64).to_u64() {
+        let b = carries + k * BORNE
+        borne.push(life.Borne { cut: life.word(ui.Frame.note(f, i), b), shape: life.word(ui.Frame.note(f, i), b + 1u64), whole: life.word(ui.Frame.note(f, i), b + 2u64), faded: life.word(ui.Frame.note(f, i), b + 3u64) })
+        loads.push(([], []))
+    }
+    let at = (carries + borne.len() * BORNE) * 4u64
     let light = life.word(ui.Frame.note(f, i), 6u64)
     let live = life.Live { view, scale, people: life.piles_of(crowds) }
     if light != NONE {
@@ -787,7 +804,7 @@ fn frame_land(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|
             let walks = ui.Frame.note(f, i)[at..at + size]
             if life.notes(walks) is .Some(n) {
                 let from = f64.from_bits(life.word(ui.Frame.note(f, i), head + 5u64).to_u64() | (life.word(ui.Frame.note(f, i), head + 6u64).to_u64() << 32u64))
-                let (flat, up, dust) = life.on_the_way(n, walks, view, gone(from, time, since), time, mut crowd, scale, crowds > 0u64, put)
+                let (flat, up, dust) = life.on_the_way(n, walks, view, gone(from, time, since), time, mut crowd, scale, crowds > 0u64, if life.word(ui.Frame.note(f, i), head + 4u64) > 0u32 { borne } else { none }, mut loads, put)
                 let (d0, d1, d2) = (life.word(ui.Frame.note(f, i), head), life.word(ui.Frame.note(f, i), head + 1u64), life.word(ui.Frame.note(f, i), head + 2u64))
                 if d0 != NONE { written.push((d0, move flat)) }
                 if d1 != NONE { written.push((d1, move up)) }
@@ -804,19 +821,26 @@ fn frame_land(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|
         if faded != NONE { ui.Frame.write(mut f, i, faded.to_u64(), crowd.faded[k].view_of()) }
         if body != NONE { ui.Frame.write(mut f, i, body.to_u64(), if faded != NONE { crowd.whole[k].view_of() } else { all.view_of() }) }
     }
+    for k in 0..borne.len() {
+        life.paired(mut loads[k].0, 56u64)
+        life.paired(mut loads[k].1, 56u64)
+        if borne[k].whole != NONE { ui.Frame.write(mut f, i, borne[k].whole.to_u64(), loads[k].0.view_of()) }
+        if borne[k].faded != NONE { ui.Frame.write(mut f, i, borne[k].faded.to_u64(), loads[k].1.view_of()) }
+    }
     for (d, records) in written { ui.Frame.write(mut f, i, d.to_u64(), records.view_of()) }
     true
 }
 
 /// Where everybody who walks is, those in view and from the far end to the near: who lies on the ground, who stands, and
-/// what is a cloud of dust.
-priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now: f64, mut crowd: life.Folk, scale: f32, people: bool, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+/// what is a cloud of dust. What `borne` has a shape for goes to that one's records in `loads`.
+priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now: f64, mut crowd: life.Folk, scale: f32, people: bool, borne: Vec<life.Borne>, mut loads: Vec<(Vec<u8>, Vec<u8>)>, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let world = n.stage(note)
     let r = life.Round.of(view.turn)
     // So small, nobody sees who is before whom.
     let tiny = view.zoom < SEEN
     let all: Vec<(f32, u32, life.Sprite)> = []
     let somebody: Vec<life.Sprite> = []
+    let solid: Vec<(u64, life.Sprite, ui.Color)> = []
     for i in 0..n.walks {
         // Most are somewhere else, and are not even read.
         if !n.meets(note, i, view.x, view.y, view.x + view.wide, view.y + view.high) { continue }
@@ -832,7 +856,18 @@ priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now
         }
         if s.x < view.x - m || s.y < view.y - m || s.x > view.x + view.wide + m || s.y > view.y + view.high + m { continue }
         if s.cut.figure > 0u8 { somebody.push(s); continue }
+        let as_shape: Option<u64> = if s.flat || s.dusty { .None } else { life.borne_as(borne.view_of(), s.cut) }
+        if as_shape is .Some(k) {
+            // The cloth comes after what it hangs on, as in a world.
+            if borne[k].shape == CLOTH { let n = solid.len(); if n > 0u64 { solid[n - 1u64].2 = s.tint } }
+            else if borne[k].shape != WINDOWS { solid.push((k, s, PLAIN)) }
+            continue
+        }
         all.push((if tiny { 0.0 } else { r.on(s.x, s.y).1 }, i.to_u32(), s))
+    }
+    for (k, s, own) in solid {
+        let red = borne[k].shape >= RED
+        if s.tint.a < 0.998 && borne[k].faded != NONE { life.shape_record(mut loads[k].1, s, own, red, 1.0) } else { life.shape_record(mut loads[k].0, s, own, red, 1.0) }
     }
     if !tiny { life.give_way(mut somebody) }
     for s in somebody { life.put_one(mut crowd, s, scale, put) }

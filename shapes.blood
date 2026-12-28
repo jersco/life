@@ -190,7 +190,44 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
     let .Some(what) = s.of(sp.cut) else { return .Picture }
     if what == CLOTH { return .Cloth }
     if what == WINDOWS { return .Nothing }
-    .Shape(Stands { shape: what, sprite: i.to_u32(), own: ui.Color { r: 0.62, g: 0.58, b: 0.50, a: 1.0 } })
+    .Shape(Stands { shape: what, sprite: i.to_u32(), own: PLAIN })
+}
+
+/// Cloth that is nobody's.
+const PLAIN: ui.Color = ui.Color { r: 0.62, g: 0.58, b: 0.50, a: 1.0 }
+
+/// A cut that walks of a land show and that stands for a shape: whatever moves is as solid as what stands. The draws of the shape
+/// are written frame by frame, that of what is all there and that of what is faded.
+@derive(Copy)
+struct Borne { cut: u32, shape: u32, whole: u32 = 0xFFFF_FFFF, faded: u32 = 0xFFFF_FFFF }
+
+/// Adds the cuts of a world's walks that stand for shapes and are not there yet.
+fn bear(mut out: Vec<Borne>, s: Shapes, w: life.World) {
+    for one in w.walks { if !one.sprite.flat && !one.sprite.dusty { life.bear_one(mut out, s, one.sprite.cut) } }
+    if w.walks.len() > 0u64 { for cut in w.cuts { life.bear_one(mut out, s, cut) } }
+}
+priv fn bear_one(mut out: Vec<Borne>, s: Shapes, cut: life.Cut) {
+    if cut.w == 0u16 || cut.figure > 0u8 || life.borne_as(out.view_of(), cut) is .Some(_) { return }
+    if s.of(cut) is .Some(shape) { out.push(Borne { cut: life.key_of(cut), shape }) }
+}
+
+/// Which of `all` a cut is.
+fn borne_as(all: [Borne], cut: life.Cut) -> Option<u64> {
+    let key = life.key_of(cut)
+    for k in 0..all.len() { if all[k].cut == key { return .Some(k) } }
+    .None
+}
+
+/// The draws of what walks as a shape, all of a kind from one file: of what is all there, or of what is `faded`.
+fn borne_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, mut borne: Vec<Borne>, numbers: Vec<f32>, faded: bool) {
+    for k in 0..borne.len() {
+        if borne[k].shape >= WINDOWS { continue }
+        let i = (borne[k].shape & 0xFFFFu32).to_u64()
+        if faded { borne[k].faded = draws.len().to_u32() } else { borne[k].whole = draws.len().to_u32() }
+        // With one of no size, so that it has the numbers of a draw of somebody.
+        let nobody = Vec.filled<u8>(56u64, 0u8)
+        draws.push(ui.Draw { written: true, ..life.shape_draw(s, i, s.level(i, p.seen), ui.Kept.of(nobody.view_of()), numbers, faded, p.far) })
+    }
 }
 
 /// One draw for each file of a shape that somebody has, with fewer corners the smaller it is seen and the farther off the land

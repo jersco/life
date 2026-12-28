@@ -46,3 +46,17 @@ test "nothing at all is nothing to paint, and a block has a shadow" {
     // Twelve bytes a square; it covers some of the ground and not all of it.
     assert shade % 12u64 == 0u64 && shade > 12u64 * 10u64 && shade < 12u64 * 400u64
 }
+
+test "whatever moves by a cut that has a shape is that shape, once for all who do, and people are not" {
+    let (boat, cloth, dust) = (life.Cut { x: 10u16, y: 4u16, w: 8u16, h: 8u16, foot_x: 4i16, foot_y: 6i16 }, life.Cut { x: 11u16, y: 4u16, w: 8u16, h: 8u16, foot_x: 4i16, foot_y: 6i16 }, life.Cut { x: 12u16, y: 4u16, w: 8u16, h: 8u16, foot_x: 4i16, foot_y: 6i16 })
+    let shapes = life.Shapes.new("asset:stuffs.webp", 256u32, 1u32, 1u32, 1u32)
+    shapes.shape(boat, "boat")
+    shapes.cloth(cloth)
+    shapes.done()
+    let world = life.World { wide: 100.0, high: 100.0, cuts: [boat, cloth, dust, life.Cut { figure: 1u8, ..boat }] }
+    for k in 0..4u64 { for _ in 0..2u64 { world.walks.push(life.Walk { sprite: life.Sprite { cut: world.cuts[k], x: 5.0, y: 5.0 }, to_x: 9.0, to_y: 5.0, secs: 1.0, first: k.to_u32(), steps: 1u32 }) } }
+    let borne: Vec<life.Borne> = []
+    life.bear(mut borne, shapes, world)
+    assert borne.len() == 2u64 && borne[0].shape == 0u32 && borne[1].shape == life.CLOTH
+    assert life.borne_as(borne.view_of(), boat) == .Some(0u64) && life.borne_as(borne.view_of(), dust) is .None
+}

@@ -37,7 +37,7 @@ struct Corner {
     @location(5) p: vec4<i32>,  // i16: in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
     @location(6) n: vec4<f32>,  // snorm8, the last how open the sky is
     @location(7) uv: vec2<i32>, // i16: over 2048
-    @location(8) b: vec4<u32>,  // u8: of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth, 4 fire, 8 metal, 16 a leaf, how bright that is, or how the sun reaches it at the other quarters (`quarter_sun`); 32, 64, 128 a crop (crops.part.wgsl)
+    @location(8) b: vec4<u32>,  // u8: of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth (with 8 what is sewn on it, in its own colours), 4 fire, 8 metal, 16 a leaf (with 8 a blade of grass), how bright that is, or how the sun reaches it at the other quarters (`quarter_sun`); 32, 64, 128 a crop (crops.part.wgsl)
 }
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -129,7 +129,7 @@ fn vs(s_: Solid, shape: Corner) -> Varying {
     let leaf = (c.b.z & 240u) == 16u;
     if (grows) {
         let by = turned_by(s.place.xy);
-        p = in_wind(turned_so(p, by) * grown_to(s.more.x, numbers.more.x), s.place.xy, leaf);
+        p = in_wind(turned_so(p, by) * grown_to(s.more.x, numbers.more.x), s.place.xy, leaf, leaf && (c.b.z & 8u) != 0u);
         n = turned_so(n, by);
     }
     let piece = u32(c.p.w);
@@ -289,7 +289,7 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     if (is_crop(v.what.y)) {
         own = crop_tone(v.what.y, v.uv, v.world, f32(v.what.z), n);
     } else {
-        if ((v.what.y & 2u) != 0u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
+        if ((v.what.y & 10u) == 2u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
         if (leaf) { own = leaf_tone(v.tint.rgb, v.dark.y, raw.g * 18.0) * (0.42 + 0.66 * clamp(v.n.w, 0.0, 1.0)); }
         else { own *= v.tint.rgb; }
     }
@@ -336,7 +336,7 @@ fn shone(v: Varying, own: vec3<f32>, raw: vec3<f32>, n: vec3<f32>, open: f32, su
     let away = 1.0 - max(dot(n, eye), 0.0);
     let away2 = away * away;
     let turned = away2 * away2;
-    let metal = select(0.0, 1.0, (v.what.y & 9u) != 0u);
+    let metal = select(0.0, 1.0, (v.what.y & 9u) != 0u && (v.what.y & 2u) == 0u && !leaf);
     light += numbers.sky.rgb * turned * (0.10 + 0.5 * metal) * open;
     if (sun_ > 0.0 && face >= 0.001) {
         let half_ = normalize(eye + sun_dir);
