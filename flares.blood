@@ -1,12 +1,14 @@
-/// Light that is thrown, laid and raised on a land: bolts that burst where they strike, domes, circles on the ground and
-/// wisps. Each is said once and goes by the clock from then on, again and again if it has an `every`, so that a hundred
+/// Light that is thrown, laid and raised on a land: bolts that burst where they strike, domes, circles on the ground,
+/// wisps, and what a blow leaves in the air. Each is said once and goes by the clock from then on, again and again if it has an `every`, so that a hundred
 /// cost nothing between two draws. Worked out for every pixel, as `life.Flame` is.
 namespace life
 
 /// What a flare is: a `Bolt` flies from its place to the other and bursts there; a `Dome` stands over a place; a `Circle`
-/// lies on the ground about it, with motes going up; `Wisps` wind up out of the ground, or down into it with `sinks`.
+/// lies on the ground about it, with motes going up; `Wisps` wind up out of the ground. A `Sweep` is the way of an edge
+/// through the air about its place (`Flare.sweep`); a `Shock` runs off over the ground, which cracks; a `Spray` is drops
+/// thrown from its place toward the other, which do not shine; `Fury` burns about whoever stands there.
 @derive(Copy, Eq)
-pub enum Glare { Bolt, Dome, Circle, Wisps }
+pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury }
 
 @derive(Copy)
 pub struct Flare {
@@ -32,6 +34,13 @@ pub struct Flare {
     pub tint: ui.Color = ui.Color { r: 1.0, g: 0.45, b: 0.12, a: 1.0 }
 }
 
+/// The way an edge goes about the place of `f`: from the angle `start` over the ground (0 to the right, on toward the
+/// viewer, in radians) `far` round. `flat` is how much of the depth of its plane is seen, 0.5 for one that lies over the
+/// ground and 1 for one that stands up before the viewer; `roll` tips it on the screen.
+pub fn Flare.sweep(f: life.Flare, start: f32, far: f32, flat: f32 = 0.5, roll: f32 = 0.0) -> life.Flare {
+    life.Flare { glare: .Sweep, to_x: start, to_y: far, to_lift: flat, spread: roll, ..f }
+}
+
 /// The clock of shaders goes round once an hour. What comes again does so smoothly over that when its `every` is a part
 /// of an hour.
 priv const HOUR: f64 = 3600.0
@@ -40,7 +49,7 @@ priv const HOUR: f64 = 3600.0
 fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
     let out: Vec<u8> = Vec.with_capacity<u8>(flares.len() * 64u64)
     for f in flares {
-        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0 }
+        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0 }
         let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
         for x in [f.x, f.y, f.lift, kind, f.to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
     }

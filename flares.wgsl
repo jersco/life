@@ -1,10 +1,11 @@
 // Light that is thrown, laid and raised: each is a plate before the eye on which it is worked out. One record goes through
 // its whole life by the clock, and begins again if it is to.
 struct Flare {
-    @location(0) at: vec4<f32>,   // where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps
-    @location(1) to: vec4<f32>,   // where a bolt strikes, how far lifted; how large it is in points
+    @location(0) at: vec4<f32>,   // where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury
+    @location(1) to: vec4<f32>,   // where a bolt strikes or a spray goes, how far lifted (a sweep: the angle it begins at, how far round it goes, how
+                                  // much of the depth of its plane is seen); how large it is in points
     @location(2) when: vec4<f32>, // from when on, after how long again (0: never), how long it lasts, which it is
-    @location(3) tint: vec4<f32>, // its colour; how far off a bolt may strike
+    @location(3) tint: vec4<f32>, // its colour; how far off a bolt may strike (a sweep: how its plane is rolled)
 }
 
 struct Numbers {
@@ -24,6 +25,7 @@ struct Varying {
     @location(1) @interpolate(flat) how: vec4<f32>,  // what it is (4: a bolt that has struck), how far through its life, which it is, how strong
     @location(2) @interpolate(flat) tint: vec3<f32>,
     @location(3) on: vec2<f32>,  // on the screen
+    @location(4) @interpolate(flat) more: vec4<f32>, // a sweep's four numbers; the way a spray goes
 }
 
 const BURST: f32 = 0.70; // how long a bolt burns where it struck, in seconds
@@ -61,6 +63,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     var ahead = vec2<f32>(1.0, 0.0);
     var how = vec4<f32>(f32(kind), gone / flare.when.z, flare.when.w + turn * 0.37, 1.0);
     var reach = size;
+    var more = vec4<f32>(0.0);
     if (kind == 0) {
         let off = (vec2<f32>(dice(vec2<f32>(turn + 3.0, flare.when.w * 91.0)), dice(vec2<f32>(turn + 11.0, flare.when.w * 57.0))) - 0.5) * 2.0 * flare.tint.w;
         let end = flare.to.xyz + vec3<f32>(off.x, off.y * 0.5, 0.0);
@@ -86,9 +89,26 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
         p = corner * vec2<f32>(1.08, 0.80) + vec2<f32>(0.0, 0.27);
     } else if (kind == 2) {
         p = corner * vec2<f32>(1.05, 0.80) + vec2<f32>(0.0, 0.26);
+    } else if (kind == 5) {
+        // Its angle is one on the ground, so it goes round with the camera.
+        let far = spot.xy + vec2<f32>(cos(flare.to.x), sin(flare.to.x) * LOW) * 10.0;
+        let way = on_screen(far) - on_screen(spot.xy);
+        more = vec4<f32>(atan2(way.y / LOW, way.x), flare.to.y, flare.to.z, flare.tint.w);
+        p = corner * 1.06;
+    } else if (kind == 6) {
+        p = corner * vec2<f32>(1.05, 0.85) + vec2<f32>(0.0, 0.30);
+    } else if (kind == 7) {
+        let way = on_screen(flare.to.xy) - on_screen(spot.xy);
+        more = vec4<f32>(way / max(length(way), 0.001), 0.0, 0.0);
+        p = corner * vec2<f32>(1.1, 1.0);
+    } else if (kind == 8) {
+        p = corner * vec2<f32>(0.72, 0.78) + vec2<f32>(0.0, 0.50);
     } else {
         p = corner * vec2<f32>(0.55, 0.60) + vec2<f32>(0.0, 0.52);
     }
+    out.more = more;
+    // What is there for good is in the middle of its life, and comes in at once.
+    if (flare.when.z > 600.0) { how.y = 0.5; }
     let foot = on_screen(spot.xy) - vec2<f32>(0.0, spot.z * door.zoom);
     if (beside(foot, reach * 5.0)) { out.position = nowhere(); return out; }
     var q = vec2<f32>(p.x, -p.y);
@@ -101,7 +121,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     // What stands about it is in the light, not before it.
     let before = select(10.0, size * 0.9, kind == 1);
     out.position.z = clamp(how_deep(spot.xy, spot.z) - before / how_far(), 0.001, 0.999);
-    if (kind == 2) { out.position.z = clamp(how_deep(spot.xy, spot.z) - 1.0 / how_far(), 0.001, 0.999); }
+    if (kind == 2 || kind == 6) { out.position.z = clamp(how_deep(spot.xy, spot.z) - 1.0 / how_far(), 0.001, 0.999); }
     return out;
 }
 
@@ -224,6 +244,85 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             let s = vec2<f32>(cos(own + clock * 0.3) * far, sin(own + clock * 0.3) * far * LOW + life_ * 0.85);
             let d = (p - s) * vec2<f32>(1.0, 0.34);
             much += smoothstep(0.034, 0.004, length(d)) * sin(life_ * 3.14159) * 1.3;
+        }
+        much *= on;
+    } else if (kind == 5) {
+        // The way an edge has gone through the air: bright where it is, thinner and darker the longer ago it was there.
+        let c = cos(v.more.w);
+        let s = sin(v.more.w);
+        let q = vec2<f32>(p.x * c + p.y * s, p.y * c - p.x * s);
+        let g = vec2<f32>(q.x, -q.y / max(v.more.z, 0.05));
+        let r = length(g);
+        let far = abs(v.more.y);
+        let on = smoothstep(0.0, 0.55, t);
+        let head = v.more.x + v.more.y * on;
+        let behind = fract((head - atan2(g.y, g.x)) * sign(v.more.y) / 6.2831853) * 6.2831853;
+        let come = min(far * on, 2.6);
+        let k = clamp(behind / max(come, 0.001), 0.0, 1.0);
+        let within_ = step(behind, come);
+        let thin = pow(1.0 - k, 1.4);
+        let rag = soft(vec2<f32>(behind * 3.0 + seed * 9.0, r * 14.0));
+        let band = smoothstep(1.0 - 0.52 * thin - 0.02, 0.97, r) * (1.0 - smoothstep(0.97, 1.01, r));
+        let edge = line_(r, 0.96, 0.02 + 0.03 * thin) * thin;
+        much = within_ * (band * band * thin * (0.55 + 0.75 * rag) + edge * 1.25) * (1.0 - smoothstep(0.55, 1.0, t));
+        solid_ = much * 0.35;
+    } else if (kind == 6) {
+        // Something heavy has come down: a ring that runs off over the ground, cracks that glow and go out, stones.
+        let g = vec2<f32>(p.x, p.y / LOW);
+        let r = length(g);
+        let a = atan2(g.y, g.x);
+        let out_ = 1.0 - pow(1.0 - t, 3.0);
+        let low = step(-1.0, p.y);
+        much = (line_(r, 0.95 * out_, 0.035 + 0.05 * t) * pow(1.0 - t, 1.3) + 0.5 * pow(max(1.0 - r / max(out_, 0.05), 0.0), 1.5) * pow(1.0 - t, 4.0)) * low;
+        let bent = a + (soft(vec2<f32>(r * 7.0, seed * 13.0)) - 0.5) * 0.7;
+        let own = floor(bent * 1.4323945 + seed * 5.0);
+        let off = abs(fract(bent * 1.4323945 + seed * 5.0) - 0.5) * r;
+        let long = (0.45 + 0.45 * dice(vec2<f32>(own, seed * 17.0))) * min(out_ * 1.6, 1.0);
+        much += smoothstep(0.035, 0.006, off) * step(r, long) * (1.0 - r / max(long, 0.01) * 0.6) * pow(1.0 - t, 1.6) * 1.1;
+        for (var k = 0; k < 8; k++) {
+            let turn = f32(k) * 0.7853982 + seed * 9.0;
+            let far = 0.35 + 0.5 * dice(vec2<f32>(f32(k), seed * 7.0));
+            let up = 0.9 + 0.8 * dice(vec2<f32>(f32(k), seed * 3.0 + 5.0));
+            let s = vec2<f32>(cos(turn) * far * t * 1.4, sin(turn) * far * t * 1.4 * LOW + up * t * (1.0 - t) * 1.5);
+            let there = smoothstep(0.030, 0.016, length(p - s)) * (1.0 - smoothstep(0.75, 1.0, t));
+            solid_ = max(solid_, there * 0.9);
+        }
+    } else if (kind == 7) {
+        // Drops that a blow throws: they are what they are, and do not shine.
+        var there = 0.0;
+        for (var k = 0; k < 14; k++) {
+            let own = vec2<f32>(f32(k) * 1.7, seed * 37.0 + 1.0);
+            let speed = 0.45 + 0.95 * dice(own);
+            let aside = (dice(own + 7.0) - 0.5) * 1.5;
+            let way = vec2<f32>(v.more.x - v.more.y * aside, v.more.y + v.more.x * aside);
+            let u = t * 0.95;
+            let s = vec2<f32>(way.x, -way.y) * speed * u + vec2<f32>(0.0, (0.75 + 0.5 * dice(own + 3.0)) * u - 2.1 * u * u);
+            let go = normalize(vec2<f32>(way.x * speed, -way.y * speed + 0.9 - 4.2 * u) + vec2<f32>(0.0001, 0.0));
+            let d = p - s;
+            let long = dot(d, go);
+            let thick = mix(0.055, 0.018, dice(own + 5.0)) * (1.0 - 0.5 * t);
+            there = max(there, smoothstep(1.0, 0.55, length(vec2<f32>(long / 2.2, dot(d, vec2<f32>(-go.y, go.x)))) / thick));
+        }
+        let mist = pow(max(1.0 - length(p - vec2<f32>(v.more.x, -v.more.y) * 0.18) / 0.34, 0.0), 1.5) * soft(p * 9.0 + seed) * pow(1.0 - t, 5.0);
+        let on = max(there * (1.0 - smoothstep(0.75, 1.0, t)), mist * 1.1);
+        if (on <= 0.004) { return vec4<f32>(0.0); }
+        return vec4<f32>(v.tint * mix(1.0, 0.42, night) * on, on * 0.95) * door_cover(v.on);
+    } else if (kind == 8) {
+        // Whoever is in it burns without being burnt: tongues that go up about them, a ring at their feet, sparks.
+        let on = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.88, 1.0, t));
+        let up = clamp(p.y, 0.0, 1.3);
+        let x = p.x / (0.34 + 0.10 * up);
+        let roll = soft(vec2<f32>(p.x * 6.0 + seed * 9.0, p.y * 3.6 - clock * 3.4)) * 0.62 + soft(vec2<f32>(p.x * 13.0, p.y * 8.0 - clock * 5.6 + seed)) * 0.38;
+        let shell = exp(-(abs(x) - 0.72) * (abs(x) - 0.72) * 7.0) + 0.16;
+        let tongue = smoothstep(0.42, 0.95, roll + 0.42 - up * 0.62) * shell * step(0.0, p.y) * (1.0 - smoothstep(1.0, 1.7, abs(x)));
+        let r = length(vec2<f32>(p.x, p.y / LOW));
+        let beat_ = 0.75 + 0.25 * sin(clock * 9.0 + seed * 6.0);
+        much = tongue * 0.46 + line_(r, 0.44, 0.04) * 0.40 * beat_ + 0.10 * max(1.0 - r / 0.62, 0.0) * beat_;
+        for (var k = 0; k < 7; k++) {
+            let own = f32(k) * 2.39996 + seed * 5.0;
+            let life_ = fract(clock * (0.8 + 0.13 * f32(k % 3)) + f32(k) * 0.41);
+            let s = vec2<f32>(sin(own + clock * 1.6) * (0.36 - 0.10 * life_), life_ * 1.15);
+            much += smoothstep(0.022, 0.004, length((p - s) * vec2<f32>(1.0, 0.5))) * (1.0 - life_) * 1.4;
         }
         much *= on;
     } else {

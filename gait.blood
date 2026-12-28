@@ -52,7 +52,7 @@ pub fn way(dx: f32, dy: f32) -> f32 {
 }
 
 /// The shorter way round from one way to another.
-priv fn round_from(from: f32, to: f32) -> f32 {
+pub fn round_from(from: f32, to: f32) -> f32 {
     let d = (to - from) / ROUND_ABOUT
     (d - std.f32.floor(d + 0.5)) * ROUND_ABOUT
 }
