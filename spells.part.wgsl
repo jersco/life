@@ -122,7 +122,7 @@ fn through_puff(p: vec2<f32>, t: f32, seed: f32, n: f32, first: f32, side: vec2<
         let hides = 1.0 - exp(-thick * step_ * 3.4);
         let look = clamp(dot(q.xy, sun) * 0.45 + q.z * 0.45 + torn * 0.9, -1.0, 1.0);
         // The light of the hour, from the sun's side and out of the sky, and that of fires from below.
-        let lit = numbers.sun.rgb * (0.55 + 0.45 * look) + numbers.sky.rgb * (0.90 + 0.25 * look) + lamps * (1.20 - 0.35 * look);
+        let lit = numbers.sun.rgb * (0.55 + 0.45 * look) + numbers.sky.rgb * (0.90 + 0.25 * look) + lamps * (0.30 - 0.10 * look);
         out += vec4<f32>(as_seen(dust * lit), 1.0) * hides * through;
         through *= 1.0 - hides;
     }
