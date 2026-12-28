@@ -12,6 +12,8 @@ pub struct Body {
     pub vy: f32 = 0.0
     /// How far from its middle others keep.
     pub wide: f32 = 0.2
+    /// How hard it is to push: of two that are in each other's way the lighter gives more.
+    pub weight: f32 = 1.0
     /// It stays where it is, and others go round it.
     pub firm: bool = false
     /// Nobody minds it any more.
@@ -19,8 +21,8 @@ pub struct Body {
 }
 
 /// Squares, one long, that nobody goes into: `solid` has a row of `wide` after the other from the square whose middle is
-/// `left`, `top`.
-pub struct Blocks { pub left: i64 = 0, pub top: i64 = 0, pub wide: u64 = 0, pub solid: Vec<bool> = [] }
+/// `left`, `top`. `posts` are round things that stand among them: where their middle is and how thick they are.
+pub struct Blocks { pub left: i64 = 0, pub top: i64 = 0, pub wide: u64 = 0, pub solid: Vec<bool> = [], pub posts: Vec<(f32, f32, f32)> = [] }
 
 pub fn Blocks.at(b: life.Blocks, x: i64, y: i64) -> bool {
     let (i, j) = (x - b.left, y - b.top)
@@ -56,7 +58,8 @@ pub fn go_on(mut all: Vec<life.Body>, wants: Vec<(f32, f32)>, secs: f32, blocks:
             // Two on the same spot part by their numbers.
             let (ux, uy) = if far > 0.001 { (dx / far, dy / far) } else { (std.f32.cos(i.to_f32()), std.f32.sin(i.to_f32())) }
             let push = (room - far) * soft
-            let (mine, theirs): (f32, f32) = if all[i].firm { (0.0, 2.0) } else if all[k].firm { (2.0, 0.0) } else { (1.0, 1.0) }
+            let share = 2.0 * all[k].weight / (all[i].weight + all[k].weight)
+            let (mine, theirs): (f32, f32) = if all[i].firm { (0.0, 2.0) } else if all[k].firm { (2.0, 0.0) } else { (share, 2.0 - share) }
             all[i].x -= ux * push * mine
             all[i].y -= uy * push * mine
             all[k].x += ux * push * theirs
@@ -79,14 +82,118 @@ priv fn keep_out(mut b: life.Body, blocks: life.Blocks) {
             let far = 0.5 - (ox * dx.to_f32() + oy * dy.to_f32())
             if far < best { best = far; nx = if dx == 0i64 { b.x } else { cx + dx.to_f32() * 0.52 }; ny = if dy == 0i64 { b.y } else { cy + dy.to_f32() * 0.52 } }
         }
+        if nx != b.x { b.vx = 0.0 }
+        if ny != b.y { b.vy = 0.0 }
         b.x = nx
         b.y = ny
         return
     }
     // Not with half of it in the next square either.
     let near = 0.5 - b.wide * 0.6
-    if ox > near && blocks.at(sx + 1i64, sy) { b.x = cx + near }
-    if ox < 0.0 - near && blocks.at(sx - 1i64, sy) { b.x = cx - near }
-    if oy > near && blocks.at(sx, sy + 1i64) { b.y = cy + near }
-    if oy < 0.0 - near && blocks.at(sx, sy - 1i64) { b.y = cy - near }
+    // Whoever comes up against something goes along it, and no longer into it.
+    if ox > near && blocks.at(sx + 1i64, sy) { b.x = cx + near; b.vx = std.num.min<f32>(b.vx, 0.0) }
+    if ox < 0.0 - near && blocks.at(sx - 1i64, sy) { b.x = cx - near; b.vx = std.num.max<f32>(b.vx, 0.0) }
+    if oy > near && blocks.at(sx, sy + 1i64) { b.y = cy + near; b.vy = std.num.min<f32>(b.vy, 0.0) }
+    if oy < 0.0 - near && blocks.at(sx, sy - 1i64) { b.y = cy - near; b.vy = std.num.max<f32>(b.vy, 0.0) }
+    for (px, py, thick) in blocks.posts {
+        let (dx, dy) = (b.x - px, b.y - py)
+        let room = thick + b.wide * 0.6
+        let far = std.f32.sqrt(dx * dx + dy * dy)
+        if far >= room || far < 0.001 { continue }
+        let (ux, uy) = (dx / far, dy / far)
+        b.x = px + ux * room
+        b.y = py + uy * room
+        let into = b.vx * ux + b.vy * uy
+        if into < 0.0 { b.vx -= ux * into; b.vy -= uy * into }
+    }
+}
+
+/// Whether somebody `wide` can go straight from one place to another.
+pub fn Blocks.clear(b: life.Blocks, x: f32, y: f32, to_x: f32, to_y: f32, wide: f32) -> bool {
+    let (dx, dy) = (to_x - x, to_y - y)
+    let far = std.f32.sqrt(dx * dx + dy * dy)
+    if far < 0.01 { return true }
+    let (ux, uy) = (dx / far, dy / far)
+    let steps = (far / 0.22).to_u64() + 1u64
+    for i in 0..steps + 1u64 {
+        let t = far * i.to_f32() / steps.to_f32()
+        for side in [-0.6f32, 0.6] {
+            let (px, py) = (x + ux * t - uy * wide * side, y + uy * t + ux * wide * side)
+            if b.at(std.f32.floor(px + 0.5).to_i64(), std.f32.floor(py + 0.5).to_i64()) { return false }
+        }
+    }
+    for (px, py, thick) in b.posts {
+        let t = std.num.clamp<f32>((px - x) * ux + (py - y) * uy, 0.0, far)
+        let (ox, oy) = (x + ux * t - px, y + uy * t - py)
+        let room = thick + wide * 0.6
+        // One they stand at already does not count: they are let go of it whichever way they take.
+        if ox * ox + oy * oy < room * room * 0.9 && t > 0.05 { return false }
+    }
+    true
+}
+
+/// The ways from one place over the open squares: how long each is, and from which square one comes.
+pub struct Ways { x: f32, y: f32, far: Vec<f32>, from: Vec<u64> }
+priv const NO_WAY: f32 = 1.0e9
+
+/// All the ways that lead from `x`, `y`, no farther than the squares go.
+pub fn Blocks.ways(b: life.Blocks, x: f32, y: f32) -> life.Ways {
+    let n = b.solid.len()
+    let out = life.Ways { x, y, far: [NO_WAY for _ in 0..n], from: [n for _ in 0..n] }
+    let (i, j) = (std.f32.floor(x + 0.5).to_i64() - b.left, std.f32.floor(y + 0.5).to_i64() - b.top)
+    let wide = b.wide.to_i64()
+    if b.wide == 0u64 || i < 0i64 || j < 0i64 || i >= wide || j * wide + i >= n.to_i64() { return out }
+    let costs: Vec<f32> = [1.0f32 for _ in 0..n]
+    for (px, py, _) in b.posts {
+        let (pi, pj) = (std.f32.floor(px + 0.5).to_i64() - b.left, std.f32.floor(py + 0.5).to_i64() - b.top)
+        if pi >= 0i64 && pj >= 0i64 && pi < wide && pj * wide + pi < n.to_i64() { costs[(pj * wide + pi).to_u64()] += 0.35 }
+    }
+    let first = (j * wide + i).to_u64()
+    out.far[first] = 0.0
+    out.from[first] = first
+    let queue: Vec<u64> = [first]
+    let head = 0u64
+    while head < queue.len() {
+        let at = queue[head]
+        head += 1u64
+        let (cx, cy) = ((at % b.wide).to_i64(), (at / b.wide).to_i64())
+        for (dx, dy) in [(1i64, 0i64), (-1i64, 0i64), (0i64, 1i64), (0i64, -1i64), (1i64, 1i64), (1i64, -1i64), (-1i64, 1i64), (-1i64, -1i64)] {
+            let (nx, ny) = (cx + dx, cy + dy)
+            if nx < 0i64 || ny < 0i64 || nx >= wide || ny * wide + nx >= n.to_i64() { continue }
+            let to = (ny * wide + nx).to_u64()
+            if b.solid[to] { continue }
+            // Nobody squeezes between two corners.
+            if dx != 0i64 && dy != 0i64 && (b.solid[(cy * wide + nx).to_u64()] || b.solid[(ny * wide + cx).to_u64()]) { continue }
+            let far = out.far[at] + (if dx != 0i64 && dy != 0i64 { 1.4142f32 } else { 1.0 }) * costs[to]
+            if far + 0.001 < out.far[to] { out.far[to] = far; out.from[to] = at; queue.push(to) }
+        }
+    }
+    out
+}
+
+/// How far it is to a place by such a way; none when no way leads there.
+pub fn Ways.long(w: life.Ways, b: life.Blocks, x: f32, y: f32) -> Option<f32> {
+    let (i, j) = (std.f32.floor(x + 0.5).to_i64() - b.left, std.f32.floor(y + 0.5).to_i64() - b.top)
+    if i < 0i64 || j < 0i64 || i >= b.wide.to_i64() { return .None }
+    let k = j.to_u64() * b.wide + i.to_u64()
+    if k >= w.far.len() || w.far[k] >= NO_WAY { return .None }
+    // By squares it is never quite as short as it is on foot.
+    let (dx, dy) = (x - w.x, y - w.y)
+    .Some(std.num.max<f32>(w.far[k] * 0.96 - 0.4, std.f32.sqrt(dx * dx + dy * dy)))
+}
+
+/// Where somebody `wide` who is bound for a place goes first: as far along the way as they can go straight.
+pub fn Ways.first(w: life.Ways, b: life.Blocks, x: f32, y: f32, wide: f32) -> (f32, f32) {
+    if b.wide == 0u64 || b.clear(w.x, w.y, x, y, wide) { return (x, y) }
+    let (i, j) = (std.f32.floor(x + 0.5).to_i64() - b.left, std.f32.floor(y + 0.5).to_i64() - b.top)
+    if i < 0i64 || j < 0i64 || i >= b.wide.to_i64() { return (x, y) }
+    let k = j.to_u64() * b.wide + i.to_u64()
+    if k >= w.far.len() || w.far[k] >= NO_WAY { return (x, y) }
+    for _ in 0..w.far.len() {
+        let (cx, cy) = ((b.left + (k % b.wide).to_i64()).to_f32(), (b.top + (k / b.wide).to_i64()).to_f32())
+        let before = w.from[k]
+        if before == k || w.from[before] == before || b.clear(w.x, w.y, cx, cy, wide) { return (cx, cy) }
+        k = before
+    }
+    (x, y)
 }

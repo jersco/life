@@ -8,9 +8,26 @@ namespace life
 /// through the air about its place (`Flare.sweep`); a `Shock` runs off over the ground, which cracks; a `Spray` is drops
 /// thrown from its place toward the other, which do not shine; `Fury` burns about whoever stands there; `Embers` are let
 /// go by a fire and carried off by the wind. An `Arrow`, `size` long, flies high and sticks where it comes down for as many
-/// seconds as its `spread` says.
+/// seconds as its `spread` says. A `Pool` lies on the ground, wet and dark, `spread` times as long as wide toward its other
+/// place, and spreads out in `to_lift` seconds; a `Puff` is dust or smoke that swells on its way to its other place and
+/// thins out; a `Drop` is one thing that flies, `size` thick, drawn from where it is back to its other place: whoever says
+/// it anew for each picture says where it is (`life.Live`). With a `spread` it is a splinter and not wet. A `Blaze` is one
+/// great burst of fire on the ground, `size` to each side: white, then orange, then embers in black smoke that climbs and
+/// thins out; 2.9 seconds are its natural time. A `Flash` is the light of it on the ground. A `Burn` is a fire left behind,
+/// about `size` high, that catches, burns for its `secs` and goes out. A `Shaft` is an arrow with its head at its place and
+/// its tail at the other, a streak of `spread` of its own lengths behind it, seen as far as the red of its tint says; a
+/// `Comet` is something on fire at its place that comes from the other. Both are said anew for each picture, as a `Drop` is.
+///
+/// Of spells (the book is baked by scripts/arcana.mjs): a `Circle` is one of six that are drawn, which one its `spread` says (0
+/// an eye in a sun, 1 a flame, 2 a shield, 3 a skull, 4 a flake, 5 three bolts); `Wisps` are light that winds up about a
+/// place, as high as their `size`. A `Wraith` is a spirit half as high as its `size` that goes to its other place; an `Orb`
+/// is light drawn into a ball; a `Stroke` is lightning from its place to the other, `spread` bright; a `Mark` lies on the
+/// ground, frost that grows there, or with a `spread` of 1 the burn that lightning leaves; `Ice` is a nest of spikes that
+/// shoot up, `size` high, stand and sink again. A `Gauge` shows how much is left of somebody, `size` to each side, from
+/// green over yellow and orange to red: `to_x` is what is left, `to_y` where it comes from (0 to 1), `to_lift` how much it
+/// lights up, its tint that of its frame and `spread` how much of it is seen.
 @derive(Copy, Eq)
-pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury, Embers, Arrow }
+pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury, Embers, Arrow, Pool, Puff, Drop, Blaze, Flash, Burn, Shaft, Comet, Wraith, Orb, Stroke, Mark, Ice, Gauge }
 
 @derive(Copy)
 pub struct Flare {
@@ -51,7 +68,7 @@ priv const HOUR: f64 = 3600.0
 fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity<u8>(flares.len() * 64u64)
     for f in flares {
-        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0 }
+        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0, .Pool => 11.0, .Puff => 12.0, .Drop => 13.0, .Blaze => 14.0, .Flash => 15.0, .Burn => 16.0, .Shaft => 17.0, .Comet => 18.0, .Wraith => 19.0, .Orb => 20.0, .Stroke => 21.0, .Mark => 22.0, .Ice => 23.0, .Gauge => 24.0 }
         let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
         for x in [f.x, f.y, f.lift, kind, f.to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
     }
@@ -61,7 +78,7 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
 /// The draw of the flares of a land: light upon what is there, that hides nothing.
 fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
     let out = life.flare_records(flares)
-    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), numbers: light.numbers(), sheer: true }
+    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.flame_book(), life.burst_book(), life.arcana_book(), life.ice_book()], numbers: light.numbers(), sheer: true }
 }
 
 /// A box that shows `flares` in a world `wide` by `high` under `camera`, for what flies over a picture. It takes no taps.

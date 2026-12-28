@@ -22,6 +22,8 @@ pub struct Shapes {
     across: u32 = 1
     down: u32 = 1
     stuffs: u32 = 0
+    /// Which of them break in blocks, as what is laid of stone does: the others splinter and burn (`Answer.Breaks`). Of the first 96.
+    pub blocks: Vec<u32> = []
     /// By place in the sheet, in order: where the cut is, and which shape it is (or what else).
     cuts: Vec<(u32, u32)> = []
 }
@@ -65,6 +67,13 @@ pub fn Shapes.windows(mut s: Shapes, cut: life.Cut) { s.cuts.push((life.key_of(c
 /// Call it when all are given.
 pub fn Shapes.done(mut s: Shapes) { s.cuts.sort_by({ a, b => if a.0 < b.0 { std.Ordering.Less } else if a.0 > b.0 { std.Ordering.Greater } else { std.Ordering.Equal } }) }
 
+/// `Shapes.blocks` as the shader has them, 24 to a number.
+priv fn Shapes.block_bits(s: Shapes) -> [f32; 4] {
+    let bits: [u32; 4] = [0u32; 4]
+    for b in s.blocks { if b < 96u32 { let k = (b / 24u32).to_u64(); bits[k] = bits[k] | (1u32 << (b % 24u32)) } }
+    [bits[0u64].to_f32(), bits[1u64].to_f32(), bits[2u64].to_f32(), bits[3u64].to_f32()]
+}
+
 /// What a cut stands for.
 @budget(max_heap_allocs: 0)
 pub fn Shapes.of(s: Shapes, cut: life.Cut) -> Option<u32> {
@@ -88,29 +97,35 @@ priv const NEAR: f32 = 0.8
 
 priv fn halved(c: f32) -> f32 { std.num.min<f32>(c * 0.5, 1.0) }
 
+/// How much of a shape is gone, from 0 to 2, as a whole number up to 200.
+priv fn hundredths(share: f32) -> f32 { std.f32.floor(std.num.clamp<f32>(share, 0.0, 2.0) * 100.0 + 0.5) }
+
 fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left: f32) {
     let way = match s.moves { .Not => 0.0f32, .Together => 1.0f32, .Apart => 2.0f32, .Down => 3.0f32 }
     for x in [s.x, s.y, s.lift, s.size, s.begun, s.spread, way, s.ahead] { out.push_u32_le(x.to_bits()) }
     let t = s.tint
     out.push_u32_le(life.bytes_of_color(ui.Color { r: life.halved(t.r), g: life.halved(t.g), b: life.halved(t.b), a: t.a * left }))
     out.push_u32_le(life.bytes_of_color(ui.Color { a: std.num.min<f32>(s.dark / 2.5, 1.0), ..own }))
-    let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y) } }
+    let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
+        // How much was gone and is to be, both in one number.
+        .Breaks(was, is, high) => (if s.glows { 7.0f32 } else { 6.0f32 }, life.hundredths(was) + 256.0 * life.hundredths(is), high) } }
     // What sways is grown, and may be left out from afar: leaves.part.wgsl.
     let kind: f32 = if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
     for x in [kind, answers, across, down] { out.push_u32_le(x.to_bits()) }
 }
 
-/// The records of what is to be drawn, by shape: what is whole, what may be cut open or comes apart, and what is faded.
+/// The records of what is to be drawn, by shape: what is whole, what may be cut open or comes apart, what is faded, and
+/// what is broken, so that one sees its insides.
 /// `has` says which stand anywhere on the land, `far` how far off it is made for (`Show.far`).
-struct Piles { whole: Vec<Vec<u8>> = [], cut: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [], has: Vec<bool> = [], far: f32 = 1.0 }
+struct Piles { whole: Vec<Vec<u8>> = [], cut: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [], broken: Vec<Vec<u8>> = [], has: Vec<bool> = [], far: f32 = 1.0 }
 
 fn Piles.new(s: Shapes, far: f32 = 1.0) -> Piles {
     let n = s.names.len()
-    Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), has: Vec.filled<bool>(n, false), far }
+    Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), broken: life.piles_of(n), has: Vec.filled<bool>(n, false), far }
 }
 
 /// See `life.paired`.
-fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { life.paired(mut p.whole[i], 56u64); life.paired(mut p.cut[i], 56u64); life.paired(mut p.faded[i], 56u64) } }
+fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { life.paired(mut p.whole[i], 56u64); life.paired(mut p.cut[i], 56u64); life.paired(mut p.faded[i], 56u64); life.paired(mut p.broken[i], 56u64) } }
 
 /// `spot` says that somebody whom nothing may hide could stand behind it.
 fn Piles.put(mut p: Piles, w: life.World, one: Stands, left: f32, spot: bool) {
@@ -118,7 +133,8 @@ fn Piles.put(mut p: Piles, w: life.World, one: Stands, left: f32, spot: bool) {
     let at = (one.shape & 0xFFFFu32).to_u64()
     let s = w.sprites[one.sprite.to_u64()]
     let red = one.shape >= RED
-    if life.byte_of(s.tint.a * left, 255.0) < 255u32 { life.shape_record(mut p.faded[at], s, one.own, red, left) }
+    if s.answers is .Breaks(_, _, _) { life.shape_record(mut p.broken[at], s, one.own, red, left) }
+    else if life.byte_of(s.tint.a * left, 255.0) < 255u32 { life.shape_record(mut p.faded[at], s, one.own, red, left) }
     else if spot || s.moves == .Apart { life.shape_record(mut p.cut[at], s, one.own, red, left) }
     else { life.shape_record(mut p.whole[at], s, one.own, red, left) }
 }
@@ -141,10 +157,11 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
 /// stand anywhere on the land (`has`) both ways.
 fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>, cut: bool) {
     let seen = scale / std.num.max<f32>(p.far, 0.1)
-    let some: Vec<bool> = [p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64 for i in 0..s.names.len()]
+    let some: Vec<bool> = [p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64 || p.broken[i].len() > 0u64 for i in 0..s.names.len()]
     for i in 0..s.names.len() {
         // The first is always there, so that its shader is ready before somebody goes behind a house.
-        if cut { if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) } }
+        if cut { if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) }
+            if i == 0u64 || p.broken[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.broken[i].view_of()), numbers, true, p.far, true)) } }
         else { draws.push(shape_draw(s, i, if some[i] || p.has[i] { s.level(i, seen) } else { s.from[i].len() }, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far)) }
     }
     if cut { return }
@@ -162,12 +179,12 @@ fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers
     for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.faded[i].view_of()), numbers, true, p.far)) } }
 }
 
-fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, far: f32) -> ui.Draw {
+fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, far: f32, open: bool = false) -> ui.Draw {
     let own = life.own_numbers(numbers, ui.Kept.len(records) > 0u64)
-    if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile; own[MADE_FOR] = far }
+    if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile; own[MADE_FOR] = far; for x in s.block_bits() { own.push(x) } }
     let file = "${s.names[i]}.$level"
     ui.Draw {
         shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
-        textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: true, blend: cut
+        textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: !open, blend: cut
     }
 }

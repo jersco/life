@@ -39,7 +39,8 @@ fn ahead(ground: life.Mesh, sheet: life.Sheet, packed: life.Packed, models: Vec<
         if m.faded is .Some(faded) { out.push(life.unseen(faded, [ui.Texture { source: m.source.clone(), wide: m.side, high: m.side, across: 1u32, down: 1u32 }], own, true, false)) }
     }
     let light = show.light.numbers()
-    for shader in [life.flames_shader(), life.flares_shader()] { out.push(life.unseen(shader, [], light, true, false, true)) }
+    out.push(life.unseen(life.flames_shader(), [life.flame_book()], light, true, false, true))
+    out.push(life.unseen(life.flares_shader(), [life.flame_book(), life.burst_book(), life.arcana_book(), life.ice_book()], light, true, false, true))
     // Many crowds share one shader.
     let known: Vec<(u64, bool, u64)> = []
     out.retain { d => first_of(mut known, d) }

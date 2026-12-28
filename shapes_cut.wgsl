@@ -18,8 +18,109 @@ fn opened(turns: f32) -> f32 {
     return select(1.0 - share, share, turns > 0.0);
 }
 
+fn dice3(p: vec3<f32>) -> f32 {
+    var q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+// Smooth from 0 to 1 over the room, a bump to each unit.
+fn lumps(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(mix(dice3(i), dice3(i + vec3<f32>(1.0, 0.0, 0.0)), u.x), mix(dice3(i + vec3<f32>(0.0, 1.0, 0.0)), dice3(i + vec3<f32>(1.0, 1.0, 0.0)), u.x), u.y);
+    let b = mix(mix(dice3(i + vec3<f32>(0.0, 0.0, 1.0)), dice3(i + vec3<f32>(1.0, 0.0, 1.0)), u.x), mix(dice3(i + vec3<f32>(0.0, 1.0, 1.0)), dice3(i + vec3<f32>(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+
+// Whether it is of what breaks in blocks.
+fn in_blocks(what: u32) -> bool {
+    if (what >= 96u) { return false; }
+    return ((u32(numbers.blocks[what / 24u] + 0.5) >> (what % 24u)) & 1u) != 0u;
+}
+
+// How long a place of a breaking shape lasts: less than 0 when it is gone, and how far from what is gone else. It goes in
+// blocks, laid as masons lay them, or in splinters where it is of wood.
+//
+// It is no shell: what is `deep` inside it, in tiles, lasts longer than its skin, so that a hole is a pit in the masonry
+// and only from its top down does the open sky come through.
+fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
+    let gone = f32((v.what.w >> 2u) & 255u) / 100.0;
+    let which = f32((v.what.w >> 10u) & 255u);
+    let high = f32((v.what.w >> 18u) & 63u) / 8.0;
+    let fallen = ((v.what.w >> 24u) & 1u) != 0u;
+    let stone = in_blocks(v.what.x);
+    let block = select(vec3<f32>(0.075, 0.075, 0.26), vec3<f32>(0.21, 0.21, 0.115), stone);
+    var q = at / block;
+    let row = floor(q.z);
+    q.x += 0.5 * (row % 2.0);
+    q.y += 0.5 * (row % 2.0);
+    let cell = floor(q);
+    let mid = (cell + 0.5) * block;
+    let up = clamp(mid.z / high, 0.0, 1.0);
+    let lump = clamp((lumps(mid * 2.3 + which * 0.37) - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    let own_ = dice3(cell + which) - 0.5;
+    // Before it falls in at most the greater half goes; then the walls down to their stumps.
+    // Deepest in the middle of a section, so that a wall is bitten into and not planed off.
+    let bite = 1.0 + select(0.0, 0.30 * (1.0 - smoothstep(0.10, 0.62, length(mid.xy))), stone && high < 4.0);
+    let level = pow(min(gone, 1.0), 0.80) * select(0.68, 0.82, stone) * bite + select(select(0.34, 0.22, stone) * clamp((gone - 1.0) * 1.6, 0.0, 1.0), 0.0, fallen);
+    // Of the crown nothing is left hanging over what has gone from under it.
+    let crown = 0.30 * smoothstep(0.74, 0.90, up) * smoothstep(0.40, 0.80, gone);
+    return 0.50 * (1.0 - up) + 0.50 * lump + 0.13 * own_ + 0.02 - crown - level + deep * select(0.95, 1.35, stone) * (1.0 - 0.72 * smoothstep(0.35, 0.95, up));
+}
+
+// Where the look through a hole comes upon what still stands inside: its place, and how deep that lies, or less than 0.
+const INTO: i32 = 9;
+const PACE_IN: f32 = 0.050;
+fn within(v: Varying) -> vec4<f32> {
+    let along = -to_eye();
+    for (var k = 1; k <= INTO; k++) {
+        let deep = f32(k) * PACE_IN;
+        let at = v.world + along * deep;
+        if (at.z <= 0.02) { return vec4<f32>(at, deep); }
+        if (lasts(v, at, deep) >= 0.0) { return vec4<f32>(at, deep); }
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+}
+
+// The broken inside of it: blocks laid without order, or split timber, each turned a little its own way.
+fn cored(seen: Varying, hit: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32>) -> vec4<f32> {
+    var v = seen;
+    let stone = in_blocks(v.what.x);
+    let size = select(vec3<f32>(0.06, 0.06, 0.22), vec3<f32>(0.15, 0.15, 0.10), stone);
+    let cell = floor(hit.xyz / size + 0.35 * lumps(hit.xyz * 6.0));
+    let some = vec3<f32>(dice3(cell), dice3(cell + 7.3), dice3(cell + 19.1)) - 0.5;
+    let top = step(0.62, fract(hit.z / size.z)) * 0.8;
+    v.n = vec4<f32>(normalize(to_eye() * vec3<f32>(1.0, 1.0, 0.55) + some * 1.3 + vec3<f32>(0.0, 0.0, top)), v.n.w * mix(1.0, 0.70, hit.w / (f32(INTO) * PACE_IN)));
+    // Its stuff lies on it as densely as on its skin.
+    let dense = clamp(length(dx) / max(length(wx), 0.00001), 0.2, 6.0);
+    v.uv = seen.uv + vec2<f32>(some.x * 2.0 + (hit.x - hit.y) * dense, some.y * 2.0 + hit.z * dense);
+    let c = painted(v, dx, dy, wx, wy);
+    // Dark in the joints between them.
+    let in_ = abs(fract(hit.xyz / size + 0.35 * lumps(hit.xyz * 6.0)) - 0.5);
+    let joint = 1.0 - smoothstep(0.36, 0.50, max(in_.z, max(in_.x, in_.y) - 0.04));
+    return vec4<f32>(c.rgb * (0.62 + 0.55 * joint) * (1.05 + 0.6 * some.z) * select(vec3<f32>(0.70, 0.62, 0.55), vec3<f32>(0.72, 0.73, 0.74), stone), c.a);
+}
+
+// What is broken is dark along its edges, and what is of wood glows there where much of it is gone; its insides are dark.
+fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
+    let gone = f32((v.what.w >> 2u) & 255u) / 100.0;
+    let stone = in_blocks(v.what.x);
+    let hurt = smoothstep(0.02, 0.45, gone);
+    let grime = lumps(v.world * 3.1);
+    let edge = 1.0 - smoothstep(0.0, 0.16, left);
+    var k = 1.0 - (select(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt;
+    if (inside) { k *= select(0.42, 0.80, stone); }
+    // The fire eats on in thin lines that creep, not over whole blocks.
+    let eats = lumps(v.world * 7.7 + vec3<f32>(0.0, 0.0, -door.time * 0.16));
+    let line = 1.0 - smoothstep(0.0, 0.055, abs(eats - 0.5));
+    let glows = select(1.0, 0.0, stone || ((v.what.w >> 25u) & 1u) == 0u) * smoothstep(0.30, 0.60, min(gone, 1.0)) * edge * edge * line * smoothstep(0.40, 0.62, grime) * (0.75 + 0.25 * sin(door.time * 5.0 + grime * 30.0));
+    return vec4<f32>(c.rgb * k + vec3<f32>(1.0, 0.33, 0.06) * glows * 0.95 * c.a, c.a);
+}
+
 @fragment
-fn fs(v: Varying) -> @location(0) vec4<f32> {
+fn fs(seen: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var v = seen;
     let dx = dpdx(v.uv);
     let dy = dpdy(v.uv);
     let wx = dpdx(v.world);
@@ -41,5 +142,15 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         left_ = min(left_, 1.0 - opened(numbers.turns[k / 4][k % 4]) * (1.0 - out_) * (1.0 - stub));
     }
     if (left_ < 0.995 && sieve(v.position.xy) >= left_) { discard; }
-    return painted(v, dx, dy, wx, wy);
+    if ((v.what.w & 2u) == 0u) { return painted(v, dx, dy, wx, wy); }
+    let left = lasts(v, v.world, 0.0);
+    if (left < 0.0) {
+        // Of what is falling in nothing is left between its blocks.
+        if (!front || ((v.what.w >> 24u) & 1u) != 0u) { discard; }
+        let hit = within(v);
+        if (hit.w < 0.0) { discard; }
+        return cored(v, hit, dx, dy, wx, wy);
+    }
+    if (!front) { v.n = vec4<f32>(-v.n.xyz, v.n.w * select(0.6, 0.85, in_blocks(v.what.x))); }
+    return scarred(painted(v, dx, dy, wx, wy), left, v, !front);
 }

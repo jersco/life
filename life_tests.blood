@@ -292,3 +292,19 @@ test "whoever is read from a note is where they would be without it, and never o
     }
     }
 }
+
+test "whoever is bound for the far side of a wall is told the way round it" {
+    let solid: Vec<bool> = [(k % 9u64) == 4u64 && k / 9u64 != 8u64 for k in 0..81u64]
+    let b = life.Blocks { left: 0, top: 0, wide: 9, solid, posts: [(2.0, 6.0, 0.15)] }
+    let w = b.ways(1.0, 1.0)
+    let long = w.long(b, 7.0, 1.0) ?? 0.0
+    assert long > 12.0
+    let (x, y) = w.first(b, 7.0, 1.0, 0.2)
+    assert y > 5.0
+    assert b.clear(1.0, 1.0, x, y, 0.2)
+    // Up against the wall nobody goes on into it.
+    let all: Vec<life.Body> = [life.Body { x: 3.0, y: 1.0 }]
+    for _ in 0..120u64 { life.go_on(mut all, [(1.5, 0.0)], 0.016, b) }
+    assert all[0u64].x < 3.6
+    assert all[0u64].vx < 0.2
+}

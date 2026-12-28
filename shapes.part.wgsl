@@ -15,6 +15,7 @@ struct Numbers {
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire, or less than 0 how wide a crowd is
     grows: vec4<f32>,
     turns: array<vec4<f32>, 2>,  // for each of `spots`, when it began to open, or less than 0 to close
+    blocks: vec4<f32>,  // which stuffs break in blocks, a bit for each, 24 to a number
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var stuff: texture_2d_array<f32>;  // how high it is in its alpha
@@ -24,7 +25,7 @@ struct Solid {
     @location(1) when: vec4<f32>,   // on the door's clock when it begins to move, seconds from its first piece to its last, which way (1 comes together, 2 comes apart, 3 sinks), how much nearer it counts
     @location(2) tint: vec4<f32>,   // unorm8, over 2
     @location(3) own: vec4<f32>,    // unorm8: its town's colour; the last how high the sun must stand to be seen from there
-    @location(4) more: vec4<f32>,   // 1 in red stone, 2 to 4 it grows (leaves.part.wgsl); how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began
+    @location(4) more: vec4<f32>,   // 1 in red stone, 2 to 4 it grows (leaves.part.wgsl); how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
 }
 struct Corner {
     @location(5) p: vec4<i32>,  // i16: in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
@@ -42,7 +43,7 @@ struct Varying {
     @location(5) dark: vec2<f32>,   // how high the sun must stand; how bright a leaf is there
     @location(6) @interpolate(flat) tint: vec4<f32>,
     @location(7) @interpolate(flat) own: vec4<f32>,
-    @location(8) @interpolate(flat) what: vec4<u32>,
+    @location(8) @interpolate(flat) what: vec4<u32>,  // of what, what else (Corner.b), which piece; 1 when it is chosen, and how broken it is (`undone`)
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -80,6 +81,18 @@ fn pop_scale(age: f32) -> f32 {
 fn shake_angle(age: f32) -> f32 {
     if (age < 0.0 || age >= SHAKE_T) { return 0.0; }
     return 0.05235988 * sin(6.2831853 * age / SHAKE_T);
+}
+
+// How much of a breaking shape is gone, 0 to 2, and seconds since the last of it began to fall in, or less than 0.
+fn undone(s: Solid) -> vec2<f32> {
+    let was = s.more.z % 256.0 / 100.0;
+    let is_ = floor(s.more.z / 256.0) / 100.0;
+    let age = select(1000.0, max(door.time - s.when.x, 0.0), door.time > 0.0);
+    let now = was + (is_ - was) * clamp(age / max(s.when.y, 0.01), 0.0, 1.0);
+    var falls = -1.0;
+    if (is_ > 1.0) { falls = max(age - s.when.y * max(1.0 - was, 0.0) / max(is_ - was, 0.01), 0.0); }
+    if (is_ <= 1.0 || now <= 1.0) { falls = -1.0; }
+    return vec2<f32>(now, falls);
 }
 
 @vertex
@@ -172,12 +185,35 @@ fn vs(s: Solid, shape: Corner) -> Varying {
             let far = way * (min(length(way), 1.2) / max(length(way), 0.001)) * 0.16 * p.y;
             p.x += far.x;
             p.z += far.y;
-        } else if (s.more.y > 4.5 && age > 0.0) {
+        } else if (s.more.y > 4.5 && s.more.y < 5.5 && age > 0.0) {
             let way = normalize(vec2<f32>(s.more.z + 2.0 * s.more.w, 2.0 * s.more.w - s.more.z) + vec2<f32>(0.0001, 0.0));
             p = toppled(p, way, felled_by(age)) - vec3<f32>(0.0, sunk_by(age), 0.0);
             n = toppled(n, way, felled_by(age));
             if (age > SUNK) { there = 0.0; }
         }
+    }
+    // Broken: what is gone of it no pixel shows (shapes_cut.wgsl). When it falls in, what does not stand on the ground comes
+    // down and lies there.
+    let whole = p;
+    var marks = 0u;
+    if (s.more.y > 5.5) {
+        let gone = undone(s);
+        let some_ = fract(s.place.x * 0.137 + s.place.y * 0.311);
+        var down = 0u;
+        if (gone.y >= 0.0 && high > 0.09) {
+            down = 1u;
+            let t = max(gone.y - 0.30 * (1.0 - high) - 0.45 * some, 0.0);
+            let foot = high * s.more.w;
+            let lies = max(p.y - foot, 0.0) * 0.30 + 0.02 + 0.22 * some;
+            let left = max(foot - lies, 0.0);
+            let fell = min(3.4 * t * t, left);
+            let k = select(1.0, fell / max(left, 0.001), left > 0.0);
+            p.y = mix(p.y, foot + (p.y - foot) * 0.30, k) - fell;
+            let off = vec2<f32>(sin(some * 40.0 + some_ * 9.0), cos(some * 29.0 + some_ * 5.0)) * 0.34 * k;
+            p.x += off.x + (p.y - lies) * 0.12 * off.x;
+            p.z += off.y;
+        }
+        marks = 2u | (u32(clamp(gone.x, 0.0, 2.0) * 100.0) << 2u) | (u32(some_ * 255.0) << 10u) | (u32(clamp(s.more.w * 8.0, 1.0, 63.0)) << 18u) | (down << 24u) | (select(0u, 1u, s.more.y > 6.5) << 25u);
     }
     let flat_ = s.place.xy + trail + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * tile;
     let lift = s.place.z + p.y * 0.612375 * tile;
@@ -191,7 +227,7 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     if (crop) { uv_.x = along_wind(flat_ / tile); }
     out.uv = uv_;
     out.n = vec4<f32>(n.x, n.z, n.y, c.n.w);
-    out.world = vec3<f32>(p.x, p.z, p.y);
+    out.world = select(vec3<f32>(p.x, p.z, p.y), vec3<f32>(whole.x, whole.z, whole.y), marks > 0u);
     out.dark = vec2<f32>(f32(c.b.y), f32(c.b.w)) / 255.0;
     out.lamp = vec3<f32>(0.0);
     if (numbers.sheet.w > 0.5) { out.lamp = lamplight(flat_ + vec2<f32>((n.x - n.z) * 10.0, (n.x + n.z) * 5.0)); }
@@ -202,7 +238,7 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     // Its pale stone stands first among the stuffs, and the same in red last.
     if (s.more.x > 0.5 && s.more.x < 1.5 && of_ < 3u) { of_ += u32(numbers.sheet.x + 0.5); }
     let chosen = numbers.more.z > 0.0 && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6;
-    out.what = vec4<u32>(of_, c.b.z | (c.b.w << 8u), piece, select(0u, 1u, chosen));
+    out.what = vec4<u32>(of_, c.b.z | (c.b.w << 8u), piece, select(0u, 1u, chosen) | marks);
     return out;
 }
 
@@ -270,7 +306,7 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
         light += vec3<f32>(1.0, 0.50, 0.15) * burns * (1.5 + 0.8 * some) * (0.93 + 0.07 * sin(door.time * (3.0 + some * 4.0) + some * 40.0));
     }
     if ((v.what.y & 4u) != 0u) { light = raw * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0)); }
-    if (v.what.w > 0u) {
+    if ((v.what.w & 1u) != 0u) {
         // Chosen: it glows, and its edges most.
         let edge = away2;
         light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.30 + 0.24 * sin(door.time * 4.2));

@@ -144,9 +144,12 @@ pub enum Pieces { Not, Together, Apart, Down }
 
 /// How a shape answers a hand, each once and in about half a second: it gives under a touch and springs back; it pops up,
 /// done; it shakes, for no; it comes to where it stands from so far off, across and down, as what is carried does; or it
-/// falls over that way, as a felled tree does, and is gone two seconds later.
+/// falls over that way, as a felled tree does, and is gone two seconds later. Or it breaks: `Breaks` says how much of it was
+/// gone, how much is gone `spread` seconds after `begun`, and how tall it is, in tiles. From 0 to 1 it loses blocks of
+/// itself from the top down, with holes in its walls, and one sees into it; from 1 to 2 what is left of it falls in, and stumps of its
+/// walls stand in what fell. What of it is of wood smoulders along its edges if the sprite `glows`. What flies off it meanwhile is yours to throw.
 @derive(Copy)
-pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32) }
+pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32), Breaks(f32, f32, f32) }
 
 /// A light on the ground at `x`, `y`: how far it reaches, in the world's points, and how strong it is, about 1.
 @derive(Copy)
