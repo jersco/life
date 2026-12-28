@@ -1,0 +1,86 @@
+/// How things ease, how ways are walked, how many stand together and how they pass each other.
+namespace life.moving_tests
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
+fn at(p: (f32, f32), x: f32, y: f32) -> bool { near(p.0, x) && near(p.1, y) }
+
+test "what follows never goes past, and what is left over begins as fast as it was broken off" {
+    assert life.eased(2.0, 4.0, 1.0) == 0.0 && life.eased(2.0, 4.0, 3.0) == 0.5 && life.eased(2.0, 4.0, 9.0) == 1.0
+    assert life.follows(0.0, 1.0, 9.0, 5.0) == 1.0
+    assert near(life.heaved(1.0, 5.0, 2.0, 4.0, 0.5), 2.0) && near(life.heaved(5.0, 1.0, 2.0, 4.0, 0.5), 3.0) && life.heaved(1.0, 1.1, 2.0, 4.0, 0.5) == 1.1
+    assert near(life.left_over(0.3, 2.0, 10.0, 0.0), 0.3)
+    assert std.f32.abs((life.left_over(0.3, 2.0, 10.0, 0.001) - 0.3) / 0.001 - 2.0) < 0.1
+    assert std.f32.abs(life.left_over(0.3, 2.0, 10.0, 0.9)) < 0.01
+}
+
+test "somebody turns the shorter way round, no faster than they can" {
+    let way = 3.0f32
+    for _ in 0..200u64 {
+        let next = life.turned(way, -3.0, 8.0, 2.0, 0.016)
+        assert next >= way && next - way <= 0.0321
+        way = next
+    }
+    assert near(way, 3.2832)
+}
+
+test "a place along a way is as far as one has walked, and down the picture counts twice" {
+    let p = life.Path.new([(0.0, 0.0), (10.0, 0.0), (10.0, 5.0)])
+    assert near(p.long(), 20.0) && at(p.at(5.0), 5.0, 0.0) && at(p.at(15.0), 10.0, 2.5) && at(p.at(-3.0), 0.0, 0.0) && at(p.at(99.0), 10.0, 5.0)
+    assert at(p.heads(5.0), 1.0, 0.0) && at(p.heads(15.0), 0.0, 0.5)
+    let round = p.heads(10.0, 4.0)
+    assert round.0 > 0.1 && round.1 > 0.1
+    assert near(life.Path.new([(0.0, 0.0), (3.0, 4.0)], 1.0).long(), 5.0)
+    // To the right of one who goes away from the viewer is the right of the picture.
+    assert at(life.beside((0.0, 0.0), (0.0, -0.5), 4.0, 6.0), 6.0, -2.0)
+}
+
+test "those behind go on along the way the first came, and turn about where they are when sent back" {
+    let was = life.Path.new([(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)])
+    let on = life.follow_on([(150.0, 0.0), (150.0, 100.0)], 80.0, was, 150.0)
+    assert near(on.long(), 280.0) && at(on.at(0.0), 70.0, 0.0) && at(on.at(80.0), 150.0, 0.0)
+    let back = life.follow_on([(150.0, 0.0), (0.0, 0.0)], 80.0, was, 150.0)
+    assert at(back.at(0.0), 230.0, 0.0) && at(back.at(80.0), 150.0, 0.0)
+    let anew = life.follow_on([(0.0, 0.0), (50.0, 0.0)], 20.0)
+    assert at(anew.at(0.0), -20.0, 0.0) && near(anew.long(), 70.0)
+    // They have not gone as far as they are long.
+    let short = life.follow_on([(30.0, 0.0), (30.0, 50.0)], 80.0, was, 30.0)
+    assert at(short.at(0.0), -50.0, 0.0) && near(short.long(), 180.0)
+}
+
+test "a staircase becomes a line, and a corner a curve that keeps both ends" {
+    let stairs: Vec<(f32, f32)> = [(k.to_f32(), (k / 2u64).to_f32()) for k in 0..21u64]
+    assert life.straightened(stairs).len() == 2u64
+    let way = life.rounded([(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)])
+    assert at(way[0u64], 0.0, 0.0) && at(way[way.len() - 1u64], 10.0, 10.0)
+    for i in 1..way.len() { assert life.over_ground(way[i].0 - way[i - 1u64].0, 0.0) <= 2.01 }
+    for p in way { assert !at(p, 10.0, 0.0) }
+}
+
+test "rows stand about their middle, and rings do not crowd" {
+    let places: Vec<life.Place> = [life.Place {} for _ in 0..7u64]
+    let next = life.rows(mut places, [k for k in 0..7u64], 4u64, 2.0, 3.0, 1.0)
+    assert near(next, 7.0) && near(places[0u64].aside, -3.0) && near(places[3u64].aside, 3.0) && near(places[5u64].aside, 0.0) && near(places[5u64].back, 4.0)
+    let ring: Vec<(f32, f32)> = [life.in_rings(k, 1.5, 1.0) for k in 0..60u64]
+    for a in 0..60u64 { for b in a + 1u64..60u64 { let (dx, dy) = (ring[a].0 - ring[b].0, ring[a].1 - ring[b].1); assert dx * dx + dy * dy > 0.6 } }
+    for k in 0..40u64 { let (x, y) = life.strewn(k, 40u64, 3.0); assert x * x + y * y < 9.0 }
+}
+
+test "each goes to a place near them, of their own kind, and nobody crosses" {
+    let from: Vec<(f32, f32)> = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (30.0, 0.0)]
+    let to: Vec<(f32, f32)> = [(30.0, 9.0), (20.0, 9.0), (10.0, 9.0), (0.0, 9.0)]
+    let all = life.nearest_places(from, to, [0u64, 0, 0, 0])
+    assert all[0u64] == 3u64 && all[1u64] == 2u64 && all[2u64] == 1u64 && all[3u64] == 0u64
+    let some = life.nearest_places(from, to, [0u64, 0, 1, 0], 1u64)
+    assert some[0u64] == 0u64 && some[2u64] == 2u64 && some[1u64] == 3u64 && some[3u64] == 1u64
+}
+
+test "one goes softly up to a place, and past another who stands in the way" {
+    assert at(life.arrives((0.0, 0.0), (5.0, 0.0), 2.0), 2.0, 0.0)
+    assert life.arrives((0.0, 0.0), (0.3, 0.0), 2.0).0 < 1.5 && at(life.arrives((0.0, 0.0), (1.0, 0.0), 2.0, 1.0), 0.0, 0.0)
+    let all: Vec<life.Body> = [life.Body { x: 0.0, y: 0.0 }, life.Body { x: 0.6, y: 0.1 }]
+    let (x, y) = life.goes_past(all, 0u64, (1.0, 0.0))
+    assert x > 0.0 && y < -0.1
+    assert at(life.goes_past(all, 0u64, (1.0, 0.0), .Some(1u64)), 1.0, 0.0)
+    all[1u64].vx = 1.0
+    assert at(life.goes_past(all, 0u64, (1.0, 0.0)), 1.0, 0.0)
+}

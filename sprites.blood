@@ -642,9 +642,6 @@ fn bends_of(walk: life.Walk, world: life.World) -> u64 {
 @derive(Copy)
 priv struct Leg { ax: f32, ay: f32, bx: f32, by: f32, al: f32, bl: f32, f: f32, first: u32, back: u32, gone: f32 = 0.0, whole: f32 = 0.0 }
 
-/// How far it is over the ground, which is seen from so low that what goes away from the eye looks half as long.
-fn over_ground(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + 4.0 * dy * dy) }
-
 priv fn Leg.at(l: Leg) -> (f32, f32, f32) { (l.ax + (l.bx - l.ax) * l.f, l.ay + (l.by - l.ay) * l.f, l.al + (l.bl - l.al) * l.f) }
 
 priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {

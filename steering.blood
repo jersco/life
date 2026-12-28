@@ -1,0 +1,45 @@
+/// How somebody of a crowd wants to go, for `life.go_on`: softly up to a place, and past others in time.
+namespace life
+
+/// How to go from one place to another at `pace`: at the last, `stop` before it, slower and slower.
+pub fn arrives(from: (f32, f32), to: (f32, f32), pace: f32, stop: f32 = 0.0) -> (f32, f32) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1)
+    let far = std.f32.sqrt(dx * dx + dy * dy)
+    let much = pace * std.num.clamp<f32>((far - stop) * SOFTLY, 0.0, 1.0)
+    // The last hair's breadth is not worth a step.
+    if far < 0.03 || much < 0.10 { return (0.0, 0.0) }
+    (dx / far * much, dy / far * much)
+}
+
+/// What the `i`th of `all` wants, `want`, with a step to the side in time where another is in the way, and slower the nearer
+/// that one is. Whoever goes the same way as fast is no hindrance, and `but` is not minded: the one they want to be at.
+/// `side` is 1 or -1, to which they step when one is right before them.
+pub fn goes_past(all: Vec<life.Body>, i: u64, want: (f32, f32), but: Option<u64> = .None, side: f32 = 1.0) -> (f32, f32) {
+    let much = std.f32.sqrt(want.0 * want.0 + want.1 * want.1)
+    if much < 0.05 { return want }
+    let (ux, uy) = (want.0 / much, want.1 / much)
+    let me = all[i]
+    let (aside, slows) = (0.0f32, 1.0f32)
+    for k in 0..all.len() {
+        let (dx, dy) = (all[k].x - me.x, all[k].y - me.y)
+        let on = dx * ux + dy * uy
+        if on <= 0.0 || on > SEES { continue }
+        let off = dy * ux - dx * uy
+        let room = me.wide + all[k].wide + 0.05
+        if off > room || off < 0.0 - room || k == i || all[k].out || but is .Some(b) && b == k { continue }
+        let same = (all[k].vx * ux + all[k].vy * uy) / much
+        if same > 0.85 { continue }
+        let near = (1.0 - on / SEES) * (1.0 - std.f32.abs(off) / room) * (1.0 - std.num.max<f32>(same, 0.0))
+        aside += (if std.f32.abs(off) < 0.04 { side } else if off > 0.0 { -1.0f32 } else { 1.0 }) * near * 1.7
+        slows = std.num.min<f32>(slows, 1.0 - 0.45 * near)
+    }
+    if aside == 0.0 { return want }
+    aside = std.num.clamp<f32>(aside, -1.1, 1.1)
+    let (nx, ny) = (ux - uy * aside, uy + ux * aside)
+    let k = much * slows / std.f32.sqrt(nx * nx + ny * ny)
+    (nx * k, ny * k)
+}
+
+/// How soon before a place one begins to slow down, and how far ahead one looks.
+priv const SOFTLY: f32 = 2.4
+priv const SEES: f32 = 0.95

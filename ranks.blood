@@ -1,0 +1,86 @@
+/// Where each of many stands: in rows behind one another, in rings about a place, or strewn over a round one; and who of
+/// them goes to which place, so that nobody crosses another.
+namespace life
+
+/// The place of one among those who stand in rows: how far to the right of their middle, and how far behind the first row.
+@derive(Copy)
+pub struct Place { pub aside: f32 = 0.0, pub back: f32 = 0.0 }
+
+/// Puts those numbered in `who` into rows of at most `wide`, `beside` from one to the next and `behind` from row to row, the
+/// last row about the middle too. The first row is `back` behind the front; where the next would be comes back, for others
+/// to stand behind these.
+pub fn rows(mut places: Vec<life.Place>, who: Vec<u64>, wide: u64, beside: f32, behind: f32, back: f32 = 0.0) -> f32 {
+    let at = back
+    let done = 0u64
+    while done < who.len() {
+        let many = std.num.min<u64>(std.num.max<u64>(wide, 1u64), who.len() - done)
+        for i in 0..many { places[who[done + i]] = life.Place { aside: (i.to_f32() - (many - 1u64).to_f32() * 0.5) * beside, back: at } }
+        done += many
+        at += behind
+    }
+    at
+}
+
+/// The place of the `n`th of any number who stand all round something: `near` from it, `apart` from each other, and the next
+/// ring between those of the one before it.
+pub fn in_rings(n: u64, near: f32, apart: f32) -> (f32, f32) {
+    let left = n
+    let far = near
+    let ring = 0u64
+    loop {
+        let many = std.num.max<u64>((FULL_TURN * far / apart).to_u64(), 1u64)
+        if left < many {
+            let turn = (left.to_f32() + (if ring % 2u64 == 1u64 { 0.5f32 } else { 0.0 })) / many.to_f32() * FULL_TURN
+            return (std.f32.cos(turn) * far, std.f32.sin(turn) * far)
+        }
+        left -= many
+        far += apart * 0.87
+        ring += 1u64
+    }
+}
+
+/// The place of the `n`th of `many` that are strewn evenly over a round place, `reach` to its rim, from the middle outward.
+pub fn strewn(n: u64, many: u64, reach: f32, start: f32 = 0.0) -> (f32, f32) {
+    let far = reach * std.f32.sqrt(n.to_f32() / std.num.max<u64>(many, 1u64).to_f32())
+    // The angle that never comes back to where it was.
+    let turn = start + n.to_f32() * 2.399963
+    (std.f32.cos(turn) * far, std.f32.sin(turn) * far)
+}
+
+/// Which of the places `to` each of those at `from` goes to, so that they have little to go and do not cross each other.
+/// Only those of the same `kinds` change places; the first `keeps` of them have the place of their own number. Whoever is
+/// at one of the places already, no farther than `there` from it, stays. As many places as there are people.
+pub fn nearest_places(from: Vec<(f32, f32)>, to: Vec<(f32, f32)>, kinds: Vec<u64>, keeps: u64 = 0, there: f32 = 0.0, slant: f32 = 2.0) -> Vec<u64> {
+    let n = from.len()
+    // Who has each place.
+    let who: Vec<u64> = [k for k in 0..n]
+    if there > 0.0 {
+        let near = there * there
+        for a in keeps..n {
+            if life.off_squared(from[who[a]], to[a], slant) <= near { continue }
+            for b in keeps..n {
+                if a == b || kinds[who[a]] != kinds[who[b]] || life.off_squared(from[who[b]], to[a], slant) > near { continue }
+                who.swap(a, b)
+                break
+            }
+        }
+    }
+    for _ in 0..8u64 {
+        let changed = false
+        for a in keeps..n {
+            for b in (a + 1u64)..n {
+                let (p, q) = (who[a], who[b])
+                if kinds[p] != kinds[q] || life.off_squared(from[p], to[a], slant) + life.off_squared(from[q], to[b], slant) <= life.off_squared(from[q], to[a], slant) + life.off_squared(from[p], to[b], slant) + 1.0 { continue }
+                who.swap(a, b)
+                changed = true
+            }
+        }
+        if !changed { break }
+    }
+    let out: Vec<u64> = [0u64 for _ in 0..n]
+    for a in 0..n { out[who[a]] = a }
+    out
+}
+
+priv fn off_squared(a: (f32, f32), b: (f32, f32), slant: f32) -> f32 { let (dx, dy) = (a.0 - b.0, (a.1 - b.1) * slant); dx * dx + dy * dy }
+priv const FULL_TURN: f32 = 6.2831853

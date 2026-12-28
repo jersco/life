@@ -1,0 +1,157 @@
+/// A way over the ground from place to place, by how far one has come along it: for whoever walks it, for all who follow
+/// one after another, and for what is laid along it.
+///
+/// `slant` is how much a step down the picture counts against one across it: 2 for the points of a land, which is seen from
+/// so low that what goes away from the eye looks half as long, and 1 for tiles, metres and plans.
+namespace life
+
+/// How far it is over the ground of a land, in its points.
+pub fn over_ground(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + 4.0 * dy * dy) }
+
+/// `ahead` of a place and `aside` to the right of it, for one who looks along `looks`, a step long over the ground.
+pub fn beside(at: (f32, f32), looks: (f32, f32), ahead: f32, aside: f32, slant: f32 = 2.0) -> (f32, f32) {
+    (at.0 + looks.0 * ahead - slant * looks.1 * aside, at.1 + looks.1 * ahead + looks.0 / slant * aside)
+}
+
+/// `places` has at least one; `far` how far along the way each of them is.
+pub struct Path { pub places: Vec<(f32, f32)>, pub slant: f32 = 2.0, far: Vec<f32> }
+
+pub fn Path.new(move places: Vec<(f32, f32)>, slant: f32 = 2.0) -> life.Path {
+    let far: Vec<f32> = Vec.with_capacity<f32>(places.len())
+    let sum = 0.0f32
+    for i in 0..places.len() {
+        if i > 0u64 { sum += life.gap(places[i - 1u64], places[i], slant) }
+        far.push(sum)
+    }
+    life.Path { places, slant, far }
+}
+
+pub fn Path.again(p: life.Path) -> life.Path { life.Path { places: p.places.clone(), slant: p.slant, far: p.far.clone() } }
+
+/// How long it is.
+pub fn Path.long(p: life.Path) -> f32 { if p.far.len() == 0u64 { 0.0 } else { p.far[p.far.len() - 1u64] } }
+
+/// The place so far along it: its beginning before that, and its end after.
+pub fn Path.at(p: life.Path, far: f32) -> (f32, f32) {
+    if p.places.len() < 2u64 { return p.places[0u64] }
+    let i = p.leg(far)
+    let (a, b) = (p.places[i - 1u64], p.places[i])
+    let k = std.num.clamp<f32>((far - p.far[i - 1u64]) / std.num.max<f32>(p.far[i] - p.far[i - 1u64], 0.0001), 0.0, 1.0)
+    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
+}
+
+/// Which way it goes there, a step long over the ground. With `about` a corner is taken in a curve that long.
+pub fn Path.heads(p: life.Path, far: f32, about: f32 = 0.0) -> (f32, f32) {
+    if p.places.len() < 2u64 { return (0.0, 1.0 / p.slant) }
+    if about > 0.0 {
+        let (a, b) = (p.at(far - about * 0.5), p.at(far + about * 0.5))
+        if life.gap(a, b, p.slant) > 0.0001 { return life.step_to(a, b, p.slant) }
+    }
+    // Two places on the same spot lead nowhere: the leg before them does.
+    let i = p.leg(far)
+    while i > 1u64 && p.far[i] - p.far[i - 1u64] < 0.0001 { i -= 1u64 }
+    life.step_to(p.places[i - 1u64], p.places[i], p.slant)
+}
+
+/// The leg that is on, by the number of the place at its end.
+priv fn Path.leg(p: life.Path, far: f32) -> u64 {
+    let (low, high) = (1u64, p.far.len() - 1u64)
+    while low < high { let mid = (low + high) / 2u64; if p.far[mid] < far { low = mid + 1u64 } else { high = mid } }
+    low
+}
+
+/// The way for those who follow somebody, one behind another over a length of `tail`, when they set out along `way`: `way`
+/// with so much before it, in which they stand now. The first of them begins `tail` along what comes back.
+///
+/// If the first of them is `far` along another way, `was`, the others go on along that as a snake does; but if they are sent
+/// back they turn about where they are. Farther than `near` from where `way` begins they start anew.
+pub fn follow_on(move way: Vec<(f32, f32)>, tail: f32, was: life.Path = life.Path { places: [], far: [] }, far: f32 = 0.0, near: f32 = 70.0, slant: f32 = 2.0) -> life.Path {
+    let behind: Vec<(f32, f32)> = []
+    if was.places.len() > 1u64 && way.len() > 1u64 {
+        let at = was.at(far)
+        if life.gap(at, way[0u64], slant) < near {
+            let (went, goes) = (was.heads(far), life.step_to(at, way[1u64], slant))
+            way[0u64] = at
+            if went.0 * goes.0 + slant * slant * went.1 * goes.1 > -0.35 { behind = was.behind(far, tail) }
+        }
+    }
+    // Hardly a step, and then a corner.
+    if way.len() > 2u64 && life.gap(way[0u64], way[1u64], slant) < 4.0 { let _ = (try way.remove(1u64)).ok() }
+    if behind.len() == 0u64 && tail > 0.0 {
+        let to = if way.len() > 1u64 { life.step_to(way[0u64], way[1u64], slant) } else { (0.0f32, 1.0 / slant) }
+        behind.push((way[0u64].0 - to.0 * tail, way[0u64].1 - to.1 * tail))
+    }
+    for p in way { behind.push(p) }
+    life.Path.new(move behind, slant)
+}
+
+/// The places of the last `long` before one so far along it, in the order they were walked; straight on back where it began
+/// later.
+priv fn Path.behind(p: life.Path, far: f32, long: f32) -> Vec<(f32, f32)> {
+    let far = std.num.clamp<f32>(far, 0.0, p.long())
+    let begins = far - long
+    let first = p.places[0u64]
+    let out: Vec<(f32, f32)> = [if begins < 0.0 { let to = p.heads(0.0); (first.0 + to.0 * begins, first.1 + to.1 * begins) } else { p.at(begins) }]
+    for i in 0..p.places.len() { if p.far[i] > begins + 0.5 && p.far[i] < far - 0.5 { out.push(p.places[i]) } }
+    out
+}
+
+/// A way over squares without those that lie on a line with the ones before and after, `off` squares beside it at most:
+/// walked square by square it would be a staircase.
+pub fn straightened(way: Vec<(f32, f32)>, off: f32 = 0.55) -> Vec<(f32, f32)> {
+    if way.len() < 3u64 { return way.clone() }
+    let out: Vec<(f32, f32)> = [way[0u64]]
+    let here = 0u64
+    while here + 1u64 < way.len() {
+        let next = here + 1u64
+        while next + 1u64 < way.len() && next - here < 60u64 && life.on_line(way, here, next + 1u64, off) { next += 1u64 }
+        out.push(way[next])
+        here = next
+    }
+    out
+}
+
+priv fn on_line(way: Vec<(f32, f32)>, from: u64, to: u64, off: f32) -> bool {
+    let (a, b) = (way[from], way[to])
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let most = off * std.num.max<f32>(std.f32.sqrt(dx * dx + dy * dy), 0.001)
+    for k in (from + 1u64)..to { if std.f32.abs((way[k].0 - a.0) * dy - (way[k].1 - a.1) * dx) > most { return false } }
+    true
+}
+
+/// A way with its corners taken in a curve that begins `cut` before each, and a place every `every`, so that it can be laid
+/// on ground that goes up and down.
+pub fn rounded(way: Vec<(f32, f32)>, cut: f32 = 1.1, every: f32 = 2.0) -> Vec<(f32, f32)> {
+    if way.len() == 0u64 { return [] }
+    let bends: Vec<(f32, f32)> = [way[0u64]]
+    for i in 1..way.len() {
+        let b = way[i]
+        if i + 1u64 == way.len() { bends.push(b); break }
+        let (p, q) = (life.toward(b, way[i - 1u64], cut), life.toward(b, way[i + 1u64], cut))
+        bends.push(p)
+        // A curve, not two corners.
+        if std.f32.abs((b.0 - p.0) * (q.1 - b.1) - (b.1 - p.1) * (q.0 - b.0)) > 0.1 * cut * cut { bends.push((b.0 * 0.5 + (p.0 + q.0) * 0.25, b.1 * 0.5 + (p.1 + q.1) * 0.25)) }
+        bends.push(q)
+    }
+    let out: Vec<(f32, f32)> = [bends[0u64]]
+    for i in 1..bends.len() {
+        let (a, b) = (bends[i - 1u64], bends[i])
+        let n = std.num.max<u64>(std.f32.ceil(std.num.max<f32>(std.f32.abs(b.0 - a.0), std.f32.abs(b.1 - a.1)) / every).to_u64(), 1u64)
+        for k in 1u64..=n { let s = k.to_f32() / n.to_f32(); out.push((a.0 + (b.0 - a.0) * s, a.1 + (b.1 - a.1) * s)) }
+    }
+    out
+}
+
+/// `far` from `a` toward `b`, but not half the way.
+priv fn toward(a: (f32, f32), b: (f32, f32), far: f32) -> (f32, f32) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let long = std.num.max<f32>(std.f32.sqrt(dx * dx + dy * dy), 0.001)
+    let k = std.num.min<f32>(far / long, 0.48)
+    (a.0 + dx * k, a.1 + dy * k)
+}
+
+priv fn gap(a: (f32, f32), b: (f32, f32), slant: f32) -> f32 { let (dx, dy) = (b.0 - a.0, (b.1 - a.1) * slant); std.f32.sqrt(dx * dx + dy * dy) }
+priv fn step_to(a: (f32, f32), b: (f32, f32), slant: f32) -> (f32, f32) {
+    let n = std.num.max<f32>(life.gap(a, b, slant), 0.001)
+    ((b.0 - a.0) / n, (b.1 - a.1) / n)
+}

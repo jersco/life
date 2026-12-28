@@ -1,0 +1,28 @@
+/// How a number goes from one value to another so that nothing jumps: shares that begin and end softly, what comes after
+/// something else, turns that take the shorter way round, and what is left of a movement that was broken off.
+namespace life
+
+/// From 0 at `a` to 1 at `b`, slow at both ends.
+pub fn eased(a: f32, b: f32, x: f32) -> f32 {
+    let t = std.num.clamp<f32>((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// `at` a moment of `secs` later, on its way to `to`: each second it goes `quick` times what is left, slower and slower.
+pub fn follows(at: f32, to: f32, quick: f32, secs: f32) -> f32 { at + (to - at) * std.num.min<f32>(quick * secs, 1.0) }
+
+/// `at` a moment later, for something heavy: it gains at most `gains` in a second and loses at most `loses`.
+pub fn heaved(at: f32, to: f32, gains: f32, loses: f32, secs: f32) -> f32 {
+    if to > at { std.num.min<f32>(at + gains * secs, to) } else { std.num.max<f32>(at - loses * secs, to) }
+}
+
+/// The way somebody looks a moment later who turns from `way` to `to`, the shorter way round: as `follows` does, but no
+/// faster than `most` radians a second.
+pub fn turned(way: f32, to: f32, quick: f32, most: f32, secs: f32) -> f32 {
+    way + std.num.clamp<f32>(life.round_from(way, to) * std.num.min<f32>(quick * secs, 1.0), 0.0 - most * secs, most * secs)
+}
+
+/// What is left, `secs` after something went over to a new movement, of how far it was `off` that and of the `rate` at which
+/// that changed. Add it to the new movement: nothing jumps, nothing stops short, and it does not swing back and forth. The
+/// larger `stiff` is the sooner it is gone, all but 1 % in about 7 / `stiff` seconds.
+pub fn left_over(off: f32, rate: f32, stiff: f32, secs: f32) -> f32 { (off + (rate + stiff * off) * secs) * std.f32.exp(0.0 - stiff * secs) }
