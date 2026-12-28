@@ -18,7 +18,7 @@ It is young. Today it has these things:
   gullies; and with it what the sun and the sky reach.
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
-- `life.veil`: a veil over a land that is lifted where it is told, over time: dark mist where nothing is known, a cold dim wash where it is known but not watched now, and clear where it is watched.
+- `life.veil`: a veil over a land that is lifted where it is told, over time: a drifting sea of mist where nothing is known, which tears into wisps where it gives way and is pushed aside ahead of those who walk (`Veil.part`), a cold dim wash where it is known but not watched now, and clear where it is watched.
 - `life.Flame`: fires, from a torch to a house: real fire leafed through from a picture book, each at a pace of its own,
   with smoke and sparks worked out about it (`Show.flames`; `life.fires` over a picture).
 - `life.Flare`: what is thrown, laid and raised, once or again and again by the clock: fire, arrows, blood and dust, spells
@@ -209,11 +209,14 @@ A veil lies over the land and all that stands on it, under your controls, and is
 it. Keep a `life.Veil` in your state, made on a tile grid: `life.Veil.of(tiles, x0, y0, across, down)` covers `across` by
 `down` quads from tile corner `(x0, y0)`, each two tiles wide. Tell it tiles as they become known, watched or no longer watched:
 `veil.know(tx, ty)` for one known at once, `veil.lift(tx, ty, at)` for one that starts lifting at the second `at` of your
-clock, and `veil.watch(tx, ty, on)` as it is watched now. Draw it once over the land's box, after the land and before your
-controls, with `life.veil(mut v, "veil", ui.Box.fill(), veil, wide, high, camera, light)`; the same noise picture and `light`
-`life.clouds` takes. Each frame, from your app's `fn frame`, call `life.veil_frame(mut f, "veil", veil, clock)`: it eases only
-the tiles that are lifting, and sends the field to the screen only where it changed. The veil's shader keeps all its look in
-named constants at the top of `veil.wgsl`.
+clock, and `veil.watch(tx, ty, on)` as it is watched now; one no longer watched falls back over some seconds. Each frame, say
+who walks: `veil.part(walkers, clock)` takes a `life.Parting` for each, with a key that stays theirs, where they are in tiles
+and how far they see, and clears the mist about those who move, continuously and not from tile to tile, and pushes it aside
+ahead of them. Draw it once over the land's box, after the land and before your controls, with
+`life.veil(mut v, "veil", ui.Box.fill(), veil, wide, high, camera, light)`; it takes the same noise picture and `light` as
+`life.clouds`, and reads the picture three times a pixel: for what bends the mist, its billows and its wisps. Then, from your
+app's `fn frame`, call `life.veil_frame(mut f, "veil", veil, clock)`: it eases only the tiles that are changing, and sends
+only the rows of the field that changed. The veil's shader keeps all its look in named constants at the top of `veil.wgsl`.
 
 ## Ways round what stands in the way
 

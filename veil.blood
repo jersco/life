@@ -1,11 +1,29 @@
-/// A veil over a land: dark mist where the land is not known, lifted where its keeper tells it, over time. Its field
-/// lies on a grid of tile corners, which the graphics chip reads between them, and `veil.wgsl` gives it its look.
+/// A veil over a land: a sea of mist where the land is not known, lifted where its keeper tells it, over time, and
+/// parted ahead of those who walk. Its field lies on a grid of tile corners, which the graphics chip reads between
+/// them, and `veil.wgsl` gives it its look.
 namespace life
 
 /// Tiles a quad of the veil spans: one corner value covers two tiles each way.
 const VEIL_TILES: u64 = 2u64
 /// Seconds a tile takes to lift once its turn comes.
 const LIFT: f32 = 1.0f32
+/// Seconds a tile takes to clear to the eye that watches it, and to fall back to what is only remembered.
+const OPENS: f32 = 0.35f32
+const CLOSES: f32 = 3.0f32
+/// Rows of quads that are sent together: a change sends only its own rows again.
+const BAND: u64 = 8u64
+/// Bytes of a quad: its place, and for each of its corners how known and how watched it is, and where it is pushed.
+const QUAD_BYTES: u64 = 20u64
+/// How far past a walker's own reach their parting of the mist is felt, in tiles.
+const BOW: f32 = 4.0f32
+
+/// One who parts the mist as they walk: a key that stays theirs, where they are now in tiles, and how far they see.
+@derive(Copy)
+pub struct Parting { pub key: u64, pub x: f32, pub y: f32, pub reach: f32 }
+
+/// What is kept of one who parts it: where they were, which way and how fast they go, and how much they stir.
+@derive(Copy)
+struct Walked { key: u64, x: f32, y: f32, vx: f32 = 0.0, vy: f32 = 0.0, power: f32 = 0.0 }
 
 /// A veil over a land of `tiles`, its grid of corners from `(x0, y0)` in tiles, `across` quads across and `down` down.
 /// Keep it in your state; `veil` draws it once, `veil_frame` eases and sends what changed from your `fn frame`.
@@ -20,16 +38,32 @@ pub struct Veil {
     oy: i64 = 0
     cols: u64 = 0
     rows: u64 = 0
+    /// For each tile: how known it is, whether it is to be, and since when it lifts; how watched it is and is to be.
     known: Vec<u8> = []
     goal: Vec<u8> = []
     start: Vec<f32> = []
     watched: Vec<u8> = []
+    watch_goal: Vec<u8> = []
     active: Vec<u32> = []
+    fading: Vec<u32> = []
+    queued: Vec<u8> = []
+    last: f32 = 0.0
+    /// For each corner: the mean of its four tiles, what walkers clear of it and push it by, and whether it is to be
+    /// worked out anew.
     corner_k: Vec<u8> = []
     corner_w: Vec<u8> = []
-    /// For each quad, eight bytes as `veil.wgsl` reads them.
+    live: Vec<u8> = []
+    push_x: Vec<f32> = []
+    push_y: Vec<f32> = []
+    dirty: Vec<u8> = []
+    unsettled: Vec<u32> = []
+    stirred: Vec<u32> = []
+    walked: Vec<life.Walked> = []
+    parted: f32 = 0.0
+    /// For each quad, its bytes as `veil.wgsl` reads them, row by row, and which bands of rows changed.
     records: Vec<u8> = []
-    /// A number that changes whenever anything the veil holds does.
+    fresh: Vec<bool> = []
+    /// A number that changes whenever what is known or watched does.
     pub stamp: u64 = 0
     changed: bool = false
 }
@@ -41,15 +75,21 @@ pub fn Veil.of(tiles: life.Tiles, x0: i64, y0: i64, across: u64, down: u64) -> V
     let n = cols * rows
     let corners = (across + 1u64) * (down + 1u64)
     let v = Veil { tiles, x0, y0, across, down, ox: x0 - 1i64, oy: y0 - 1i64, cols, rows, known: Vec.filled<u8>(n, 0u8), goal: Vec.filled<u8>(n, 0u8),
-        start: Vec.filled<f32>(n, 0.0), watched: Vec.filled<u8>(n, 0u8), corner_k: Vec.filled<u8>(corners, 0u8), corner_w: Vec.filled<u8>(corners, 0u8),
-        records: Vec.filled<u8>(across * down * 8u64, 0u8) }
+        start: Vec.filled<f32>(n, 0.0), watched: Vec.filled<u8>(n, 0u8), watch_goal: Vec.filled<u8>(n, 0u8), queued: Vec.filled<u8>(n, 0u8),
+        corner_k: Vec.filled<u8>(corners, 0u8), corner_w: Vec.filled<u8>(corners, 0u8), live: Vec.filled<u8>(corners, 0u8),
+        push_x: Vec.filled<f32>(corners, 0.0), push_y: Vec.filled<f32>(corners, 0.0), dirty: Vec.filled<u8>(corners, 0u8),
+        records: Vec.filled<u8>(across * down * QUAD_BYTES, 0u8), fresh: Vec.filled<bool>((down + BAND - 1u64) / BAND, false) }
     for qj in 0..down {
         for qi in 0..across {
-            let out = (qj * across + qi) * 8u64
+            let out = (qj * across + qi) * QUAD_BYTES
             v.records[out] = (qi & 255u64).to_u8()
             v.records[out + 1u64] = ((qi >> 8u64) & 255u64).to_u8()
             v.records[out + 2u64] = (qj & 255u64).to_u8()
             v.records[out + 3u64] = ((qj >> 8u64) & 255u64).to_u8()
+            for n in 0..4u64 {
+                v.records[out + 6u64 + n * 4u64] = 128u8
+                v.records[out + 7u64 + n * 4u64] = 128u8
+            }
         }
     }
     v
@@ -63,28 +103,15 @@ fn Veil.slot(v: Veil, tx: u64, ty: u64) -> Option<u64> {
     .Some(ly.to_u64() * v.cols + lx.to_u64())
 }
 
-/// A corner's byte in the records: its known in five bits and its watched in one.
-fn corner_byte(k: u8, w: u8) -> u8 {
-    let five = (k.to_u64() * 31u64 + 127u64) / 255u64
-    (if w > 127u8 { five | 32u64 } else { five }).to_u8()
+/// The corner is to be worked out anew.
+fn Veil.unsettle(mut v: Veil, c: u64) {
+    if v.dirty[c] != 0u8 { return }
+    v.dirty[c] = 1u8
+    v.unsettled.push(c.to_u32())
 }
 
-/// Puts a quad of the records where its corners now are.
-fn Veil.put_quad(mut v: Veil, qi: u64, qj: u64) {
-    let ca = v.across + 1u64
-    let c = qj * ca + qi
-    let out = (qj * v.across + qi) * 8u64
-    v.records[out] = (qi & 255u64).to_u8()
-    v.records[out + 1u64] = ((qi >> 8u64) & 255u64).to_u8()
-    v.records[out + 2u64] = (qj & 255u64).to_u8()
-    v.records[out + 3u64] = ((qj >> 8u64) & 255u64).to_u8()
-    v.records[out + 4u64] = corner_byte(v.corner_k[c], v.corner_w[c])
-    v.records[out + 5u64] = corner_byte(v.corner_k[c + 1u64], v.corner_w[c + 1u64])
-    v.records[out + 6u64] = corner_byte(v.corner_k[c + ca], v.corner_w[c + ca])
-    v.records[out + 7u64] = corner_byte(v.corner_k[c + ca + 1u64], v.corner_w[c + ca + 1u64])
-}
-
-/// Reads again the corner the tile at `idx` belongs to: the mean of its four tiles, and the quads about it.
+/// Reads again the corner the tile at `idx` belongs to: the mean of its four tiles. What shows at a corner takes in its
+/// neighbours, so they are all to be worked out anew.
 fn Veil.touch(mut v: Veil, idx: u64) {
     let lx = idx % v.cols
     let ly = idx / v.cols
@@ -99,12 +126,58 @@ fn Veil.touch(mut v: Veil, idx: u64) {
     v.corner_k[c] = ((k + 2u64) / 4u64).to_u8()
     v.corner_w[c] = ((w + 2u64) / 4u64).to_u8()
     if v.corner_k[c] == k0 && v.corner_w[c] == w0 { return }
-    v.stamp += 1u64
+    // The slow fading of what was watched is for the eye alone: who reads the veil was told when it was looked away from.
+    if v.corner_k[c] != k0 { v.stamp += 1u64 }
+    for j in cj.saturating_sub(1u64)..=std.num.min<u64>(cj + 1u64, v.down) {
+        for i in ci.saturating_sub(1u64)..=std.num.min<u64>(ci + 1u64, v.across) { v.unsettle(j * ca + i) }
+    }
+}
+
+/// How much of the values about the corner `i`, `j` shows at it: a soft mean, so that the edge of the mist runs wide
+/// enough to be torn, and has no steps.
+fn Veil.softened(v: Veil, values: [u8], i: u64, j: u64) -> u8 {
+    let ca = v.across + 1u64
+    let (left, right) = (i.saturating_sub(1u64), std.num.min<u64>(i + 1u64, v.across))
+    let (up, under) = (j.saturating_sub(1u64), std.num.min<u64>(j + 1u64, v.down))
+    let sum = 0u64
+    for (x, y, much) in [(i, j, 4u64), (left, j, 2u64), (right, j, 2u64), (i, up, 2u64), (i, under, 2u64), (left, up, 1u64), (right, up, 1u64), (left, under, 1u64), (right, under, 1u64)] {
+        sum += values[y * ca + x].to_u64() * much
+    }
+    ((sum + 8u64) / 16u64).to_u8()
+}
+
+/// A push of -1 to 1 as a byte, 128 for none.
+fn push_byte(p: f32) -> u8 { (128.0f32 + std.num.clamp<f32>(p, -1.0, 1.0) * 127.0).to_u8() }
+
+/// Puts the corners that changed into the records of the quads about them.
+pub fn Veil.settle(mut v: Veil) {
+    let ca = v.across + 1u64
+    for n in 0..v.unsettled.len() {
+        let c = v.unsettled[n].to_u64()
+        v.dirty[c] = 0u8
+        let (i, j) = (c % ca, c / ca)
+        let k = std.num.max<u8>(v.softened(v.corner_k.view_of(), i, j), v.live[c])
+        let w = std.num.max<u8>(v.softened(v.corner_w.view_of(), i, j), v.live[c])
+        let (x, y) = (push_byte(v.push_x[c]), push_byte(v.push_y[c]))
+        // The corner is the first, second, third or fourth of the up to four quads that meet at it.
+        if i < v.across && j < v.down { v.put(i, j, 0u64, k, w, x, y) }
+        if i > 0u64 && j < v.down { v.put(i - 1u64, j, 1u64, k, w, x, y) }
+        if i < v.across && j > 0u64 { v.put(i, j - 1u64, 2u64, k, w, x, y) }
+        if i > 0u64 && j > 0u64 { v.put(i - 1u64, j - 1u64, 3u64, k, w, x, y) }
+    }
+    v.unsettled.truncate(0u64)
+}
+
+/// One corner of one quad.
+fn Veil.put(mut v: Veil, qi: u64, qj: u64, corner: u64, k: u8, w: u8, x: u8, y: u8) {
+    let at = (qj * v.across + qi) * QUAD_BYTES + 4u64 + corner * 4u64
+    if v.records[at] == k && v.records[at + 1u64] == w && v.records[at + 2u64] == x && v.records[at + 3u64] == y { return }
+    v.records[at] = k
+    v.records[at + 1u64] = w
+    v.records[at + 2u64] = x
+    v.records[at + 3u64] = y
+    v.fresh[qj / BAND] = true
     v.changed = true
-    if ci > 0u64 && cj < v.down { v.put_quad(ci - 1u64, cj) }
-    if ci < v.across && cj > 0u64 { v.put_quad(ci, cj - 1u64) }
-    if ci > 0u64 && cj > 0u64 { v.put_quad(ci - 1u64, cj - 1u64) }
-    if ci < v.across && cj < v.down { v.put_quad(ci, cj) }
 }
 
 /// The tile is known now, whole.
@@ -126,17 +199,23 @@ pub fn Veil.lift(mut v: Veil, tx: u64, ty: u64, at: f32) {
     v.active.push(idx.to_u32())
 }
 
-/// The tile is watched now, or no longer.
+/// The tile is watched now, or no longer: it clears at once to the eye and falls back slowly.
 pub fn Veil.watch(mut v: Veil, tx: u64, ty: u64, on: bool) {
     let .Some(idx) = v.slot(tx, ty) else { return }
     let want: u8 = if on { 255u8 } else { 0u8 }
-    if v.watched[idx] == want { return }
-    v.watched[idx] = want
-    v.touch(idx)
+    if v.watch_goal[idx] == want { return }
+    v.watch_goal[idx] = want
+    v.stamp += 1u64
+    if v.queued[idx] == 0u8 && v.watched[idx] != want {
+        v.queued[idx] = 1u8
+        v.fading.push(idx.to_u32())
+    }
 }
 
-/// Eases the tiles that are lifting to the clock `clock`: only those, and only while they change.
+/// Eases the tiles that are lifting or fading to the clock `clock`: only those, and only while they change.
 pub fn Veil.advance(mut v: Veil, clock: f32) {
+    let passed = std.num.clamp<f32>(clock - v.last, 0.0, 0.25)
+    v.last = clock
     let n = v.active.len()
     let j = 0u64
     for i in 0..n {
@@ -154,20 +233,109 @@ pub fn Veil.advance(mut v: Veil, clock: f32) {
         }
     }
     v.active.truncate(j)
+    let (more, less) = (std.num.max<f32>(passed / OPENS * 255.0, 1.0).to_u64(), std.num.max<f32>(passed / CLOSES * 255.0, 1.0).to_u64())
+    let j = 0u64
+    for i in 0..v.fading.len() {
+        let idx = v.fading[i].to_u64()
+        let (now, want) = (v.watched[idx].to_u64(), v.watch_goal[idx].to_u64())
+        let next = if want > now { std.num.min<u64>(now + more, want) } else { std.num.max<u64>(now.saturating_sub(less), want) }
+        if next != now {
+            v.watched[idx] = next.to_u8()
+            v.touch(idx)
+        }
+        if next != want {
+            v.fading[j] = v.fading[i]
+            j += 1u64
+        } else { v.queued[idx] = 0u8 }
+    }
+    v.fading.truncate(j)
+    v.settle()
+}
+
+/// Those who walk now, at the clock `clock`: the mist is cleared about them as they go, so that its edge moves with them
+/// and not from tile to tile, and is pushed aside ahead of them. One who stands leaves it be.
+pub fn Veil.part(mut v: Veil, walkers: [life.Parting], clock: f32) {
+    let passed = clock - v.parted
+    // The mist is drawn thirty times a second, so there is no more to work out than that.
+    if passed < 0.03 { return }
+    v.parted = clock
+    let was: Vec<u32> = std.mem.replace(mut v.stirred, [])
+    for c in was {
+        let at = c.to_u64()
+        v.live[at] = 0u8
+        v.push_x[at] = 0.0
+        v.push_y[at] = 0.0
+        v.unsettle(at)
+    }
+    let ease = 1.0 - std.f32.exp(0.0 - std.num.min<f32>(passed, 0.5) * 3.0)
+    let now: Vec<life.Walked> = Vec.with_capacity<life.Walked>(walkers.len())
+    for one in walkers {
+        let s = life.Walked { key: one.key, x: one.x, y: one.y }
+        for k in v.walked {
+            if k.key != one.key { continue }
+            let (dx, dy) = (one.x - k.x, one.y - k.y)
+            // Who is put somewhere else at once has not walked there.
+            let jumped = dx * dx + dy * dy > 16.0 || passed > 0.5
+            let (vx, vy) = if jumped { (0.0f32, 0.0f32) } else { (dx / passed, dy / passed) }
+            s.vx = k.vx + (vx - k.vx) * ease
+            s.vy = k.vy + (vy - k.vy) * ease
+            s.power = std.num.clamp<f32>(std.f32.sqrt(s.vx * s.vx + s.vy * s.vy) * 2.0, 0.0, 1.0)
+        }
+        if s.power > 0.02 { v.stir(s, one.reach) }
+        now.push(s)
+    }
+    v.walked = move now
+}
+
+/// What one who walks does to the corners about them: clears a soft round of their reach, and pushes what lies at the
+/// end of it, hardest ahead of them, while behind it is drawn along after them.
+fn Veil.stir(mut v: Veil, s: life.Walked, reach: f32) {
+    let speed = std.f32.sqrt(s.vx * s.vx + s.vy * s.vy)
+    let (hx, hy) = (s.vx / speed, s.vy / speed)
+    let far = reach + BOW
+    let span = VEIL_TILES.to_f32()
+    let ca = v.across + 1u64
+    let i0 = std.num.max<f32>(std.f32.ceil((s.x - far - v.x0.to_f32()) / span), 0.0).to_u64()
+    let j0 = std.num.max<f32>(std.f32.ceil((s.y - far - v.y0.to_f32()) / span), 0.0).to_u64()
+    for j in j0..=v.down {
+        let dy = (v.y0 + (j * VEIL_TILES).to_i64()).to_f32() - s.y
+        if dy > far { break }
+        for i in i0..=v.across {
+            let dx = (v.x0 + (i * VEIL_TILES).to_i64()).to_f32() - s.x
+            if dx > far { break }
+            let c = j * ca + i
+            // What is wholly known and watched has no mist to move.
+            if v.corner_k[c] == 255u8 && v.corner_w[c] == 255u8 { continue }
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d > far || d < 0.5 { continue }
+            let (nx, ny) = (dx / d, dy / d)
+            let ahead = 0.5 + 0.5 * (nx * hx + ny * hy)
+            let clear = s.power * (1.0 - eased(reach - 3.0, reach + 0.5, d))
+            let bow = s.power * std.num.max<f32>(1.0 - std.f32.abs(d - reach - 0.5) / 4.0, 0.0)
+            if clear <= 0.0 && bow <= 0.0 { continue }
+            if v.live[c] == 0u8 && v.push_x[c] == 0.0 && v.push_y[c] == 0.0 { v.stirred.push(c.to_u32()) }
+            v.live[c] = std.num.max<u8>(v.live[c], life.byte_of(clear, 255.0).to_u8())
+            let out = bow * (0.25 + 0.75 * ahead * ahead)
+            let drag = bow * (1.0 - ahead) * 0.6
+            v.push_x[c] += nx * out + hx * drag
+            v.push_y[c] += ny * out + hy * drag
+            v.unsettle(c)
+        }
+    }
 }
 
 /// How many quads across and down the veil's grid is.
 pub fn Veil.grid(v: Veil) -> (u64, u64) { (v.across, v.down) }
 
-/// How known and how watched the tile at `tx`, `ty` is now, each 0 to 255.
+/// How known the tile at `tx`, `ty` is now, 0 to 255, and whether it is watched, 0 or 255.
 pub fn Veil.look(v: Veil, tx: u64, ty: u64) -> (u8, u8) {
     let .Some(idx) = v.slot(tx, ty) else { return (0u8, 0u8) }
-    (v.known[idx], v.watched[idx])
+    (v.known[idx], v.watch_goal[idx])
 }
 
-/// Whether anything of the veil is still lifting or has changed since it was last sent.
+/// Whether anything of the veil is still lifting or fading, or has changed since it was last sent.
 pub fn Veil.moving(mut v: Veil) -> bool {
-    if v.active.len() > 0u64 { return true }
+    if v.active.len() > 0u64 || v.fading.len() > 0u64 { return true }
     let was = v.changed
     v.changed = false
     was
@@ -185,30 +353,38 @@ fn veil_numbers(v: life.Veil, light: life.Sky) -> Vec<f32> {
     out
 }
 
+/// The records of the band of rows `b`.
+fn Veil.band(v: Veil, b: u64) -> [u8] {
+    let from = b * BAND * v.across * QUAD_BYTES
+    let to = std.num.min<u64>((b + 1u64) * BAND, v.down) * v.across * QUAD_BYTES
+    v.records.view_of()[from..to]
+}
+
 /// Paints the veil over a land `wide` by `high` under `camera`, over the box that shows it. `noise` is the square picture
-/// `life.clouds` takes: the veil reads it twice for its rolling and its torn wisps. `next` is the light a second from
-/// now, as `Show.next`. It takes no taps.
+/// `life.clouds` takes: the veil reads it three times, for what bends the mist, its billows and its wisps. `next` is the
+/// light a second from now, as `Show.next`. It takes no taps.
 pub fn veil<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, veil: life.Veil, wide: f32, high: f32, camera: ui.Zoom,
     light: life.Sky, noise: str = "asset:clouds.webp", side: u32 = 1024u32, next: Option<life.Sky> = .None) {
     let numbers = life.veil_numbers(veil, light)
-    let draw = ui.Draw {
-        shader: life.veil_shader(), records: ui.Kept.of(veil.records.view_of()), written: true
-        textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers
+    let draws: Vec<ui.Draw> = []
+    for band in 0..veil.fresh.len() {
+        draws.push(ui.Draw {
+            shader: life.veil_shader(), records: ui.Kept.of(veil.band(band)), written: true
+            textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers: numbers.clone()
+        })
     }
-    let draws: Vec<ui.Draw> = [move draw]
     if next is .Some(later) { life.goes_on(mut draws, light, later) }
     let _ = ui.View.door(mut v, key, b, ui.Door { draws, camera: .Some(camera), wide, high: high * life.DEEP, moving: 30u32, taps: false, coarser: true, dots: 1.0, holds: true })
 }
 
-/// Called from the app's `fn frame`: eases the veil to `clock` and sends what changed of it to the screen. When nothing
-/// of it moves or has changed it asks for no frame of its own.
+/// Called from the app's `fn frame`: eases the veil to `clock` and sends what changed of it to the screen.
 pub fn veil_frame(mut f: ui.Frame, key: str, mut veil: life.Veil, clock: f32) {
     veil.advance(clock)
-    let moved = veil.moving()
     let doors = ui.Frame.named(f, key)
     if doors.len() == 0u64 { return }
-    for i in doors {
-        if moved { ui.Frame.write(mut f, i, 0u64, veil.records.view_of()) }
-        if veil.active.len() == 0u64 && !moved { ui.Frame.rest(mut f, i) }
+    for b in 0..veil.fresh.len() {
+        if !veil.fresh[b] { continue }
+        veil.fresh[b] = false
+        for i in doors { ui.Frame.write(mut f, i, b, veil.band(b)) }
     }
 }

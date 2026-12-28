@@ -95,7 +95,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let a = smoothstep(0.02, 0.42, full) * smoothstep(0.0, 0.12, v.cover);
         // Light comes through where it is thin.
         let bright = clamp(h.r + (1.0 - a) * 0.30, 0.0, 1.0);
-        let c = as_seen(dim_ * mix(0.35, 1.0, smoothstep(0.0, 0.52, bright)) + sunny * 0.62 * smoothstep(0.34, 1.0, bright));
+        // Over a bleak land the bank is of the same lead as all else, and by night the moon does not set it aglow.
+        let heavy = (1.0 - 0.55 * clamp(numbers.how.w - 1.0, 0.0, 1.0)) * (1.0 - 0.45 * numbers.sky.w);
+        let c = as_seen((dim_ * mix(0.35, 1.0, smoothstep(0.0, 0.52, bright)) + sunny * 0.62 * smoothstep(0.34, 1.0, bright)) * heavy);
         // The bank's shadow on the land in front of it; who walks under it still sees.
         let shade = smoothstep(0.02, 0.55, v.cover) * mix(0.38, 0.06, smoothstep(1.8, 3.0, door.zoom));
         out = vec4<f32>(c * a, a);

@@ -3,25 +3,45 @@ namespace life.veil_tests
 
 test "a veil lifts a tile over its time, and keeps the corners of its quads" {
     let veil = life.Veil.of(life.Tiles {}, -2i64, -2i64, 5u64, 5u64)
-    for ty in 0..8u64 { for tx in 0..8u64 { veil.know(tx, ty) } }
+    for ty in 0..12u64 { for tx in 0..12u64 { veil.know(tx, ty) } }
+    veil.settle()
     let (across, down) = veil.grid()
     assert across == 5u64 && down == 5u64
-    // Every quad inside the known land is wholly known; its first byte pair is the place of the quad.
+    // A quad well inside the known land is wholly known; its first byte pairs are the place of the quad.
     let cells = veil.records.view_of()
-    assert cells.len() == 5u64 * 5u64 * 8u64
-    let inner = (2u64 * 5u64 + 2u64) * 8u64
-    assert cells[inner] == 2u8 && cells[inner + 2u64] == 2u8
-    assert cells[inner + 4u64] == 31u8
-    assert cells[inner + 7u64] == 31u8
+    assert cells.len() == 5u64 * 5u64 * 20u64
+    let inner = (3u64 * 5u64 + 3u64) * 20u64
+    assert cells[inner] == 3u8 && cells[inner + 2u64] == 3u8
+    assert cells[inner + 4u64] == 255u8 && cells[inner + 16u64] == 255u8
+    // Nothing pushes it, so it stays where it lies.
+    assert cells[inner + 6u64] == 128u8 && cells[inner + 7u64] == 128u8
     // A tile lifted does not switch: half way it is half known, and then wholly.
     let other = life.Veil.of(life.Tiles {}, -2i64, -2i64, 5u64, 5u64)
     let was = other.stamp
     other.lift(3u64, 3u64, 10.0)
     other.watch(3u64, 3u64, true)
-    assert other.stamp > was
     other.advance(10.5)
+    assert other.stamp > was
+    assert other.look(3u64, 3u64) == (128u8, 255u8)
     assert other.moving()
-    other.advance(11.0)
+    for i in 1..9u64 { other.advance(10.5 + i.to_f32() * 0.1) }
+    assert other.look(3u64, 3u64) == (255u8, 255u8)
+    let at = other.slot(3u64, 3u64) ?? 0u64
     assert other.moving()
     assert !other.moving()
+    // No longer watched, it falls back to what is remembered over some seconds, not at once.
+    other.watch(3u64, 3u64, false)
+    other.advance(12.0)
+    assert other.watched[at] > 200u8 && other.watched[at] < 255u8
+}
+
+test "one who walks clears the mist ahead of them and pushes it on" {
+    let veil = life.Veil.of(life.Tiles {}, -2i64, -2i64, 20u64, 20u64)
+    veil.advance(1.0)
+    for i in 0..10u64 { veil.part([life.Parting { key: 7u64, x: 10.0 + i.to_f32() * 0.3, y: 16.0, reach: 8.0 }], 1.0 + i.to_f32() * 0.1) }
+    veil.advance(2.0)
+    // The quad ahead, at the end of their sight: partly cleared, and pushed on the way they go.
+    let ahead = veil.records.view_of()[(9u64 * 20u64 + 11u64) * 20u64 + 4u64..(9u64 * 20u64 + 11u64) * 20u64 + 8u64]
+    assert ahead[0u64] > 0u8
+    assert ahead[2u64] > 128u8
 }
