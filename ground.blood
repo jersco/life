@@ -84,6 +84,31 @@ pub fn Area.patches(a: life.Area, layers: Vec<Vec<u8>>, point: |u64, u64| -> lif
     patches
 }
 
+/// The still ground of the piece, for `Ground.put`: `covers` has eight numbers for each of its points, how far paints 1 to 8 cover
+/// there. `hidden` says of a point that nothing of the ground shows there; a square between four of those is left out. `point`
+/// makes point `i`.
+pub fn Area.mixed(a: life.Area, covers: Vec<f32>, hidden: Vec<bool>, point: |u64| -> life.Point) -> life.Mixed {
+    let row = a.across + 1u64
+    let out = life.Mixed { points: [], covers: [], triangles: [] }
+    let places: Vec<u16> = Vec.with_capacity<u16>(a.points())
+    for _ in 0..a.points() { places.push(65535u16) }
+    for j in 0..a.down {
+        for i in 0..a.across {
+            let at = j * row + i
+            if hidden[at] && hidden[at + 1u64] && hidden[at + row] && hidden[at + row + 1u64] { continue }
+            for c in [at, at + 1u64, at + row, at + row, at + 1u64, at + row + 1u64] {
+                if places[c] == 65535u16 {
+                    places[c] = out.points.len().to_u16()
+                    out.points.push(point(c))
+                    for k in 0..8u64 { out.covers.push(covers[c * 8u64 + k]) }
+                }
+                out.triangles.push(places[c])
+            }
+        }
+    }
+    out
+}
+
 /// The ground of a land. Keep it in your state and give `ground.mesh` to `life.land`, with `ground.from()` and
 /// `ground.coarse(…)` for its `Show`.
 pub struct Ground {
@@ -219,9 +244,20 @@ pub fn Ground.beneath(g: life.Ground) -> Vec<life.Area> {
 /// Puts the piece `a` of the ground, or puts it anew. `made` is a number of your own for what it was made of, if that can change:
 /// then `for a in ground.held() { if my_number(a) != a.made { ground.put(a, my_piece(a), my_number(a)) } }` makes what
 /// changed and nothing else.
-pub fn Ground.put(mut g: life.Ground, a: life.Area, patches: Vec<life.Patch>, made: u64 = 0u64) {
+///
+/// `mixed` is what of it lies still, of which all layers are painted at once: much less work for the graphics chip than a patch for
+/// each. The patches lie over it.
+pub fn Ground.put(mut g: life.Ground, a: life.Area, patches: Vec<life.Patch>, made: u64 = 0u64, mixed: Option<life.Mixed> = .None) {
     let beneath = a.number < UNDER_ALL
-    g.mesh.lay(a.number, life.pack(a.number, patches, if beneath { 6u32 } else { a.level.to_u32() }, g.mesh.paints))
+    let coarser = if beneath { 6u32 } else { a.level.to_u32() }
+    let piece = life.pack(a.number, patches, coarser, g.mesh.paints)
+    if mixed is .Some(m) && life.pack_mixed(m, coarser) is .Some((place, points, all)) {
+        let bare = piece ?? life.Piece { id: a.number, place: ui.Kept {}, points: ui.Kept {}, solid: ui.Kept {}, rest: ui.Kept {}, by: 0u32 }
+        bare.all_place = place
+        bare.all_points = points
+        bare.all = all
+        g.mesh.lay(a.number, .Some(bare))
+    } else { g.mesh.lay(a.number, piece) }
     if beneath { g.sheet = g.sheet || a.number >= 1024u32; return }
     if g.holds(a.number) is .Some(i) { g.held[i].made = made } else { g.held.push(life.Area { made, ..a }) }
 }

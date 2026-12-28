@@ -17,25 +17,9 @@ struct Corner {
     @location(5) lift: vec2<i32>,  // i16: how far it is lifted, in 64ths of a point
 }
 
-struct Look {
-    tint: vec4<f32>,
-    how: vec4<f32>,  // texture, soft, ragged, cover
-    more: vec4<f32>,  // copies of the texture gone by in a second across and down, band (of water the texture of its bed, of what is tufted that of the grass under it), vary: and 2 more if it is water, 4 if rock, 6 if meadow, 8 if tufted
-}
-
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    art: vec4<f32>,  // 1 when there are textures; how coarse what is seen now is; how dark it is, how many lamps
-    looks: array<Look, 16>,
-    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
-@group(0) @binding(4) var art: texture_2d_array<f32>;
-@group(0) @binding(5) var chance: texture_2d_array<f32>;
+#include "light.part.wgsl"
+#include "lamps.part.wgsl"
+#include "earth.part.wgsl"
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -50,80 +34,6 @@ struct Varying {
     @location(8) lamp: vec3<f32>,
     @location(9) high: f32,  // how far it is lifted
     @location(10) wide: vec3<f32>,  // what changes slowly over the land: lusher or paler, lighter or darker, which stone
-}
-
-#include "light.part.wgsl"
-
-// ---- The meadow: every number that sets the look of grass. ----
-const MEADOW_ZOOM: f32 = 0.45; // below this zoom of the eye only the grade of the meadow is worked out, no patches
-const MEADOW_FULL: f32 = 0.9; // and from this one its patches are all there: they come in little by little
-const MEADOW_SAT: f32 = 0.80; // 0..1 how much of grass's own colour stays: a quarter less than painted
-const MEADOW_DIM: f32 = 0.86;
-// How broad its patches are stands in scripts/soil.mjs (`field`).
-const MOSS_TO: f32 = 0.26; // 0.25..0.45 patch value below which all is dark moss
-const MOSS_FROM: f32 = 0.54; // 0.38..0.60 patch value above which none is moss
-const STRAW_FROM: f32 = 0.50; // 0.45..0.65 patch value where dry straw starts to show
-const STRAW_TO: f32 = 0.82; // 0.56..0.85 patch value where all is dry straw
-const MOSS_TINT: vec3<f32> = vec3<f32>(0.62, 0.74, 0.74); // grass turned to dark moss, times the graded colour
-const STRAW_TINT: vec3<f32> = vec3<f32>(1.42, 1.14, 0.96); // grass turned to dry straw, times the graded colour
-const SLOPE_FROM: f32 = 0.04; // 0..0.2 how far a slope must face away from the sun before it turns mossy
-const SLOPE_TO: f32 = 0.36; // 0.2..0.6 where a slope facing away is all mossy
-const SLOPE_MOSS: f32 = 0.60; // 0..1 how far such a slope goes toward moss
-const SLOPE_DIM: f32 = 0.20; // 0..0.5 how much darker its own light is there
-const HILL_FROM: f32 = 3.0; // 2..4 steps up where hilltops begin to dry
-const HILL_TO: f32 = 5.0; // 4..6 steps up where they are all dry
-const HILL_DRY: f32 = 0.55; // 0..1 how far a hilltop turns to straw
-const BLADE_ZOOM: f32 = 1.5; // blades begin to show above this zoom, and are full at BLADE_FULL
-const BLADE_FULL: f32 = 2.4; // 2..3.5 zoom where blades are full
-const BLADE_LEVEL: f32 = 2.0; // 0..4 how much brighter tips lift and darker roots sink, by brightness alone
-const BLADE_GAIN: f32 = 3.5; // 1..8 how strongly bright tips catch the sun by its direction
-const BLADE_LIMIT: f32 = 0.45; // 0..0.8 most that roots darken or tips lighten
-const EDGE_REACH: f32 = 3.5; // 0..6 how far tall grass pushes back the edge of what lies over it
-
-fn lamps_now() -> vec2<f32> { return numbers.art.zw; }
-#include "lamps.part.wgsl"
-
-// Chance that changes softly from one whole number to the next, 0 to 1. The picture holds a number for each, and the
-// sampler mixes the four round a place in one go. Whatever lies still on the land and is small enough to repeat is not
-// asked for here but read from `soil`, where it is worked out already (scripts/soil.mjs): each `grain` costs a read.
-fn grain(p: vec2<f32>) -> f32 {
-    let i = floor(p);
-    let f = p - i;
-    return textureSampleLevel(chance, door_round, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 512.0, 1, 0.0).a;
-}
-
-const SOIL: f32 = 768.0; // points of the land that the first layer of `chance` covers
-const GRIT: f32 = 128.0; // and the second
-// What lies still on the land at `q`: how borders wander, the meadow's patches, how snow drifts, light and dark patches,
-// 0 to 1 each. Its places are drawn a little aside by `aside`, which changes slowly over the land, so that nobody sees it repeat.
-fn soil(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, aside: vec2<f32>) -> vec4<f32> { return textureSampleGrad(chance, door_round, (q + aside) / SOIL, 0, qx / SOIL, qy / SOIL); }
-// The land from near by at `q`: grit, blades of grass, the glitter of snow.
-fn grit(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(chance, door_round, q / GRIT, 1, qx / GRIT, qy / GRIT); }
-
-// Chance for a corner of the land, without a picture.
-fn thrown(i: vec2<f32>) -> f32 {
-    var n = vec2<u32>(vec2<i32>(i) + 32768) * vec2<u32>(0x27d4eb2du, 0x165667b1u);
-    var h = n.x ^ n.y;
-    h = (h ^ (h >> 15u)) * 0x85ebca6bu;
-    h = (h ^ (h >> 13u)) * 0xc2b2ae35u;
-    return f32((h ^ (h >> 16u)) >> 8u) / 16777216.0;
-}
-fn grain_of_corner(p: vec2<f32>) -> f32 {
-    let i = floor(p);
-    let f = p - i;
-    let u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(thrown(i), thrown(i + vec2<f32>(1.0, 0.0)), u.x), mix(thrown(i + vec2<f32>(0.0, 1.0)), thrown(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
-}
-
-const R1 = mat2x2<f32>(0.80, 0.60, -0.60, 0.80);
-const R2 = mat2x2<f32>(0.28, 0.96, -0.96, 0.28);
-const R3 = mat2x2<f32>(-0.45, 0.893, -0.893, -0.45);
-
-const WAVES: f32 = 256.0; // points that the third layer of `chance` covers
-// Waves at `q`: how high, how they lean across and down over 1.3 points, and where foam is torn.
-fn waves(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>) -> vec4<f32> {
-    let w = textureSampleGrad(chance, door_round, q / WAVES, 2, qx / WAVES, qy / WAVES);
-    return vec4<f32>(w.x, (w.yz - 0.50196) * 0.5, w.w);
 }
 
 // Water: the bed shows through where it is shallow and is lost where it is deep, red first; the sky lies on its waves, the
@@ -183,13 +93,11 @@ fn water(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, v: Varying, bed: vec3<f32>,
     return mix(c, vec3<f32>(0.80, 0.86, 0.88) * day, clamp(foam, 0.0, 0.9));
 }
 
-const SNOW: f32 = 0.40; // 0.1..0.8 how white snow is
 const WATER_FACE: f32 = 0.085; // 0..0.5 water: sky lying on it
 const WATER_DEEP: f32 = 0.62; // 0.1..2 water: how fast the bed is lost
 const WATER_GLINT: f32 = 0.09; // 0..1 water: glitter under a high sun
 const WATER_FOAM: f32 = 0.55; // 0..1.5 water: foam on the shore
-const PATCHES: f32 = 0.44; // 0..1.2 land: broad light and dark patches
-const HOLLOWS: f32 = 0.25; // 0..1 land: how light deep hollows stay
+
 @vertex
 fn vs(piece: Piece, shape: Corner) -> Varying {
     let paint = min(u32(shape.lie.x * 255.0 + 0.5), 15u);
@@ -222,30 +130,6 @@ fn vs(piece: Piece, shape: Corner) -> Varying {
     return out;
 }
 
-// From below zoom 0.6 a layer is read once: the second, turned copy comes in smoothly from 0.6 to 0.75 and is skipped at zero.
-fn varied(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: u32, vary: f32, c: vec4<f32>) -> vec4<f32> {
-    let keep = vary * smoothstep(0.60, 0.75, door.zoom);
-    if (keep <= 0.0) { return c; }
-    // The same texture, larger and turned a quarter, so that a repeat stops showing.
-    let turned = vec2<f32>(uv.y, -uv.x) * 0.41 + vec2<f32>(0.31, 0.73);
-    return mix(c, textureSampleGrad(art, door_round, turned, layer, vec2<f32>(dx.y, -dx.x) * 0.41, vec2<f32>(dy.y, -dy.x) * 0.41), keep);
-}
-
-fn painted(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: u32, vary: f32) -> vec4<f32> {
-    return varied(uv, dx, dy, layer, vary, textureSampleGrad(art, door_round, uv, layer, dx, dy));
-}
-
-// A place of a wall as each way along the tiles sees it: along the one, along the other, and up.
-fn sides(world: vec2<f32>, high: f32) -> vec3<f32> {
-    let g = vec2<f32>(world.x - high * 0.40, (world.y + high * 0.29) * 2.0);
-    return vec3<f32>((g.y - g.x) * 0.7071, (g.x + g.y) * 0.7071, -high * 1.1547);
-}
-
-// How much higher than the mean of its texture a blade of grass stands here. The mean is its last, smallest copy.
-fn tall(here: vec4<f32>, layer: u32) -> f32 {
-    return dot(here.rgb - textureSampleLevel(art, door_round, vec2<f32>(0.5), layer, 16.0).rgb, vec3<f32>(0.30, 0.55, 0.15));
-}
-
 // The meadow: grass, its colour turned toward a cool olive, in broad patches of straw and moss, mossier where a slope faces
 // away from the sun and drier on hilltops; from near its blades stand up. And what lies over grass with an edge (`tufted`) has
 // that edge pushed back by the same blades, so that tufts reach into a path. Gives a colour to multiply the layer's own light
@@ -257,30 +141,8 @@ fn meadow(v: Varying, c: vec4<f32>, base: vec4<f32>, n: vec3<f32>, field: f32, t
         let under_ = u32(v.more.x + 0.5);
         return vec4<f32>(1.0, 1.0, 1.0, tall(textureSampleGrad(art, door_round, v.uv, under_, dpdx(v.uv), dpdy(v.uv)), under_) * EDGE_REACH * much);
     }
-    let own = as_light(c.rgb * v.tint.rgb);
-    let glow = dot(own, vec3<f32>(0.2126, 0.7152, 0.0722));
-    var tint = mix(vec3<f32>(1.0), vec3<f32>(glow) / max(own, vec3<f32>(0.00001)), 1.0 - MEADOW_SAT) * MEADOW_DIM;
-    if (door.zoom < MEADOW_ZOOM) { return vec4<f32>(tint, 0.0); }
-    let much = smoothstep(MEADOW_ZOOM, MEADOW_FULL, door.zoom);
     let h = tall(base, u32(v.how.x + 0.5));
-    // Broad soft patches in two sizes (`field`), between dry straw, olive and dark moss.
-    let moss = 1.0 - smoothstep(MOSS_TO, MOSS_FROM, field);
-    let dry_ = smoothstep(STRAW_FROM, STRAW_TO, field);
-    // A slope facing away from the sun is darker and mossier; a hilltop is drier.
-    let away = smoothstep(SLOPE_FROM, SLOPE_TO, -dot(n.xy, normalize(to_sun().xy)));
-    let hill = smoothstep(HILL_FROM, HILL_TO, v.color.z * 48.0);
-    let straw = clamp(dry_ + hill * HILL_DRY, 0.0, 1.0) * (1.0 - moss) * much;
-    let dark_ = clamp(moss + away * SLOPE_MOSS, 0.0, 1.0) * much;
-    tint *= mix(vec3<f32>(1.0), STRAW_TINT, straw);
-    tint = mix(tint, tint * MOSS_TINT, dark_);
-    tint *= 1.0 - SLOPE_DIM * away;
-    // Blades near by: the grass texture's bright tips catch the sun along its direction and its dark roots fall away.
-    let blade = smoothstep(BLADE_ZOOM, BLADE_FULL, door.zoom);
-    if (blade > 0.0) {
-        let from_ = sun_side();
-        let slope = h * BLADE_LEVEL - (dpdx(h) * from_.x + dpdy(h) * from_.y) * door.zoom * door.scale * BLADE_GAIN;
-        tint *= 1.0 + blade * clamp(slope, -BLADE_LIMIT, BLADE_LIMIT);
-    }
+    let tint = meadow_tint(as_light(c.rgb * v.tint.rgb), h, dpdx(h), dpdy(h), n, field, v.color.z * 48.0);
     return vec4<f32>(tint, 0.0);
 }
 
@@ -344,21 +206,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         if (!wet) { c = varied(v.uv, dx, dy, layer, vary, base); }
         // A wall is painted as it faces the eye, or its texture would run down it in streaks.
         if (rock && steep > 0.0) {
-            // From both ways along the tiles, each as much as it faces that way.
-            let k = 1.0 / 205.0;
-            let a_ = sides(v.world, v.high) * k;
-            let ax = sides(wx, hx) * k;
-            let ay = sides(wy, hy) * k;
-            let nx2 = n.x * n.x;
-            let ny2 = n.y * n.y;
-            let nx4 = nx2 * nx2;
-            let ny4 = ny2 * ny2;
-            let w_ = nx4 / max(nx4 + ny4, 0.0001);
-            var wall = vec4<f32>(0.0);
-            if (w_ > 0.03) { wall += painted(a_.xz, ax.xz, ay.xz, layer, vary) * w_; }
-            if (w_ < 0.97) { wall += painted(a_.yz, ax.yz, ay.yz, layer, vary) * (1.0 - w_); }
-            wall /= select(1.0, w_, w_ >= 0.97) * select(1.0, 1.0 - w_, w_ <= 0.03);
-            c = mix(c, wall, steep);
+            c = mix(c, wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary), steep);
         }
     }
     if (numbers.how.w < 0.5) { return as_painted(v, c, change); }
@@ -393,19 +241,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     own *= (1.0 + patchy) * (vec3<f32>(1.0) + tone * vec3<f32>(0.30, 0.06, -0.20) + broad * vec3<f32>(0.32, 0.10, -0.10));
     var bump = 0.0;
     if (rock) {
-        // Each range has its stone: blue slate, brown and warm sandstone, and it lies in beds that show in the walls.
-        let kind = v.wide.z;
-        let stone = mix(vec3<f32>(0.74, 0.86, 1.10), vec3<f32>(1.42, 1.02, 0.70), smoothstep(0.38, 0.66, kind));
-        var bend = high + grain(q * 0.016) * 5.0;
-        if (oct > 0.0) { bend += grain(R2 * q * 0.06) * 1.2 * oct; }
-        var beds = grain(vec2<f32>(bend * 1.15, 3.0)) * 0.6;
-        var beds_w = 0.6;
-        if (oct > 0.0) { beds += grain(vec2<f32>(bend * 3.1, 9.0)) * 0.4 * oct; beds_w += 0.4 * oct; }
-        beds = beds / beds_w - 0.5;
-        own *= stone * (1.0 + beds * 0.95 * steep) * mix(1.0, 0.82, steep);
-        // Moss and dry grass hold where it is not steep, up to where nothing does.
-        let grown = smoothstep(0.70, 0.86, n.z + (c.a - 0.5) * 0.25) * smoothstep(17.0, 9.0, high + broad * 8.0);
-        own = mix(own, vec3<f32>(0.105, 0.115, 0.045) * (0.7 + c.a * 0.6), grown * 0.75);
+        own = stone_of(own, c, q, high, n, steep, v.wide, oct);
         // The painting has its own hollows: they catch the light too.
         let lum = dot(c.rgb, vec3<f32>(0.33));
         let from_ = sun_side();
@@ -420,17 +256,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let lying = smoothstep(0.0, 0.16, numbers.how.y * 1.25 - 0.42 + drift * 0.62 + (c.a - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * step(0.01, numbers.how.y);
     let snow = clamp(max(up, lying), 0.0, 1.0);
     if (near_ > 0.0) {
-        let near_by = grit(q, qx, qy);
-        let earth = (near_by.r - 0.5) * 1.35;
-        // Grass stands: strokes from the root up, light at the tip.
-        let green = smoothstep(1.05, 1.6, own.g / max(own.r, 0.0001)) * smoothstep(1.3, 2.6, own.g / max(own.b, 0.0001));
-        // Whichever way the ground is turned they stand upright: rows across, or rows down.
-        let aside = smoothstep(0.62, 0.78, abs(door.orbit.z) * 2.0);
-        var blade = near_by.g * (1.0 - aside);
-        if (door.orbit.x < 0.0) { blade = grit(vec2<f32>(q.x, -q.y), qx, qy).g * (1.0 - aside); }
-        if (aside > 0.0) { blade += grit(vec2<f32>(q.y, q.x * sign(door.orbit.z)), qx.yx, qy.yx).g * aside; }
-        let grass = earth * 0.5 + (blade - 0.5) * 1.05;
-        own *= 1.0 + near_ * mix(earth, grass, green) * (1.0 - snow);
+        own *= 1.0 + near_ * grit_of(own, q, qx, qy) * (1.0 - snow);
     }
     // It is blue in its shadows of itself and white where the light falls.
     own = mix(own, vec3<f32>(0.90, 0.985, 1.13) * SNOW * (1.0 + drift * 0.22), snow);
