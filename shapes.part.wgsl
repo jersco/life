@@ -294,7 +294,6 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
         else { own *= v.tint.rgb; }
     }
     // Its hollows and edges, from how high its picture says it is.
-    let whole_n = n;
     let near_ = smoothstep(0.5, 1.6, px);
     if (near_ > 0.0 && !is_crop(v.what.y)) {
         let hx = textureSampleLevel(stuff, door_round, v.uv + dx, v.what.x, small).a - c.a;
@@ -358,7 +357,7 @@ fn shone(v: Varying, own: vec3<f32>, raw: vec3<f32>, n: vec3<f32>, open: f32, su
     if ((v.what.w & 1u) != 0u) {
         // Chosen: a thin warm rim where it turns away, that does not stir. Its stone keeps its colour. It asks the wall,
         // not the relief of its stones, or each joint would have a rim.
-        light += vec3<f32>(1.0, 0.74, 0.34) * 0.45 * smoothstep(0.62, 0.95, 1.0 - max(dot(whole_n, eye), 0.0));
+        light += vec3<f32>(1.0, 0.74, 0.34) * 0.45 * smoothstep(0.62, 0.95, 1.0 - max(dot(normalize(v.n.xyz), eye), 0.0));
     }
     return vec4<f32>(as_seen(light), 1.0) * a;
 }
