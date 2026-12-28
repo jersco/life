@@ -513,7 +513,11 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     if made_out { for at in both { for i in packed.plots[at].folk { life.put_one(mut crowd, world.sprites[(packed.plots[at].from + i).to_u64()], seen, put) } } }
     let flats: Vec<Vec<u8>> = []
     let moves = show.figures.len() > 0u64
-    let piles = life.Piles.new(packed.shapes, show.far)
+    // Which file of a shape is drawn goes by a scale that follows the eye with some slack.
+    let was = ui.View.kept(mut v, "steady.$key", 1u64)
+    was[0u64] = life.steadied(was[0u64], seen)
+    let piles = life.Piles.new(packed.shapes, show.far, was[0u64])
+    ui.View.keep(mut v, "steady.$key", move was)
     let hiding = before_spots(world.wide, world.high, show.spots, packed.shapes.tile)
     for plot in packed.plots { for one in plot.built { piles.has[(one.shape & 0xFFFFu32).to_u64()] = true } }
     for at in both {
@@ -526,7 +530,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
             if stands.answers is .Still {} else { moves = true }
             let left = 1.0f32
             for (n, a) in show.faint { if n == one.sprite.to_u64() { left = a } }
-            piles.put(world, one, left, hiding[at % SQUARES])
+            piles.put(packed.shapes, world, one, left, hiding[at % SQUARES])
         }
     }
     for i in 0..count {
@@ -553,7 +557,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         for one in built {
             let s = show.layers[i].world.sprites[one.sprite.to_u64()]
             if s.begun > 0.0 { moves = true }
-            piles.put(show.layers[i].world, one, 1.0, hiding[life.square(world.wide, world.high, s.x, s.y)])
+            piles.put(packed.shapes, show.layers[i].world, one, 1.0, hiding[life.square(world.wide, world.high, s.x, s.y)])
         }
         order.sort_by({ a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { std.Ordering.Less } else { std.Ordering.Greater } })
         let up: Vec<u8> = Vec.with_capacity<u8>(order.len() * RECORD)
@@ -588,9 +592,9 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     // First what is solid, and the ground last of it: whatever is hidden by what is there already is not painted.
     let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(ground.pieces.len() + 64u64)
-    life.shape_draws(mut draws, packed.shapes, piles, k, numbers, false)
+    life.shape_draws(mut draws, packed.shapes, piles, numbers, false)
     let bodies = folk_draws(mut draws, .First, packed, herds, crowd, walk, fades, numbers)
-    life.shape_draws(mut draws, packed.shapes, piles, k, numbers, true)
+    life.shape_draws(mut draws, packed.shapes, piles, numbers, true)
     for solid in [true, false] { life.ground_draws(mut draws, v, ground, show.light, show.lamps, show.from, show.coarse, solid) }
 
     // What lies on the ground, and the shadows on it.
@@ -611,7 +615,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let under = folk_draws(mut draws, .Shadows, packed, herds, crowd, walk, fades, numbers)
 
     // Then what is seen through, and what is cut out of a picture.
-    life.faded_draws(mut draws, packed.shapes, piles, k, numbers)
+    life.faded_draws(mut draws, packed.shapes, piles, numbers)
     let faded = folk_draws(mut draws, .Faded, packed, herds, crowd, walk, fades, numbers)
     let others = folk_draws(mut draws, .Rest, packed, herds, crowd, walk, fades, numbers)
     for at in both {

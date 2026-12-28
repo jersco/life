@@ -241,9 +241,30 @@ test "a shape is drawn first when it is whole, and after the ground when it is f
     let p = life.Piles.new(s)
     for i in 0..4u64 {
         let .Shape(one) = life.stands_for(s, w.sprites[i], i) else { assert false; return }
-        p.put(w, one, if i == 1u64 { 0.5 } else { 1.0 }, i == 2u64)
+        p.put(s, w, one, if i == 1u64 { 0.5 } else { 1.0 }, i == 2u64)
     }
     assert p.whole[0u64].len() == 56u64 && p.faded[0u64].len() == 56u64 && p.cut[0u64].len() == 112u64
+}
+
+test "shapes go over to another file one after another, and back only when the eye has gone some way" {
+    let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
+    s.shape(tree(), "hall")
+    s.done()
+    let w = life.World { wide: WIDE, high: HIGH }
+    for i in 0..200u64 { w.sprites.push(life.Sprite { cut: tree(), x: i.to_f32() * 7.0, y: 10.0 }) }
+    let near: [u64; 3] = [0u64, 0u64, 0u64]
+    for k in 0..3u64 {
+        let p = life.Piles.new(s, 1.0, [1.0f32, 0.8f32, 0.65f32][k])
+        for i in 0..200u64 { if life.stands_for(s, w.sprites[i], i) is .Shape(one) { p.put(s, w, one, 1.0, false) } }
+        near[k] = p.whole[0u64].len() / 56u64
+        assert p.whole[0u64].len() + p.whole[1u64].len() == 200u64 * 56u64
+    }
+    assert near[0u64] == 200u64 && near[1u64] > 60u64 && near[1u64] < 140u64 && near[2u64] == 0u64
+    // A little to and fro changes nothing.
+    let at = life.steadied(0.0, 0.8)
+    for now in [0.76f32, 0.8f32, 0.77f32, 0.8f32] { at = life.steadied(at, now); assert at <= 0.8 && at >= 0.76 }
+    let low = at
+    assert life.steadied(low, low * 1.1) == low && life.steadied(low, low * 1.3) > low
 }
 
 test "what sways and has a shape is told how it is seen from afar" {
@@ -320,7 +341,7 @@ test "an app's own shaders paint its shapes, in the order that Life's do" {
     let p = life.Piles.new(s)
     for cut in [false, true] {
         let draws: Vec<ui.Draw> = []
-        life.shape_draws(mut draws, s, p, 1.0, [], cut)
+        life.shape_draws(mut draws, s, p, [], cut)
         // Those that are cut open have a second, of what is broken: it is there so that its shader is ready.
         assert draws.len() == (if cut { 2u64 } else { 1u64 })
         for d in draws { assert d.shader.id == (if cut { life.clouds_shader().id } else { life.shade_shader().id }) }

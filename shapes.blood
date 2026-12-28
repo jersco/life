@@ -48,9 +48,28 @@ pub fn Shapes.shape(mut s: Shapes, cut: life.Cut, file: str, red: bool = false) 
 }
 
 /// The shape in `file` has a file more than `from` has numbers, `.0`, `.1` and so on: each is drawn seen as large as its number
-/// or larger, the last from farther off than all. Of what there are thousands of, a wood, few triangles are enough from afar.
+/// or larger, the last from farther off than all. Of what there are thousands of, a wood, few triangles are enough from afar. They go
+/// over from one to the next one after another, each at a size of its own a little about the number.
 pub fn Shapes.levels(mut s: Shapes, file: str, from: Vec<f32>) {
     for i in 0..s.names.len() { if s.names[i] == file { s.from[i] = from.clone() } }
+}
+
+/// How far apart the first and the last of a shape go over to another of its files, as a share of the size they do it at: a town or
+/// a wood that did so all in one frame would be seen to flash.
+priv const APART: f32 = 0.30
+/// And how much farther the eye must go back before one goes over again, so that nothing flips to and fro under a finger that rests.
+priv const LINGERS: f32 = 0.12
+
+/// The same for all the shapes given so far.
+pub fn Shapes.levels_all(mut s: Shapes, from: Vec<f32>) { for i in 0..s.names.len() { s.from[i] = from.clone() } }
+
+/// The scale that files are chosen by, `was` the one of the last draw, or 0: it follows `now` when that has gone far enough.
+fn steadied(was: f32, now: f32) -> f32 { if was <= 0.0 { now } else { std.num.clamp<f32>(was, now / (1.0 + LINGERS), now) } }
+
+/// As how large whoever stands at a place counts, against the others.
+priv fn own_share(x: f32, y: f32) -> f32 {
+    let h = (x.to_bits() ^ y.to_bits().rotate_left(13u32)).wrapping_mul(0x9E3779B1u32)
+    1.0 - APART / 2.0 + APART * (h >> 16u32).to_f32() / 65535.0
 }
 
 /// Which file of the `i`th shape is drawn at a scale.
@@ -115,24 +134,27 @@ fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left
     for x in [kind, answers, across, down] { out.push_u32_le(x.to_bits()) }
 }
 
-/// The records of what is to be drawn, by shape: what is whole, what may be cut open or comes apart, what is faded, and
-/// what is broken, so that one sees its insides.
-/// `has` says which stand anywhere on the land, `far` how far off it is made for (`Show.far`).
-struct Piles { whole: Vec<Vec<u8>> = [], cut: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [], broken: Vec<Vec<u8>> = [], has: Vec<bool> = [], far: f32 = 1.0 }
+/// The records of what is to be drawn, by shape and by which of its files: what is whole, what may be cut open or comes apart, what
+/// is faded, and what is broken, so that one sees its insides.
+/// `has` says which shapes stand anywhere on the land, `far` how far off it is made for (`Show.far`), `seen` how large it is seen for
+/// that, and `first` where the piles of each shape begin.
+struct Piles { whole: Vec<Vec<u8>> = [], cut: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [], broken: Vec<Vec<u8>> = [], has: Vec<bool> = [], far: f32 = 1.0, seen: f32 = 1.0, first: Vec<u64> = [] }
 
-fn Piles.new(s: Shapes, far: f32 = 1.0) -> Piles {
-    let n = s.names.len()
-    Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), broken: life.piles_of(n), has: Vec.filled<bool>(n, false), far }
+fn Piles.new(s: Shapes, far: f32 = 1.0, seen: f32 = 1.0) -> Piles {
+    let (first, n): (Vec<u64>, u64) = ([], 0u64)
+    for from in s.from { first.push(n); n += from.len() + 1u64 }
+    Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), broken: life.piles_of(n), has: Vec.filled<bool>(s.names.len(), false), far, seen, first }
 }
 
 /// See `life.paired`.
 fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { life.paired(mut p.whole[i], 56u64); life.paired(mut p.cut[i], 56u64); life.paired(mut p.faded[i], 56u64); life.paired(mut p.broken[i], 56u64) } }
 
 /// `spot` says that somebody whom nothing may hide could stand behind it.
-fn Piles.put(mut p: Piles, w: life.World, one: Stands, left: f32, spot: bool) {
+fn Piles.put(mut p: Piles, shapes: Shapes, w: life.World, one: Stands, left: f32, spot: bool) {
     if left <= 0.0 { return }
-    let at = (one.shape & 0xFFFFu32).to_u64()
+    let which = (one.shape & 0xFFFFu32).to_u64()
     let s = w.sprites[one.sprite.to_u64()]
+    let at = p.first[which] + shapes.level(which, p.seen * own_share(s.x, s.y))
     let red = one.shape >= RED
     if s.answers is .Breaks(_, _, _) { life.shape_record(mut p.broken[at], s, one.own, red, left) }
     else if life.byte_of(s.tint.a * left, 255.0) < 255u32 { life.shape_record(mut p.faded[at], s, one.own, red, left) }
@@ -152,32 +174,42 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
     .Shape(Stands { shape: what, sprite: i.to_u32(), own: ui.Color { r: 0.62, g: 0.58, b: 0.50, a: 1.0 } })
 }
 
-/// One draw for each shape that somebody has, as large as `scale` shows them, and with fewer corners the farther off the land
+/// One draw for each file of a shape that somebody has, with fewer corners the smaller it is seen and the farther off the land
 /// is made for (`Show.far`), for a slow chip has as much work with corners as with pixels: of what is whole or of what is `cut`. The
-/// others are named too, without anybody, so that they are there when somebody builds them or comes nearer: those that
-/// stand anywhere on the land (`has`) both ways.
-fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>, cut: bool) {
-    let seen = scale / std.num.max<f32>(p.far, 0.1)
-    let some: Vec<bool> = [p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64 || p.broken[i].len() > 0u64 for i in 0..s.names.len()]
-    for i in 0..s.names.len() {
-        // The first is always there, so that its shader is ready before somebody goes behind a house.
-        if cut { if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) }
-            if i == 0u64 || p.broken[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.broken[i].view_of()), numbers, true, p.far, true)) } }
-        else { draws.push(shape_draw(s, i, if some[i] || p.has[i] { s.level(i, seen) } else { s.from[i].len() }, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far)) }
+/// others are named too, without anybody, so that they are there when somebody builds them or comes nearer: a file that no draw
+/// names is forgotten, and has to come again. Those that are seen are read first.
+fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>, cut: bool) {
+    if cut {
+        for i in 0..s.names.len() {
+            for level in 0..s.from[i].len() + 1u64 {
+                let at = p.first[i] + level
+                // The first is always there, so that its shader is ready before somebody goes behind a house.
+                if at == 0u64 || p.cut[at].len() > 0u64 { draws.push(shape_draw(s, i, level, ui.Kept.of(p.cut[at].view_of()), numbers, true, p.far)) }
+                if at == 0u64 || p.broken[at].len() > 0u64 { draws.push(shape_draw(s, i, level, ui.Kept.of(p.broken[at].view_of()), numbers, true, p.far, true)) }
+            }
+        }
+        return
     }
-    if cut { return }
-    // A file that no draw names is forgotten, and has to come again: what has just turned out of view, or is a little nearer, is
-    // back a moment later. These are read after those that are seen.
-    for i in 0..s.names.len() {
-        if !some[i] && !p.has[i] { continue }
-        for other in 0..s.from[i].len() + 1u64 { if other != s.level(i, seen) { draws.push(shape_draw(s, i, other, ui.Kept {}, numbers, false, p.far)) } }
+    for some in [true, false] {
+        for i in 0..s.names.len() {
+            let used = p.has[i]
+            for level in 0..s.from[i].len() + 1u64 { let at = p.first[i] + level; if p.whole[at].len() + p.cut[at].len() + p.faded[at].len() + p.broken[at].len() > 0u64 { used = true } }
+            for level in 0..s.from[i].len() + 1u64 {
+                let at = p.first[i] + level
+                // Of what stands nowhere the smallest will do.
+                if (p.whole[at].len() > 0u64) != some || !some && !used && level < s.from[i].len() { continue }
+                draws.push(shape_draw(s, i, level, ui.Kept.of(p.whole[at].view_of()), numbers, false, p.far))
+            }
+        }
     }
 }
 
 /// The same of what is faded.
-fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>) {
-    let seen = scale / std.num.max<f32>(p.far, 0.1)
-    for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.faded[i].view_of()), numbers, true, p.far)) } }
+fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>) {
+    for i in 0..s.names.len() { for level in 0..s.from[i].len() + 1u64 {
+        let at = p.first[i] + level
+        if p.faded[at].len() > 0u64 { draws.push(shape_draw(s, i, level, ui.Kept.of(p.faded[at].view_of()), numbers, true, p.far)) }
+    } }
 }
 
 fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, far: f32, open: bool = false) -> ui.Draw {
