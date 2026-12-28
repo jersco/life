@@ -384,6 +384,8 @@ pub struct Live {
     pub people: Vec<Vec<u8>>
     /// Light and blood, besides those of `Show.flares`.
     pub flares: Vec<life.Flare> = []
+    /// Broken pieces that fly or lie there.
+    pub chunks: Vec<life.Chunk> = []
     /// Where those of `Show.figures` are and what they do whose `tag` is one of these.
     pub figures: Vec<life.Figure> = []
 }

@@ -1,0 +1,50 @@
+/// Broken pieces on a land: stones out of a wall, beams, clods, whatever flew off and tumbles or lies there. Somebody else says in
+/// each frame where each is and how it is turned, by a physics package or by their own reckoning; here they are blocks with
+/// real sides, rough and each its own, in the light of the hour, hidden by what is nearer. All of them are one draw, and
+/// their soft shadows another.
+namespace life
+
+/// What a chunk is of, which tells how it breaks and how it takes the light: stone in blunt blocks with pale new sides;
+/// timber long along its first axis, with a pale torn end; earth in clods; flesh, wet; ice in clear splinters.
+@derive(Copy, Eq)
+pub enum Stuff { Stone, Timber, Earth, Flesh, Ice }
+
+@derive(Copy)
+pub struct Chunk {
+    /// The place on the ground that its middle is over, how far the ground is lifted there, and how high over it the middle is
+    /// seen: all in the land's points, as those of a `life.Flare`.
+    pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub high: f32 = 0.0
+    /// How it is turned: a quaternion whose x and y lie along the tiles and whose z is up (`life.Tiles`).
+    pub turn: (f32, f32, f32, f32) = life.unturned()
+    /// Half its size along its own axes, in points of ground that lies across the picture.
+    pub half: (f32, f32, f32)
+    pub of: life.Stuff = .Stone
+    pub tint: ui.Color = ui.Color { r: 0.46, g: 0.44, b: 0.41, a: 1.0 }
+    /// Which one it is, 0 to 1: keep it as long as the chunk is there, for its shape goes by it.
+    pub seed: f32 = 0.0
+    /// How much of its size is there, 0 to 1.
+    pub there: f32 = 1.0
+}
+
+/// The bytes of one record, as `chunk.part.wgsl` reads them.
+const CHUNK: u64 = 60u64
+
+fn chunk_records(chunks: Vec<life.Chunk>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(chunks.len() * CHUNK)
+    for c in chunks {
+        let (qx, qy, qz, qw) = c.turn
+        let of: f32 = match c.of { .Stone => 0.0, .Timber => 1.0, .Earth => 2.0, .Flesh => 3.0, .Ice => 4.0 }
+        for n in [c.x, c.y, c.lift, c.high, qx, qy, qz, qw, c.half.0, c.half.1, c.half.2, std.num.clamp<f32>(c.there, 0.0, 1.0), of, c.seed] { out.push_u32_le(n.to_bits()) }
+        out.push_u32_le(life.bytes_of_color(c.tint))
+    }
+    out
+}
+
+/// The draw of chunks, which `fn frame` fills: solid, before the ground. `numbers` are a land's (`sprite_numbers`).
+fn chunks_draw(numbers: Vec<f32>) -> ui.Draw {
+    ui.Draw { shader: life.chunks_shader(), corners: 36u32, numbers: life.own_numbers(numbers, true), written: true, blend: false }
+}
+/// And that of their shadows, upon it.
+fn chunks_shade_draw(numbers: Vec<f32>) -> ui.Draw {
+    ui.Draw { shader: life.chunks_shade_shader(), numbers: life.own_numbers(numbers, true), written: true, sheer: true }
+}

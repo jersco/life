@@ -24,6 +24,7 @@ It is young. Today it has these things:
   picture).
 - `life.Flare`: what is thrown, laid and raised, once or again and again by the clock: fire, arrows, blood and dust, spells
   and life bars (`Show.flares`; `life.flares` over a picture).
+- `life.Chunk`: broken pieces of stone, timber, earth, flesh and ice that tumble and lie there, as solid blocks (`Live.chunks`).
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.ways`: the easiest way round water, cliffs and buildings, in few straight legs: a package of its own that needs
   neither Vein nor a screen, so that a server may have it too.
@@ -321,6 +322,17 @@ it facet by facet, lightning strays to two sides of its line. So they turn with 
 circles, frost and burns, is a picture, `assets/signs.webp`, drawn with [Bloodshot](https://github.com/jersco/bloodshot) by
 `node scripts/signs.mjs` (its first lines say what it needs).
 
+What breaks off is a `life.Chunk`: a block with real sides, turned as you say and lit by the hour, with a soft shadow. No two are
+alike, for the `seed` knocks in their corners; what they are `of` says how they break and take the light. Whoever moves them says
+where they are for each picture, so they too go into `life.Live`:
+
+```blood
+live.chunks.push(life.Chunk { x, y, lift: ground, high: 9.0, turn: (q.x, q.y, q.z, q.w), half: (4.0, 3.0, 2.0), of: .Stone, seed: 0.37 })
+```
+
+`turn` is a quaternion whose x and y lie along the tiles and whose z is up, `half` is in points of ground that lies across the picture,
+and `high` is how far over the ground its middle is seen. All of them are one draw and their shadows another, so hundreds are cheap.
+
 ## What breaks
 
 A sprite with a shape whose `answers` is `.Breaks(was, is, high)` is broken: `was` of it was gone and `is` is gone `spread` seconds
@@ -413,7 +425,7 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
 
 - **Whoever goes by what happens** and not by a way known beforehand, as in a fight, is put there picture by picture. Show the
   land with `Show.live`, and in `fn frame` call `life.frame_live(mut f, put, more)`: `more` is given a `life.Live` and adds
-  records to `people`, flares to `flares`, and to `figures` where those of `Show.figures` with the same `tag` are now. What
+  records to `people`, flares to `flares`, broken pieces to `chunks`, and to `figures` where those of `Show.figures` with the same `tag` are now. What
   stands need not be drawn anew for it. `life.go_on(mut bodies, wants, secs, blocks)` moves such a crowd: each `life.Body`
   gathers pace toward where it wants to go, pushes past the others (the lighter by `weight` gives more) and slides along the
   squares of `life.Blocks` and round its `posts`, round things such as trunks.
@@ -521,7 +533,7 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `veil.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
+`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `veil.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl`, `shade.wgsl`, `chunks.wgsl` and `chunks_shade.wgsl` are the shaders; `shaders.gen.blood` is what they
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh

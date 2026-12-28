@@ -384,7 +384,7 @@ pub fn Packed.face(mut p: Packed, sheet: life.Sheet, world: life.World, view: li
 /// What a note of a land begins with, and what stands for no draw.
 priv const LAND: u32 = 0x444E414Cu32
 const NONE: u32 = 0xFFFF_FFFFu32
-priv const HEADER: u64 = 8u64
+priv const HEADER: u64 = 10u64
 priv const EACH: u64 = 7u64
 /// After the layers, of each crowd that walks: its draw, that of its shadows and that of who is faded.
 priv const CROWD: u64 = 3u64
@@ -597,6 +597,8 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     life.shape_draws(mut draws, packed.shapes, piles, numbers, false)
     let bodies = folk_draws(mut draws, .First, packed, herds, crowd, walk, fades, numbers)
     life.shape_draws(mut draws, packed.shapes, piles, numbers, true)
+    let (chunks, fallen) = (NONE, NONE)
+    if show.live { chunks = draws.len().to_u32(); draws.push(life.chunks_draw(plain)) }
     for solid in [true, false] { life.ground_draws(mut draws, v, ground, show.light, show.lamps, show.from, show.coarse, solid) }
 
     // What lies on the ground, and the shadows on it.
@@ -615,6 +617,8 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         draws.push(ui.Draw { sheer: true, written: true, ..life.sprite_draw(sheet, ui.Kept {}, plain, grain) })
     }
     let under = folk_draws(mut draws, .Shadows, packed, herds, crowd, walk, fades, numbers)
+
+    if show.live { fallen = draws.len().to_u32(); draws.push(life.chunks_shade_draw(plain)) }
 
     // Then what is seen through, and what is cut out of a picture.
     life.faded_draws(mut draws, packed.shapes, piles, numbers)
@@ -659,7 +663,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     if show.ahead { draws.append_move(life.ahead(ground, sheet, packed, models, show, numbers, shine)) }
     let note: Vec<u8> = []
-    for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, glares, seen.to_bits()] { note.push_u32_le(x) }
+    for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, glares, seen.to_bits(), chunks, fallen] { note.push_u32_le(x) }
     for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), 0u32, (show.layers[i].at.to_bits() & 0xFFFFFFFFu64).to_u32(), (show.layers[i].at.to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
     if walk { for j in 0..bodies.len() { for x in [if bodies[j] != NONE { bodies[j] } else { others[j] }, under[j], faded[j]] { note.push_u32_le(x) } } }
     note.append_copy(cast)
@@ -754,6 +758,9 @@ fn frame_land(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|
     if light != NONE {
         more(mut live)
         written.push((light, life.flare_records(live.flares)))
+        let pieces = life.chunk_records(live.chunks)
+        written.push((life.word(ui.Frame.note(f, i), 9u64), pieces.clone()))
+        written.push((life.word(ui.Frame.note(f, i), 8u64), move pieces))
     }
     if people != NONE {
         let cast = life.part_of_note(ui.Frame.note(f, i), at, long)

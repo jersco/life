@@ -1,0 +1,13 @@
+/// Broken pieces, as their shader reads them.
+namespace life.chunks_tests
+
+priv fn at(bytes: Vec<u8>, k: u64) -> f32 { f32.from_bits(life.word(bytes.view_of(), k)) }
+
+test "a chunk's record says where it is, how it is turned, of what it is and which one" {
+    let c = life.Chunk { x: 5.0, y: 6.0, lift: 7.0, high: 8.0, half: (3.0, 2.0, 1.0), of: .Timber, seed: 0.25, there: 1.7 }
+    let bytes = life.chunk_records([c, c])
+    assert bytes.len() == 2u64 * life.CHUNK && life.chunks_shader().record.to_u64() == life.CHUNK && life.chunks_shade_shader().record.to_u64() == life.CHUNK
+    assert at(bytes, 3u64) == 8.0 && at(bytes, 7u64) == 1.0 && at(bytes, 8u64) == 3.0
+    // No more of it is there than all.
+    assert at(bytes, 11u64) == 1.0 && at(bytes, 12u64) == 1.0 && at(bytes, 13u64) == 0.25
+}
