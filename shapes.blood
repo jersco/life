@@ -139,18 +139,18 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
 /// others are named too, without anybody, so that they are there when somebody builds them or comes nearer: those that
 /// stand anywhere on the land (`has`) both ways.
 fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>, cut: bool) {
+    let some: Vec<bool> = [p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64 for i in 0..s.names.len()]
     for i in 0..s.names.len() {
-        let some = p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64
-        let level = if some || p.has[i] { s.level(i, scale) } else { s.from[i].len() }
-        if cut {
-            // The first is always there, so that its shader is ready before somebody goes behind a house.
-            if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, level, ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) }
-            continue
-        }
-        // A file that no draw names is forgotten, and has to come again.
-        // All of them stay: what has just turned out of view is back in it a moment later.
-        if some || p.has[i] { for other in 0..s.from[i].len() + 1u64 { if other != level { draws.push(shape_draw(s, i, other, ui.Kept {}, numbers, false, p.far)) } } }
-        draws.push(shape_draw(s, i, level, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far))
+        // The first is always there, so that its shader is ready before somebody goes behind a house.
+        if cut { if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, scale), ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) } }
+        else { draws.push(shape_draw(s, i, if some[i] || p.has[i] { s.level(i, scale) } else { s.from[i].len() }, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far)) }
+    }
+    if cut { return }
+    // A file that no draw names is forgotten, and has to come again: what has just turned out of view, or is a little nearer, is
+    // back a moment later. These are read after those that are seen.
+    for i in 0..s.names.len() {
+        if !some[i] && !p.has[i] { continue }
+        for other in 0..s.from[i].len() + 1u64 { if other != s.level(i, scale) { draws.push(shape_draw(s, i, other, ui.Kept {}, numbers, false, p.far)) } }
     }
 }
 
