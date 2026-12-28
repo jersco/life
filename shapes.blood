@@ -90,6 +90,9 @@ fn Piles.new(s: Shapes) -> Piles {
     Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), has: Vec.filled<bool>(n, false) }
 }
 
+/// See `life.paired`.
+fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { life.paired(mut p.whole[i], 56u64); life.paired(mut p.cut[i], 56u64); life.paired(mut p.faded[i], 56u64) } }
+
 /// `spot` says that somebody whom nothing may hide could stand behind it.
 fn Piles.put(mut p: Piles, w: life.World, one: Stands, left: f32, spot: bool) {
     if left <= 0.0 { return }
@@ -135,7 +138,7 @@ fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers
     for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, scale >= NEAR, ui.Kept.of(p.faded[i].view_of()), numbers, true)) } }
 }
 
-priv fn shape_draw(s: Shapes, i: u64, near: bool, move records: ui.Kept, numbers: Vec<f32>, cut: bool) -> ui.Draw {
+fn shape_draw(s: Shapes, i: u64, near: bool, move records: ui.Kept, numbers: Vec<f32>, cut: bool) -> ui.Draw {
     let own = life.own_numbers(numbers, ui.Kept.len(records) > 0u64)
     if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile }
     let file = "${s.names[i]}.${if near { 0u64 } else { 1u64 }}"

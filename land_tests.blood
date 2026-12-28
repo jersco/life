@@ -347,6 +347,7 @@ test "a figure on a floor has its shadow with it, or in a draw of its own" {
     p.show(mut app)
     p.wait(mut app, 0.5)
     let sizes = [run.len() for run in records(p, true)]
-    // Fourteen words and a colour a record: both of the first model together, then the shadow and the body of the second.
-    assert p.check(sizes.len() == 3u64 && sizes[0u64] == 2u64 * sizes[1u64] && sizes[1u64] == sizes[2u64], "${sizes.len()} runs")
+    // Fourteen words and a colour a record: both of the first model together, then the shadow and the body of the second,
+    // each with one beside it that has no size (`life.paired`).
+    assert p.check(sizes.len() == 3u64 && sizes[0u64] == 30u64 && sizes[1u64] == 30u64 && sizes[1u64] == sizes[2u64], "${sizes.len()} runs, the first ${sizes[0u64]}, ${sizes[1u64]}, ${sizes[2u64]}")
 }

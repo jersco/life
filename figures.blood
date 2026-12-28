@@ -115,6 +115,7 @@ fn posed(note: [u8], shape: u32, since: f32, from: u64 = 0, to: u64 = 2) -> Vec<
             for v in [w[14u64], w[15u64], w[16u64], w[17u64] + since / PASSING, lift, 0.0f32] { out.push_u32_le(v.to_bits()) }
         }
     }
+    life.paired(mut out, 60u64)
     out
 }
 
@@ -150,14 +151,20 @@ priv fn some_faded(note: [u8], k: u32) -> bool {
     false
 }
 
-/// The draws of `shapes` that somebody has, one for each. With `shades` each throws its own shadow, on a flat floor: in the
-/// same draw, or in one before it if its model has a shader for that.
-fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.Model>, note: [u8], shine: life.Shine, shades: bool) {
+/// The light on figures as their shaders read it.
+fn shine_numbers(shine: life.Shine) -> Vec<f32> {
     let numbers: Vec<f32> = []
     for x in shine.light { numbers.push(x) }
     for x in shine.key { numbers.push(x) }
     for x in shine.toward { numbers.push(x) }
     for x in [0.0f32, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
+    numbers
+}
+
+/// The draws of `shapes` that somebody has, one for each. With `shades` each throws its own shadow, on a flat floor: in the
+/// same draw, or in one before it if its model has a shader for that.
+fn figure_draws<Msg>(v: ui.View<Msg>, mut draws: Vec<ui.Draw>, shapes: Vec<life.Model>, note: [u8], shine: life.Shine, shades: bool) {
+    let numbers = life.shine_numbers(shine)
     for which in life.shown(note) {
         let k = which.to_u64()
         let two = shades && shapes[k].faded is .Some(_)

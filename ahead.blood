@@ -1,0 +1,62 @@
+/// What a land may show later, made ready while it is first shown. A browser and a phone build a shader for their chip when
+/// something is first painted with it, and the picture stands still until that is done: up to a second. Without this the
+/// first zoom, turn or fight pays for it, in the middle of a finger's way.
+namespace life
+
+/// Safari builds a shader once for a draw of one and once more for a draw of several. So one alone gets another beside it
+/// that has no size, and one build does for all.
+fn paired(mut records: Vec<u8>, size: u64) { if records.len() == size { records.resize_u8(2u64 * size, 0u8) } }
+
+/// A draw that paints nothing: `many` of what `shader` draws, without any size. It has all that a real one has that the chip
+/// goes by, so that it is ready for them.
+fn unseen(shader: ui.Shader, move textures: Vec<ui.Texture>, numbers: Vec<f32>, blend: bool, cull_back: bool, sheer: bool = false, many: u64 = 2) -> ui.Draw {
+    let record = Vec.filled<u8>(many * shader.record.to_u64(), 0u8)
+    let shape = Vec.filled<u8>(3u64 * shader.shape.to_u64(), 0u8)
+    let corners: Vec<u8> = [0u8, 0u8, 1u8, 0u8, 2u8, 0u8]
+    ui.Draw {
+        shader: life.copied(shader), records: ui.Kept.of(record.view_of()), textures, numbers: numbers.clone(), blend, cull_back, sheer
+        vertices: if shape.len() > 0u64 { ui.Kept.of(shape.view_of()) } else { ui.Kept {} }
+        indices: if shape.len() > 0u64 { ui.Kept.of(corners.view_of()) } else { ui.Kept {} }
+    }
+}
+
+/// One such draw for each shader that a land paints with, as it is blended there.
+fn ahead(ground: life.Mesh, sheet: life.Sheet, packed: life.Packed, models: Vec<life.Model>, show: life.Show, numbers: Vec<f32>, shine: life.Shine) -> Vec<ui.Draw> {
+    let out: Vec<ui.Draw> = []
+    if packed.shapes.names.len() > 0u64 {
+        for cut in [false, true] {
+            let like = life.shape_draw(packed.shapes, 0u64, false, ui.Kept.of(Vec.filled<u8>(1u64, 0u8).view_of()), numbers, cut)
+            out.push(life.unseen(like.shader, move like.textures, like.numbers, cut, true))
+        }
+    }
+    for c in packed.walkers { life.crowd_ahead(mut out, c, numbers) }
+    for c in packed.herds { life.crowd_ahead(mut out, c, numbers) }
+    out.append_move(life.ground_ahead(ground, show))
+    if models.len() > 0u64 {
+        let own = life.shine_numbers(shine)
+        let m = models[0u64]
+        out.push(life.unseen(m.shader, [ui.Texture { source: m.source.clone(), wide: m.side, high: m.side, across: 1u32, down: 1u32 }], own, true, false))
+        if m.faded is .Some(faded) { out.push(life.unseen(faded, [ui.Texture { source: m.source.clone(), wide: m.side, high: m.side, across: 1u32, down: 1u32 }], own, true, false)) }
+    }
+    let light = show.light.numbers()
+    for shader in [life.flames_shader(), life.flares_shader()] { out.push(life.unseen(shader, [], light, true, false, true)) }
+    // Many crowds share one shader.
+    let known: Vec<(u64, bool, u64)> = []
+    out.retain { d => first_of(mut known, d) }
+    out
+}
+
+fn crowd_ahead(mut out: Vec<ui.Draw>, c: life.Crowd, numbers: Vec<f32>) {
+    // Of a crowd, whose records are the app's, there may be one or many.
+    for many in [1u64, 2u64] {
+        for blend in [false, true] { out.push(life.unseen(c.shader, [], numbers, blend, true, false, many)) }
+        if c.shadow is .Some(own) { out.push(life.unseen(own, [], numbers, true, true, false, many)) }
+    }
+}
+
+priv fn first_of(mut known: Vec<(u64, bool, u64)>, d: ui.Draw) -> bool {
+    let size = ui.Kept.len(d.records)
+    for k in known { if k.0 == d.shader.id && k.1 == d.blend && k.2 == size { return false } }
+    known.push((d.shader.id, d.blend, size))
+    true
+}

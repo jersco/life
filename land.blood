@@ -425,6 +425,9 @@ pub struct Show {
     /// (but for the piece 0).
     pub coarse: u32 = 0
     pub from: u32 = 0
+    /// Everything a land may paint with is made ready now, unseen: say so for the first seconds, while nobody moves the
+    /// eye yet. Otherwise each stops the picture when it is first needed, for up to a second.
+    pub ahead: bool = false
 }
 
 /// The squares in which a shape may stand before one of `spots`, whichever way the land is turned: only there are shapes cut
@@ -480,7 +483,14 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for at in near { both.push(at) }
     for at in near { both.push(SQUARES + at) }
     let thin: Vec<u64> = []
-    for (i, _) in show.faint { if i < world.sprites.len() { let at = packed.plot_of(world, i); if !thin.contains(at) { thin.push(at) } } }
+    for (i, _) in show.faint {
+        // A shape is drawn by itself: only what is cut out of a picture is packed with all of its square.
+        if i >= world.sprites.len() { continue }
+        if life.stands_for(packed.shapes, world.sprites[i], i) is .Picture {
+            let at = packed.plot_of(world, i)
+            if !thin.contains(at) { thin.push(at) }
+        }
+    }
 
     // The other layers: what lies in them, what stands, and by their draws who walks.
     let count = show.layers.len()
@@ -553,6 +563,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         flats.push(move lying)
         lights.push(move own)
     }
+    piles.pair()
     let live = false
     let herds = life.Folk.of(packed.herds.len())
     for at in near {
@@ -625,6 +636,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         }
     }
 
+    if show.ahead { draws.append_move(life.ahead(ground, sheet, packed, models, show, numbers, shine)) }
     let note: Vec<u8> = []
     for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, 0u32, seen.to_bits()] { note.push_u32_le(x) }
     for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), 0u32, (show.layers[i].at.to_bits() & 0xFFFFFFFFu64).to_u32(), (show.layers[i].at.to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }

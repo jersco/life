@@ -146,7 +146,7 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   land, order its sprites by their square (`life.square`) and give each with `Packed.grown`: a change then sends one square.
   A square is packed when it comes into view, so nothing stands there before `face` was called.
 - **From afar** a wood need not have all its trees: `Sprite.afar` says of each that it stays, goes, or grows in place of
-  those that go. `Show.far`, `Show.dots` and `Show.smooth` say how finely a land is drawn, for a weak machine, and `Show.holds`
+  those that go. `Show.ahead` makes all that a land may paint with ready in the first seconds, or the first zoom or fight waits for it. `Show.far`, `Show.dots` and `Show.smooth` say how finely a land is drawn, for a weak machine, and `Show.holds`
   lets it stand still while a list scrolls over it.
 - **Light that goes on.** Give `Show.next`, and the last word of `life.clouds`, the light a second from now, and it changes in
   every picture and not in steps from draw to draw. `Sky.toward` is the light between two others.

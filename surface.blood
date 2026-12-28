@@ -196,6 +196,18 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
     }
 }
 
+/// The draws that make the ground's shaders ready (`life.ahead`).
+fn ground_ahead(surface: life.Mesh, show: life.Show) -> Vec<ui.Draw> {
+    if surface.textures.source.len() == 0u64 || !show.light.is_there() { return [] }
+    let numbers = life.numbers_of(surface, show.light, true, show.lamps, show.coarse)
+    let out: Vec<ui.Draw> = []
+    for (shader, blend) in [(life.mixed_shader(), false), (life.surface_shader(), false), (life.surface_shader(), true)] {
+        let (side, across, down) = (surface.textures.side, std.num.max<u32>(surface.textures.across, 1u32), std.num.max<u32>(surface.textures.down, 1u32))
+        out.push(life.unseen(shader, [ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down }, life.soil()], numbers, blend, false, false, 1u64))
+    }
+    out
+}
+
 /// Whether nothing under such a paint shows, where a point's `color.a` is 1.
 fn covers(p: life.Paint) -> bool { !p.water && p.soft <= 0.0 && p.ragged <= 0.0 && p.tint.a >= 1.0 && p.cover >= 0.0 }
 
