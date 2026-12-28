@@ -62,7 +62,7 @@ fn corner(s: vec3<f32>, half: vec3<f32>, what: i32, own: i32) -> vec3<f32> {
     let r = vec3<f32>(dice(vec3<i32>(own, k, 1)), dice(vec3<i32>(own, k, 2)), dice(vec3<i32>(own, k, 3)));
     // The corner that was broken off, and one more that lost less.
     let lost = i32(dice(vec3<i32>(own, 9, 4)) * 7.99);
-    var in_ = r * 0.30 + 0.02;
+    var in_ = r * 0.22 + 0.02;
     var s_ = s;
     if (what == 1) {
         // Timber is sawn along and torn across, at one end more than at the other.
@@ -75,9 +75,9 @@ fn corner(s: vec3<f32>, half: vec3<f32>, what: i32, own: i32) -> vec3<f32> {
         in_ = vec3<f32>(r.x * 0.25, 0.1 + 0.2 * r.y, 0.1 + 0.2 * r.z) + select(vec3<f32>(0.0), vec3<f32>(0.0, 0.62, 0.62), s.x > 0.0);
     } else {
         // Stone breaks wedgelike: one end of it is narrower, and whole corners are off.
-        let thin = vec2<f32>(dice(vec3<i32>(own, 9, 5)), dice(vec3<i32>(own, 9, 6))) * 0.42;
+        let thin = vec2<f32>(dice(vec3<i32>(own, 9, 5)), dice(vec3<i32>(own, 9, 6))) * 0.26;
         if (s.x > 0.0) { s_ = vec3<f32>(s.x, s.y * (1.0 - thin.x), s.z * (1.0 - thin.y)); }
-        if (k == lost) { in_ += vec3<f32>(0.46, 0.42, 0.40) * (0.6 + 0.6 * r.yzx); }
+        if (k == lost) { in_ += vec3<f32>(0.40, 0.34, 0.32) * (0.5 + 0.6 * r.yzx); }
         else if (k == (lost + 5) % 8) { in_ += vec3<f32>(0.16, 0.34, 0.26); }
     }
     return s_ * half * (1.0 - min(in_, vec3<f32>(0.9)));
