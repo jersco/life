@@ -55,6 +55,12 @@ fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
 fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     let corner = vec2<f32>(f32(i == 1u || i == 3u || i == 4u), f32(i == 2u || i == 4u || i == 5u));
     let tag = s.flags >> 16u;
+    // Whatever stands beside the screen is left at once; a shadow reaches three times as far as it is painted.
+    if (beside(on_screen(s.place.xy) - vec2<f32>(0.0, s.place.z * door.zoom), 3.0 * (max(abs(s.rect.x), abs(s.rect.y)) + max(s.rect.z, s.rect.w)))) {
+        var none: Varying;
+        none.position = nowhere();
+        return none;
+    }
     let tree = tag == 65535u;
     let minor = tag == 65534u;
     // By the eye of this very frame, so that a zoom takes them along: `LEFT_OUT` in land.blood.

@@ -35,6 +35,7 @@ struct Varying {
     @location(7) wide: vec3<f32>,
     @location(8) low: vec4<f32>,
     @location(9) top: vec4<f32>,
+    @location(10) @interpolate(flat) mean: vec3<f32>,  // of the lowest layer's texture: its last, smallest copy
 }
 
 @vertex
@@ -60,6 +61,7 @@ fn vs(piece: Piece, shape: Corner) -> Varying {
     if (numbers.art.w > 0.5) { out.lamp = lamplight(flat_); }
     out.low = shape.low;
     out.top = shape.top;
+    out.mean = textureSampleLevel(art, door_round, vec2<f32>(0.5), u32(numbers.looks[0].how.x + 0.5), 16.0).rgb;
     return out;
 }
 
@@ -90,7 +92,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     // The lowest layer, and how high its blades stand here: they reach into what lies over it.
     let floor_ = u32(numbers.looks[0].how.x + 0.5);
     let base = textureSampleGrad(art, door_round, v.uv * numbers.mixes[0].x, floor_, dx * numbers.mixes[0].x, dy * numbers.mixes[0].x);
-    let h = tall(base, floor_);
+    let h = dot(base.rgb - v.mean, vec3<f32>(0.30, 0.55, 0.15));
     let hx_ = dpdx(h);
     let hy_ = dpdy(h);
 

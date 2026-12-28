@@ -18,11 +18,16 @@ fn as_seen(light_: vec3<f32>) -> vec3<f32> {
     let blind = NIGHT_BLUE * numbers.sky.w * (1.0 - smoothstep(0.03, 0.30, much));
     let x = mix(light, much * vec3<f32>(0.66, 0.96, 1.42), blind);
     let y = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + CONTRAST), vec3<f32>(0.0), vec3<f32>(1.0));
-    return pow(y, vec3<f32>(1.0 / 2.2));
+    // y to the power of 1/2.2, to half a step of a screen's 255, with two roots in place of a logarithm.
+    let r = sqrt(y);
+    return r * 1.00482314 + sqrt(r) * 0.0712908 - y * 0.07790138;
 }
 
-// What was painted, as amounts of light.
-fn as_light(c: vec3<f32>) -> vec3<f32> { return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2)); }
+// What was painted, as amounts of light: to the power of 2.2, to a fifth of a step of a screen's 255.
+fn as_light(c_: vec3<f32>) -> vec3<f32> {
+    let c = max(c_, vec3<f32>(0.0));
+    return c * c * (0.37184853 + 0.89850606 * sqrt(c) - 0.27193515 * c);
+}
 
 // Ground that fingers turn (`door.orbit`) keeps its places; the eye goes round it. Toward the eye, as `to_sun` has it.
 fn to_eye() -> vec3<f32> {
