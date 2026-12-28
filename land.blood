@@ -423,6 +423,10 @@ pub struct Show {
     /// The land stands still while something scrolls over it (`ui.Door.holds`), so that on the web a list or a sheet has the
     /// chip to itself. Whoever walks takes a small step when it goes on.
     pub holds: bool = false
+    /// The time on the engine's clock at which all who walk stand still, for an app that stops its world: a tap finds them
+    /// where they are seen. Such an app sets `Frame.time` to it before `life.frame_live`, and goes on calling that, as a
+    /// new draw has nobody in it before the next frame. None: the clock runs.
+    pub stands: Option<f64> = .None
     /// From how far things are left out: at 2 the eye must be twice as near to see people, herds and what `Sprite.afar`
     /// lets go. For a weak machine.
     pub far: f32 = 1.0
@@ -675,16 +679,17 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     })
     let view: Option<life.MeshView> = if said.view is .Some(s) { .Some(life.MeshView { x: s.x, y: s.y / life.DEEP, wide: s.wide, high: s.high / life.DEEP, scale: s.zoom, turn: s.turn }) } else { .None }
     let .Some(t) = said.tap else { return life.Seen { view, tap: .None } }
+    let clock = show.stands ?? t.time
     let back = 0u64
     while back < count {
         back += 1u64
         let i = count - back
         if !show.layers[i].hears { continue }
-        let on = life.tapped(show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x, gone(show.layers[i].at, t.time, 0.0))
+        let on = life.tapped(show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, gone(show.layers[i].at, clock, 0.0))
         if on.sprite is .Some(_) || on.walk is .Some(_) { on.layer = .Some(i); on.view = view; on.mods = t.mods; return life.Seen { view, tap: .Some(on) } }
     }
     let nobody = life.World { wide: world.wide, high: world.high }
-    let tap = if count > 0u64 { life.tapped(world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x, gone(show.layers[0u64].at, t.time, 0.0)) } else { life.tapped(world, nobody, sheet.px, t.x, t.y / life.DEEP, t.time, camera.turn.x, 0.0) }
+    let tap = if count > 0u64 { life.tapped(world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, gone(show.layers[0u64].at, clock, 0.0)) } else { life.tapped(world, nobody, sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, 0.0) }
     tap.view = view
     tap.mods = t.mods
     life.Seen { view, tap: .Some(tap) }
