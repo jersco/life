@@ -104,6 +104,10 @@ pub struct Sprite {
     pub moves: life.Pieces = .Not
     /// And how all of it answers from `begun` on, if its pieces do not move.
     pub answers: life.Answer = .Still
+    /// How far a person is under way, 0 where they stand and at both ends of a way, 1 on it; and how far they step aside for
+    /// whoever they meet there, in points, as `Walk.yields`. `life.walker` says both.
+    pub goes: f32 = 0.0
+    pub yields: f32 = 0.0
 }
 
 /// What shows who is chosen: a ring under somebody, the edge of a lot, where they are bound, an arrow over it; what a mouse is
@@ -227,6 +231,8 @@ pub struct Walk {
     /// way it is on it.
     pub aside: f32 = 0.0
     pub loose: f32 = 0.0
+    /// So far a person steps aside for whoever they meet or come up to on their way; 0 for one whom others go round.
+    pub yields: f32 = 0.0
     /// How far it is over the ground to the first bend and all the way, where that was worked out: see `life.lengths`.
     lead: f32 = 0.0
     long: f32 = -1.0
@@ -787,6 +793,8 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     let left = (1.0 - t) * (1.0 - t)
     let out = life.Sprite { x: s.x + walk.off_x * left, y: s.y + walk.off_y * left, lift: s.lift + walk.off_lift * left, ..s }
     if s.cut.figure == 0u8 { return out }
+    out.yields = walk.yields
+    out.goes = std.num.max<f32>(s.goes, std.num.clamp<f32>(std.num.min<f32>(t, 1.0 - t) * walk.off_secs / 0.6, 0.0, 1.0))
     let pace = 2.0 * (1.0 - t) / walk.off_secs
     let (vx, vy) = (0.0 - walk.off_x * pace, 0.0 - 2.0 * walk.off_y * pace)
     let going = going && on.whole >= 1.0
@@ -924,10 +932,53 @@ priv fn strider(walk: life.Walk, world: life.World, on: Leg, share: f32, returni
     let inner = std.num.clamp<f32>(std.num.min<f32>(on.gone, on.whole - on.gone) / CURVE, 0.0, 1.0)
     let (mx, my, ml) = ((ax + bx) * 0.5, (ay + by) * 0.5, (al + bl) * 0.5)
     let (ox, oy): (f32, f32) = if walk.aside != 0.0 || walk.loose != 0.0 { life.strays(walk, on, bx - ax, by - ay, returning) } else { (0.0, 0.0) }
+    let under_way = std.num.clamp<f32>(std.num.min<f32>(on.gone, on.whole - on.gone) / 16.0, 0.0, 1.0)
     life.Sprite {
+        goes: under_way * under_way * (3.0 - 2.0 * under_way), yields: walk.yields
         cut: life.Cut { x: life.share(way), y: life.share(steps), ..cut }
         x: x + (mx - x) * 0.5 * inner + ox, y: y + (my - y) * 0.5 * inner + oy, lift: lift + (ml - lift) * 0.5 * inner, ..s
     }
+}
+
+/// How far ahead of them and behind them somebody sees who is in their way, and how far to a side, in points of ground.
+priv const AHEAD: f32 = 30.0
+priv const BEHIND: f32 = 12.0
+priv const BESIDE: f32 = 12.0
+
+/// Has everybody who is under way step aside for those they meet, come up to or pass: to the side they are on already, and
+/// to the right where they would walk into each other. It is worked out anew for each picture from where all of them are,
+/// and changes as smoothly as they go, so that nothing is kept and nobody jumps.
+fn give_way(mut all: Vec<life.Sprite>) {
+    let n = all.len()
+    let asides: Vec<(u64, f32, f32)> = []
+    for i in 0..n {
+        let me = all[i]
+        if me.yields <= 0.0 || me.goes <= 0.0 { continue }
+        let turn = me.cut.x.to_f32() / 65535.0 * 6.28318548
+        // A step ahead and one to the right, over the ground.
+        let (hx, hy) = (std.f32.cos(turn), std.f32.sin(turn))
+        let off = 0.0f32
+        for k in 0..n {
+            let (dx, dy) = (all[k].x - me.x, 2.0 * (all[k].y - me.y))
+            if dx > AHEAD || dx < 0.0 - AHEAD || dy > AHEAD || dy < 0.0 - AHEAD || k == i { continue }
+            let (along, side) = (dx * hx + dy * hy, dy * hx - dx * hy)
+            let far = if along > 0.0 { along / AHEAD } else { along / BEHIND }
+            let (a, b) = (1.0 - far * far, 1.0 - side * side / (BESIDE * BESIDE))
+            if a <= 0.0 || b <= 0.0 { continue }
+            // Who goes the same way is passed more closely, and one who makes way too leaves half of it to do.
+            let other = all[k]
+            let theirs = other.cut.x.to_f32() / 65535.0 * 6.28318548
+            let alike = if other.goes > 0.0 { (std.f32.cos(theirs) * hx + std.f32.sin(theirs) * hy) * other.goes } else { 0.0 }
+            let much = (1.0 - 0.45 * std.num.max<f32>(alike, 0.0)) * (if other.yields > 0.0 { 1.0 - 0.4 * other.goes } else { 1.0 })
+            let to = 3.0 - side
+            off += a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
+        }
+        if off == 0.0 { continue }
+        // However many there are, no farther than they would.
+        off = me.yields * me.goes * off / (1.0 + std.f32.abs(off) * 0.55)
+        asides.push((i, 0.0 - hy * off, hx * off * 0.5))
+    }
+    for (i, x, y) in asides { all[i].x += x; all[i].y += y }
 }
 
 /// The angle of `x`, `y` as a share of a turn, from the first toward the second.

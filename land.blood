@@ -781,6 +781,7 @@ priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now
     // So small, nobody sees who is before whom.
     let tiny = view.zoom < SEEN
     let all: Vec<(f32, u32, life.Sprite)> = []
+    let somebody: Vec<life.Sprite> = []
     for i in 0..n.walks {
         // Most are somewhere else, and are not even read.
         if !n.meets(note, i, view.x, view.y, view.x + view.wide, view.y + view.high) { continue }
@@ -795,9 +796,11 @@ priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now
             m += std.num.max<f32>(std.num.max<f32>(l, rr), std.num.max<f32>(above, below)) * n.px * s.size
         }
         if s.x < view.x - m || s.y < view.y - m || s.x > view.x + view.wide + m || s.y > view.y + view.high + m { continue }
-        if s.cut.figure > 0u8 { life.put_one(mut crowd, s, scale, put); continue }
+        if s.cut.figure > 0u8 { somebody.push(s); continue }
         all.push((if tiny { 0.0 } else { r.on(s.x, s.y).1 }, i.to_u32(), s))
     }
+    if !tiny { life.give_way(mut somebody) }
+    for s in somebody { life.put_one(mut crowd, s, scale, put) }
     if !tiny { all.sort_by({ a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { std.Ordering.Less } else { std.Ordering.Greater } }) }
     let (flat, up, dust): (Vec<u8>, Vec<u8>, Vec<u8>) = ([], [], [])
     for (_, _, s) in all {
