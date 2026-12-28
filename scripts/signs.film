@@ -1,0 +1,224 @@
+/// What a game's spells draw on the ground: every frame is one leaf. SIGNS says of what: `sigil`, circles that are laid on
+/// the ground, a leaf for each of the three rings of each; `fern`, frost that grows over the ground and the burn lightning
+/// leaves, how bright and when it comes. scripts/signs.mjs puts them together. Light is drawn as threads far thinner than a
+/// point of the picture, so that they are seen through.
+namespace bloodshot.examples.signs
+
+priv const TAU: f32 = 6.2831853
+/// So many strengths of light are told apart.
+priv const STEPS: u64 = 10
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn sin(x: f32) -> f32 { std.f32.sin(x) }
+priv fn cos(x: f32) -> f32 { std.f32.cos(x) }
+priv fn ease(a: f32, b: f32, x: f32) -> f32 { let t = std.num.clamp<f32>((x - a) / (b - a), 0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+
+priv struct Dice { state: u64 }
+priv fn Dice.next(mut d: Dice) -> f32 {
+    d.state = d.state.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+    ((d.state >> 33u64) % 100000u64).to_f32() / 100000.0
+}
+priv fn Dice.of(mut d: Dice, from: f32, to: f32) -> f32 { from + (to - from) * d.next() }
+
+/// Threads, sorted by how bright they are.
+priv struct Loom { by: Vec<bloodshot.Mesh3D> }
+priv fn loom() -> Loom { Loom { by: [bloodshot.Mesh3D {} for _ in 0..STEPS] } }
+priv fn Loom.thread(mut l: Loom, a: bloodshot.V3, b: bloodshot.V3, wide: f32, bright: f32) {
+    if bright < 0.04 || wide <= 0.0 { return }
+    let k = std.num.min<u64>((bright * STEPS.to_f32()).to_u64(), STEPS - 1u64)
+    l.by[k].push_tube(a, b, bloodshot.TubeOptions { r0: wide, r1: wide, segments: 4, cap: false })
+}
+
+/// A pen that draws on the ground, seen from right above: x to the right, y up the picture.
+priv fn Loom.line(mut l: Loom, ax: f32, ay: f32, bx: f32, by: f32, wide: f32, bright: f32) { l.thread(v(ax, ay, 0.0), v(bx, by, 0.0), wide, bright) }
+priv fn Loom.circle(mut l: Loom, x: f32, y: f32, r: f32, wide: f32, bright: f32) { l.arc(x, y, r, 0.0, TAU, wide, bright) }
+priv fn Loom.arc(mut l: Loom, x: f32, y: f32, r: f32, from: f32, far: f32, wide: f32, bright: f32) {
+    let n = std.num.max<u64>((std.f32.abs(far) * (6.0 + r * 40.0)).to_u64(), 6u64)
+    for k in 0..n {
+        let (a, b) = (from + far * k.to_f32() / n.to_f32(), from + far * (k + 1u64).to_f32() / n.to_f32())
+        // As a hand would draw it, never quite of one width.
+        let w = wide * (0.82 + 0.30 * sin(a * 5.0 + r * 31.0) * sin(a * 2.0 + 1.3))
+        l.line(x + cos(a) * r, y + sin(a) * r, x + cos(b) * r, y + sin(b) * r, w, bright)
+    }
+}
+/// A star of `n` points where each is joined to the `skip`th on.
+priv fn Loom.star(mut l: Loom, n: u64, skip: u64, r: f32, turn: f32, wide: f32, bright: f32) {
+    for k in 0..n {
+        let (a, b) = (turn + TAU * k.to_f32() / n.to_f32(), turn + TAU * ((k + skip) % n).to_f32() / n.to_f32())
+        l.line(cos(a) * r, sin(a) * r, cos(b) * r, sin(b) * r, wide, bright)
+    }
+}
+priv fn on_ring(c: f32, s: f32, r: f32, high: f32, half: f32, x: f32, y: f32) -> (f32, f32) { (c * (r + y * high) + s * x * half, s * (r + y * high) - c * x * half) }
+/// A sign of a script nobody can read, standing on the circle at the angle `a`.
+priv fn Loom.rune(mut l: Loom, a: f32, r: f32, high: f32, which: u64, wide: f32, bright: f32) {
+    let d = Dice { state: which.wrapping_mul(7919u64).wrapping_add(13u64) }
+    let _ = d.next()
+    let (c, s) = (cos(a), sin(a))
+    let half = high * 0.30
+    // (across, up) to the ground.
+    let stem = d.of(-0.6, 0.6)
+    let (ax, ay) = on_ring(c, s, r, high, half, stem, -0.5); let (bx, by) = on_ring(c, s, r, high, half, stem, 0.5)
+    l.line(ax, ay, bx, by, wide, bright)
+    for _ in 0..2u64 + (d.next() * 2.4).to_u64() {
+        let y0 = -0.5 + 0.25 * (d.next() * 5.0).to_u64().to_f32()
+        let y1 = std.num.clamp<f32>(y0 + 0.25 * ((d.next() * 5.0).to_u64().to_f32() - 2.0), -0.5, 0.5)
+        let x1: f32 = if d.next() < 0.5 { -1.0 } else { 1.0 }
+        let (px, py) = on_ring(c, s, r, high, half, stem, y0); let (qx, qy) = on_ring(c, s, r, high, half, x1, y1)
+        l.line(px, py, qx, qy, wide, bright)
+        if d.next() < 0.35 { let (ux, uy) = on_ring(c, s, r, high, half, x1, std.num.clamp<f32>(y1 - 0.25, -0.5, 0.5)); l.line(qx, qy, ux, uy, wide, bright) }
+    }
+    if d.next() < 0.3 { let (px, py) = on_ring(c, s, r, high, half, -stem, 0.1); l.circle(px, py, high * 0.07, wide * 0.8, bright) }
+}
+priv fn Loom.path(mut l: Loom, points: Vec<(f32, f32)>, wide: f32, bright: f32) { for k in 1u64..points.len() { l.line(points[k - 1u64].0, points[k - 1u64].1, points[k].0, points[k].1, wide, bright) } }
+
+/// A place across and along the way `a`.
+priv fn turned(a: f32, x: f32, y: f32) -> (f32, f32) { (cos(a) * y + sin(a) * x, sin(a) * y - cos(a) * x) }
+
+/// The rings of the circle of craft `what`: 0 what stands about it, 1 what is within, 2 its sign.
+priv fn sigil(mut l: Loom, what: u64, ring: u64) {
+    let fine: f32 = 0.0042
+    if ring == 0u64 {
+        l.circle(0.0, 0.0, 0.955, 0.0085, 1.0); l.circle(0.0, 0.0, 0.925, fine, 0.8); l.circle(0.0, 0.0, 0.765, fine, 0.9)
+        let many = [30u64, 26, 32, 28, 36, 24][what]
+        for k in 0..many { l.rune(TAU * (k.to_f32() + 0.5) / many.to_f32(), 0.845, 0.105, what * 100u64 + k * 7u64, 0.0056, 1.0) }
+        for k in 0..many { let a = TAU * k.to_f32() / many.to_f32(); l.line(cos(a) * 0.955, sin(a) * 0.955, cos(a) * 0.985, sin(a) * 0.985, fine, 0.8) }
+        return
+    }
+    if ring == 1u64 {
+        let (n, skip) = [(8u64, 3u64), (6, 2), (12, 5), (7, 3), (6, 1), (9, 4)][what]
+        l.star(n, skip, 0.735, 1.5707963, 0.0050, 0.95)
+        l.star(n, skip, 0.700, 1.5707963, 0.0030, 0.55)
+        if what == 4u64 { l.star(6u64, 2u64, 0.735, 0.0, 0.0050, 0.95); l.star(3u64, 1u64, 0.735, 1.5707963, 0.0040, 0.8) }
+        if what == 2u64 { l.star(4u64, 1u64, 0.735, 1.5707963, 0.0060, 1.0); l.star(4u64, 1u64, 0.735, 0.7853982, 0.0060, 1.0) }
+        for k in 0..n {
+            let a = 1.5707963 + TAU * k.to_f32() / n.to_f32()
+            l.circle(cos(a) * 0.735, sin(a) * 0.735, 0.036, 0.0046, 1.0)
+            let b = a + TAU / n.to_f32() / 2.0
+            if what == 3u64 { l.arc(cos(b) * 0.62, sin(b) * 0.62, 0.050, b + 1.9, 3.6, 0.0050, 0.9); l.arc(cos(b) * 0.645, sin(b) * 0.645, 0.050, b + 2.2, 3.0, 0.0036, 0.8) }
+            else { l.rune(b, 0.60, 0.075, what * 100u64 + 60u64 + k, 0.0044, 0.85) }
+        }
+        l.circle(0.0, 0.0, 0.46, fine, 0.75); l.circle(0.0, 0.0, 0.435, 0.0030, 0.55)
+        return
+    }
+    let w: f32 = 0.0085
+    match what {
+        // An eye in a sun.
+        0u64 => {
+            for k in 0..16u64 { let a = TAU * k.to_f32() / 16.0; let r1: f32 = if k % 2u64 == 0u64 { 0.40 } else { 0.32 }; l.path([{ let u = i.to_f32() / 8.0; let r = 0.23 + (r1 - 0.23) * u; let b = a + 0.10 * sin(u * 6.28) * u; (cos(b) * r, sin(b) * r) } for i in 0..9u64], w * (if k % 2u64 == 0u64 { 0.9 } else { 0.6 }), 0.95) }
+            l.arc(0.0, -0.13, 0.24, 0.571, 2.0, w, 1.0); l.arc(0.0, 0.13, 0.24, 3.713, 2.0, w, 1.0)
+            l.circle(0.0, 0.0, 0.070, w, 1.0); for k in 0..9u64 { l.circle(0.0, 0.0, 0.004 * k.to_f32() + 0.002, 0.004, 1.0) }
+        }
+        // A flame in flames.
+        1u64 => for k in 0..3u64 {
+            let g = 1.0 - 0.30 * k.to_f32()
+            for side in [-1.0f32, 1.0f32] { l.path([{ let u = i.to_f32() / 24.0; let x = std.f32.pow(sin(u * 3.14159), 0.8) * (1.0 - 0.55 * u) * 0.27; (side * x * g + 0.05 * sin(u * 7.0) * u * g, (-0.30 + 0.72 * u) * g - 0.03 * k.to_f32()) } for i in 0..25u64], w * (1.0 - 0.2 * k.to_f32()), 1.0) }
+        }
+        // A shield with a tower's crown.
+        2u64 => {
+            for g in [1.0f32, 0.80f32] {
+                for side in [-1.0f32, 1.0f32] { l.path([{ let u = i.to_f32() / 16.0; (side * 0.26 * g * std.f32.sqrt(1.0 - u * u * u), (0.20 - 0.56 * u) * g) } for i in 0..17u64], w, 1.0) }
+                l.line(-0.26 * g, 0.20 * g, 0.26 * g, 0.20 * g, w, 1.0)
+            }
+            for k in 0..4u64 { let x = -0.24 + 0.16 * k.to_f32(); l.path([(x - 0.035, 0.22), (x - 0.035, 0.30), (x + 0.035, 0.30), (x + 0.035, 0.22)], w * 0.8, 1.0) }
+            l.line(0.0, 0.16, 0.0, -0.26, w, 0.9); l.line(-0.20, 0.02, 0.20, 0.02, w, 0.9)
+        }
+        // A skull.
+        3u64 => {
+            l.path([{ let u = i.to_f32() / 30.0; let a = -0.75 + u * 4.64; (cos(a) * 0.25, 0.10 + sin(a) * 0.25) } for i in 0..31u64], w * 1.1, 1.0)
+            for side in [-1.0f32, 1.0f32] {
+                l.path([(side * 0.183, -0.07), (side * 0.19, -0.14), (side * 0.125, -0.17), (side * 0.12, -0.31), (0.0, -0.335)], w * 1.1, 1.0)
+                for k in 0..11u64 { l.circle(side * 0.105, 0.055, 0.0075 * k.to_f32() + 0.002, 0.0046, 1.0) }
+                l.path([(0.0, -0.035), (side * 0.032, -0.10), (0.0, -0.085)], w * 0.8, 1.0)
+            }
+            for k in 0..6u64 { let x = -0.085 + 0.034 * k.to_f32(); l.line(x, -0.19, x, -0.27, w * 0.6, 0.9) }
+            l.line(-0.12, -0.23, 0.12, -0.23, w * 0.6, 0.9)
+        }
+        // A flake.
+        4u64 => for k in 0..6u64 {
+            let a = 1.5707963 + TAU * k.to_f32() / 6.0
+            l.line(0.0, 0.0, cos(a) * 0.40, sin(a) * 0.40, w, 1.0)
+            for (r, long) in [(0.12f32, 0.08f32), (0.20, 0.13), (0.29, 0.09)] { for side in [-1.0f32, 1.0f32] { l.line(cos(a) * r, sin(a) * r, cos(a) * r + cos(a + side * 1.047) * long, sin(a) * r + sin(a + side * 1.047) * long, w * 0.8, 1.0) } }
+        }
+        // Three bolts out of one storm.
+        _ => for k in 0..3u64 {
+            let a = 1.5707963 + TAU * k.to_f32() / 3.0
+            l.path([turned(a, x, y) for (x, y) in [(0.0f32, 0.05f32), (0.07, 0.17), (-0.02, 0.19), (0.06, 0.41), (-0.09, 0.15), (0.0, 0.14), (0.0, 0.05)]], w, 1.0)
+            l.arc(0.0, 0.0, 0.31, a + 0.35, 1.39, w * 0.7, 0.9)
+        }
+    }
+}
+
+/// What grows over the ground from the middle: `what` 0 frost, feather by feather, 1 the burn that lightning leaves. `when` draws how
+/// late each part of it comes in place of how bright it is.
+priv fn grows(mut l: Loom, what: u64, when: bool) {
+    let d = Dice { state: 57u64 + what }
+    // Where, which way, how long yet, how wide, how far from the middle by the way it came, and how often it has parted.
+    let open: Vec<(f32, f32, f32, f32, f32, f32, u64)> = []
+    let first = if what == 0u64 { 13u64 } else { 9u64 }
+    for k in 0..first { open.push((0.0, 0.0, TAU * (k.to_f32() + 0.7 * d.next()) / first.to_f32(), d.of(0.62, 0.95), if what == 0u64 { 0.0080 } else { 0.012 }, 0.0, 0u64)) }
+    while open.len() > 0u64 {
+        let (x, y, way, long, wide, came, depth) = open.pop() ?? break
+        let step: f32 = if what == 0u64 { 0.022 } else { 0.028 }
+        let gone = 0.0f32
+        let n = 0u64
+        while gone < long {
+            way += (d.next() - 0.5) * (if what == 0u64 { 0.16 } else { 0.95 })
+            let (nx, ny) = (x + cos(way) * step, y + sin(way) * step)
+            let left = 1.0 - gone / long
+            let t = came + gone
+            let r = std.f32.sqrt(nx * nx + ny * ny)
+            if r > 0.97 { break }
+            let bright = if when { std.num.clamp<f32>(0.10 + 0.88 * t / 1.1, 0.0, 0.99) } else { (0.35 + 0.65 * left) * (1.0 - 0.5 * r) * (if depth == 0u64 { 1.0 } else { 0.8 }) }
+            l.line(x, y, nx, ny, wide * (0.35 + 0.65 * left) * (if when { 1.7 } else { 1.0 }), bright)
+            x = nx; y = ny; gone += step; n += 1u64
+            if what == 0u64 {
+                // Barbs to both sides, as a feather has them, the shorter the farther out.
+                if depth < 2u64 && n % 2u64 == 0u64 { for side in [-1.0f32, 1.0f32] { open.push((x, y, way + side * d.of(0.85, 1.1), (if depth == 0u64 { 0.30f32 } else { 0.075 }) * left * d.of(0.6, 1.0) + 0.02, wide * 0.62, t, depth + 1u64)) } }
+            } else if depth < 4u64 && d.next() < 0.15 { open.push((x, y, way + d.of(0.4, 1.0) * (if d.next() < 0.5 { -1.0 } else { 1.0 }), left * long * d.of(0.35, 0.85), wide * 0.62, t, depth + 1u64)) }
+        }
+    }
+}
+
+priv struct Rig { leaves: Vec<Vec<(f32, bloodshot.MeshId)>> }
+
+priv fn expose(r: Rig, k: u64, mut s: bloodshot.Scene3D) {
+    let dark = v(0.0, 0.0, 0.0)
+    s.begin(bloodshot.Camera3D { eye: v(0.0, 0.0, 24.0), target: dark, fov_y_deg: 2.0 * std.f32.atan(2.04 / 48.0) * 57.29578, focus_distance: 24.0 }, bloodshot.Trace3D {
+        spp: 128u32, bounces: 1u32, denoise_passes: 0u32, exposure: 2.2, environment: dark, zenith: dark
+    })
+    for (bright, mesh) in r.leaves[k] { s.instance(mesh, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: dark, roughness: 1.0, emission: v(bright, bright, bright) }) }
+}
+
+impl bloodshot.Painter for Rig {
+    fn draw(r: Rig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let k = std.num.min<u64>(((sample.t_ns.to_f64() / 1.0e9).to_f32() * 60.0).round().to_u64(), r.leaves.len() - 1u64)
+        v.stack("signs", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v => expose(r, k, mut stage.scene3d) }
+    }
+}
+
+priv fn film() -> bloodshot.Scene<Rig> needs { std.sys.Env } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let grown = (std.sys.Env.var("SIGNS") ?? "sigil") == "fern"
+    let leaves: Vec<Vec<(f32, bloodshot.MeshId)>> = []
+    for k in 0..(if grown { 4u64 } else { 18u64 }) {
+        let l = loom()
+        if grown { grows(mut l, k / 2u64, k % 2u64 == 1u64) } else { sigil(mut l, k / 3u64, k % 3u64) }
+        let lit: Vec<(f32, bloodshot.MeshId)> = []
+        let n = 0u64
+        for m in l.by { n += 1u64; if m.positions.len() > 0u64 { lit.push((n.to_f32() / STEPS.to_f32(), g.add(m.clone()))) } }
+        leaves.push(move lit)
+    }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Signs")
+    seq.seek(bloodshot.ms(1000))
+    bloodshot.Scene<Rig> {
+        title: "Signs", duration_ns: bloodshot.ms(1000)
+        rig: Rig { leaves: move leaves }
+        geometry: move g, spec: bloodshot.CanvasSpec.hd1080p60(), tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch { e => { std.sys.Stdio.eprintln("signs: ${e.detail}"); 1u8 } }
+    }
+}

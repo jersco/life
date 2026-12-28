@@ -1,6 +1,7 @@
 /// Light that is thrown, laid and raised on a land: bolts that burst where they strike, domes, circles on the ground,
-/// wisps, and what a blow leaves in the air. Each is said once and goes by the clock from then on, again and again if it has an `every`, so that a hundred
-/// cost nothing between two draws. Worked out for every pixel, as `life.Flame` is.
+/// wisps, and what a blow leaves in the air. Each is said once and goes by the clock from then on, again and again if
+/// it has an `every`, so that a hundred cost nothing between two draws. Each fills its space, as a `life.Flame` does, and is
+/// right from every side.
 namespace life
 
 /// What a flare is: a `Bolt` flies from its place to the other and bursts there; a `Dome` stands over a place; a `Circle`
@@ -18,7 +19,7 @@ namespace life
 /// its tail at the other, a streak of `spread` of its own lengths behind it, seen as far as the red of its tint says; a
 /// `Comet` is something on fire at its place that comes from the other. Both are said anew for each picture, as a `Drop` is.
 ///
-/// Of spells (the book is baked by scripts/arcana.mjs): a `Circle` is one of six that are drawn, which one its `spread` says (0
+/// Of spells (their signs are drawn by scripts/signs.mjs): a `Circle` is one of six that are drawn, which one its `spread` says (0
 /// an eye in a sun, 1 a flame, 2 a shield, 3 a skull, 4 a flake, 5 three bolts); `Wisps` are light that winds up about a
 /// place, as high as their `size`. A `Wraith` is a spirit half as high as its `size` that goes to its other place; an `Orb`
 /// is light drawn into a ball; a `Stroke` is lightning from its place to the other, `spread` bright; a `Mark` lies on the
@@ -78,7 +79,7 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
 /// The draw of the flares of a land: light upon what is there, that hides nothing.
 fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
     let out = life.flare_records(flares)
-    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.flame_book(), life.burst_book(), life.arcana_book(), life.ice_book()], numbers: light.numbers(), sheer: true }
+    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: light.numbers(), sheer: true }
 }
 
 /// A box that shows `flares` in a world `wide` by `high` under `camera`, for what flies over a picture. It takes no taps.

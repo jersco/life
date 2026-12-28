@@ -1,5 +1,6 @@
-// Light that is thrown, laid and raised: each is a plate before the eye on which it is worked out. One record goes through
-// its whole life by the clock, and begins again if it is to.
+// Light that is thrown, laid and raised. Each is drawn on a plate before the eye, but what is on it is worked out in space
+// (spells.part.wgsl), along the ray that goes through every point of it, so that it is right from every side. One record goes
+// through its whole life by the clock, and begins again if it is to.
 struct Flare {
     @location(0) at: vec4<f32>,   // where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury, 9 embers, 10 an arrow, 11 a pool, 12 a puff, 13 a drop
     @location(1) to: vec4<f32>,   // where a bolt strikes or a spray goes, how far lifted (a sweep: the angle it begins at, how far round it goes, how
@@ -18,43 +19,21 @@ struct Numbers {
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 
 #include "light.part.wgsl"
-#include "fire.part.wgsl"
-@group(0) @binding(5) var burst_book: texture_2d_array<f32>;  // one great burst: 64 leaves, 8 beside each other
-@group(0) @binding(6) var arcana_book: texture_2d_array<f32>; // light of spells (scripts/arcana.mjs): three pictures over each other, each point's root
-@group(0) @binding(7) var ice_book: texture_2d_array<f32>;    // spikes that break out: four nests of eight leaves, how bright and how much is hidden
-// What is at a place of the book, at a level of detail that goes by how large it is shown.
-fn arcana_at(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
-    let c = textureSampleLevel(arcana_book, door_round, uv, 0, clamp(level_of(textureDimensions(arcana_book), dx, dy) - 0.3, 0.0, 4.0)).rgb;
+@group(0) @binding(4) var drift_block: texture_2d_array<f32>;
+@group(0) @binding(5) var signs: texture_2d_array<f32>; // eight squares of what is drawn on the ground (scripts/signs.mjs), each point's root
+#include "drift.part.wgsl"
+#include "blaze.part.wgsl"
+#include "spells.part.wgsl"
+const STEPS: i32 = 16;
+// The `n`th square, at `g` from -1 to 1.
+fn sign_square(n: f32, g: vec2<f32>) -> vec3<f32> {
+    if (any(abs(g) > vec2<f32>(0.995))) { return vec3<f32>(0.0); }
+    let part = vec2<f32>(0.25, 0.5);
+    let uv = (vec2<f32>(n - floor(n / 4.0) * 4.0, floor(n / 4.0)) + g * 0.5 + 0.5) * part;
+    let c = textureSampleLevel(signs, door_round, uv, 0, clamp(level_of(textureDimensions(signs), dpdx(g) * 0.5 * part, dpdy(g) * 0.5 * part) - 0.3, 0.0, 4.0)).rgb;
     return c * c;
 }
-// One of the pictures that go round in 32 leaves of 256, at `uv` of its leaf, `t` of its round on.
-fn arcana_leaf(uv: vec2<f32>, t: f32) -> vec3<f32> {
-    if (any(uv < vec2<f32>(0.004)) || any(uv > vec2<f32>(0.996))) { return vec3<f32>(0.0); }
-    let run = fract(t) * 32.0;
-    let k = floor(run);
-    let n = select(k + 1.0, 0.0, k > 30.5);
-    let part = vec2<f32>(0.125, 256.0 / 2304.0);
-    let dx = dpdx(uv) * part;
-    let dy = dpdy(uv) * part;
-    let a = arcana_at((vec2<f32>(k - floor(k / 8.0) * 8.0, floor(k / 8.0)) + uv) * part, dx, dy);
-    let b = arcana_at((vec2<f32>(n - floor(n / 8.0) * 8.0, floor(n / 8.0)) + uv) * part, dx, dy);
-    return mix(a, b, run - k);
-}
-// The `n`th square of 512, at `g` from -1 to 1.
-fn arcana_square(n: f32, g: vec2<f32>) -> vec3<f32> {
-    if (any(abs(g) > vec2<f32>(0.995))) { return vec3<f32>(0.0); }
-    let part = vec2<f32>(0.25, 512.0 / 2304.0);
-    let uv = (vec2<f32>(n - floor(n / 4.0) * 4.0, floor(n / 4.0)) + g * 0.5 + 0.5) * part + vec2<f32>(0.0, 1024.0 / 2304.0);
-    return arcana_at(uv, dpdx(g) * 0.5 * part, dpdy(g) * 0.5 * part);
-}
 fn turned(g: vec2<f32>, a: f32) -> vec2<f32> { return vec2<f32>(g.x * cos(a) - g.y * sin(a), g.x * sin(a) + g.y * cos(a)); }
-
-// The camera drew back while the burst grew, so that every leaf is equally sharp (`Rig.zoom` in scripts/pyre.film).
-fn burst_zoom(k: f32) -> f32 { return min(0.36 + 0.64 * k / 44.0, 1.0); }
-fn burst_uv(uv: vec2<f32>, k: f32, rim: vec2<f32>) -> vec2<f32> {
-    let foot = vec2<f32>(0.5, 0.79);
-    return fire_uv(foot + (uv - foot) / burst_zoom(k), k, vec2<f32>(8.0), rim);
-}
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -164,10 +143,9 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
         spot = mix(flare.at.xyz, flare.to.xyz, u);
         reach = size * (0.45 + 0.55 * u);
     } else if (kind == 14) {
-        // Its leaf, which it stands in a fifth over the edge.
-        p = corner + vec2<f32>(0.0, 0.58);
+        p = corner * vec2<f32>(1.06, 1.0) + vec2<f32>(0.0, 0.46);
     } else if (kind == 16) {
-        p = vec2<f32>(corner.x * 1.15, corner.y + 0.75);
+        p = vec2<f32>(corner.x * 1.15, corner.y * 1.1 + 0.75);
     } else if (kind == 15) {
         p = corner * vec2<f32>(1.0, LOW);
     } else if (kind == 13) {
@@ -190,8 +168,8 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
         // Slow out of the ground, and on.
         let u = how.y * how.y * (3.0 - 2.0 * how.y);
         spot = mix(flare.at.xyz, flare.to.xyz, u);
-        let way = on_screen(flare.to.xy) - on_screen(flare.at.xy);
-        more = vec4<f32>(select(1.0, -1.0, way.x < 0.0), clamp(way.x / max(length(way), 0.001), -1.0, 1.0), 0.0, 0.0);
+        let over = laid(flare.to.xy) - laid(flare.at.xy);
+        more = vec4<f32>(select(vec2<f32>(0.7, 0.7), over / max(length(over), 0.001), length(over) > 0.001), 0.0, 0.0);
         p = corner * vec2<f32>(1.25, 1.05) + vec2<f32>(0.0, 0.95);
     } else if (kind == 20 || kind == 24) {
         p = corner * select(vec2<f32>(1.0, 1.0), vec2<f32>(1.0, 0.26), kind == 24);
@@ -204,10 +182,16 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
         ahead = (b - a) / long;
         reach = long * 0.5 / door.zoom;
         spot = mix(flare.at.xyz, flare.to.xyz, 0.5);
-        p = corner * vec2<f32>(1.04, 0.26);
-        more = vec4<f32>(reach, flare.tint.w, 0.0, 0.0);
+        p = corner * vec2<f32>(1.04, 0.34);
+        // To two sides of its line in space it is jagged: how much of each is seen across the line from here.
+        let rise = max(sqrt(1.0 - eye_slant() * eye_slant()), 0.1);
+        let line = normalize(vec3<f32>(laid(flare.to.xy) - laid(flare.at.xy), (flare.to.z - flare.at.z) / rise) + vec3<f32>(0.0, 0.0, 0.0001));
+        let one = normalize(cross(line, select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(line.z) > 0.9)));
+        let a1 = before_eye(one, eye_side(), eye_slant());
+        let a2 = before_eye(cross(line, one), eye_side(), eye_slant());
+        more = vec4<f32>(reach, flare.tint.w, dot(vec2<f32>(a1.x, -a1.y), vec2<f32>(-ahead.y, ahead.x)), dot(vec2<f32>(a2.x, -a2.y), vec2<f32>(-ahead.y, ahead.x)));
     } else if (kind == 23) {
-        p = corner * 0.95 + vec2<f32>(0.0, 0.45);
+        p = corner * vec2<f32>(1.0, 0.92) + vec2<f32>(0.0, 0.42);
     } else if (kind == 5) {
         // Its angle is one on the ground, so it goes round with the camera.
         let far = spot.xy + vec2<f32>(cos(flare.to.x), sin(flare.to.x) * LOW) * 10.0;
@@ -217,17 +201,22 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     } else if (kind == 6) {
         p = corner * vec2<f32>(1.05, 0.85) + vec2<f32>(0.0, 0.30);
     } else if (kind == 7) {
-        let way = on_screen(flare.to.xy) - on_screen(spot.xy);
+        let way = laid(flare.to.xy) - laid(spot.xy);
         more = vec4<f32>(way / max(length(way), 0.001), 0.0, 0.0);
         p = corner * vec2<f32>(1.1, 1.0);
     } else if (kind == 8) {
         p = corner * vec2<f32>(0.72, 0.78) + vec2<f32>(0.0, 0.50);
     } else if (kind == 9) {
-        p = corner * vec2<f32>(0.60, 0.62) + vec2<f32>(0.10, 0.60);
+        p = corner * vec2<f32>(0.70, 0.75) + vec2<f32>(0.0, 0.58);
     } else {
         p = corner * 1.025 + vec2<f32>(0.0, 0.80);
         reach = size / 1.75;
     }
+    if (kind == 0 || how.x == 4.0 || kind == 12 || kind == 14 || kind == 16 || kind == 18 || kind == 8 || kind == 19 || kind == 20) {
+        // Into how many steps its ray is cut, by how large it is seen.
+        more.w = clamp(4.0 + reach * door.zoom * door.scale * 0.045, 4.0, 14.0);
+    }
+    if (kind == 21) { how.w = 1.0 / max(reach * door.zoom * door.scale, 1.0); }
     out.more = more;
     if (kind == 23) { how.w = flare.when.z; }
     if (kind == 24) { how.w = reach * door.zoom * door.scale; }
@@ -248,6 +237,10 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     if (kind == 2 || kind == 6 || kind == 11 || kind == 15 || kind == 22) {
         // They lie on the ground: each of their corners is as deep as the ground is there.
         out.position.z = clamp(how_deep(spot.xy, spot.z) - (q.y * reach + 1.5 + reach * 0.15) / how_far(), 0.001, 0.999);
+    }
+    if (kind == 14 || kind == 16 || kind == 23 || kind == 8 || kind == 19 || kind == 3 || how.x == 4.0) {
+        // Of what stands on the ground, what is under its foot on the screen is nearer than that.
+        out.position.z = clamp(out.position.z - max(q.y, 0.0) * reach / how_far(), 0.001, 0.999);
     }
     return out;
 }
@@ -282,15 +275,16 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let night = numbers.sky.w;
     var much = 0.0;
     var solid_ = 0.0;
+    let slant = eye_slant();
+    let up_ = sqrt(1.0 - slant * slant);
+    let side_ = eye_side();
+    let first = 0.2 + 0.6 * fract(52.9829189 * fract(dot(v.position.xy, vec2<f32>(0.06711056, 0.00583715))));
     if (kind == 0 && v.tint.r > v.tint.b * 3.0) {
         // A thing that burns: its flames blow back from it.
         let grown = smoothstep(0.0, 0.10, t);
-        let leaf = flame_at(vec2<f32>(p.y * 0.62 * select(1.0, -1.0, seed > 0.5) + 0.5, 1.0 - FLAME_FOOT - (0.55 - p.x) / 6.2), clock * 1.7 + seed * 17.0);
-        let fire = burns_as(leaf, 1.35) * grown;
-        let r = length(p - vec2<f32>(0.10, 0.0));
-        let core = exp(-r * r * 7.0) * grown;
-        let halo = pow(max(1.0 - r * 0.9, 0.0), 2.0) * mix(0.25, 0.55, night) * grown;
-        return vec4<f32>(min(fire.rgb + vec3<f32>(1.0, 0.86, 0.58) * core + vec3<f32>(1.0, 0.42, 0.12) * halo, vec3<f32>(1.0)), max(fire.a * 0.8, core * 0.6)) * door_cover(v.on);
+        let fire = through_comet(p, clock + seed * 17.0, seed, 5.0, v.more.w, first, v.tint, false) * grown;
+        let halo = pow(max(1.0 - length(p) * 0.9, 0.0), 2.0) * mix(0.25, 0.55, night) * grown;
+        return vec4<f32>(min(fire.rgb + vec3<f32>(1.0, 0.42, 0.12) * halo, vec3<f32>(1.0)), fire.a) * door_cover(v.on);
     }
     if (kind == 0) {
         // The head of it, and a tail that is torn by the air.
@@ -312,21 +306,12 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         }
         much *= grown;
     } else if (kind == 4) {
-        let r = length(p * vec2<f32>(1.0, 1.15));
-        let a = atan2(p.y, p.x);
-        let out_ = 1.0 - pow(1.0 - t, 3.0);
-        // A ball of fire that tears open,
-        let roll = soft(vec2<f32>(a * 2.2 + seed * 5.0, r * 5.0 - t * 5.0)) * 0.6 + soft(vec2<f32>(p.x * 9.0 + seed, p.y * 9.0 - t * 6.0)) * 0.4;
-        let ball = smoothstep(0.0, 0.45, 0.62 * out_ + (roll - 0.5) * 0.55 - r) * pow(1.0 - t, 1.4);
-        // a ring that runs from it over the ground,
-        let g = length(vec2<f32>(p.x, p.y / LOW));
-        let ring = line_(g, 0.95 * out_, 0.045 + 0.05 * t) * pow(1.0 - t, 1.6);
-        // and splinters.
-        let ray = floor(a * 3.5 + seed * 3.0);
-        let far = (0.45 + 0.55 * dice(vec2<f32>(ray, seed * 31.0))) * out_;
-        let splinter = smoothstep(0.10, 0.0, abs(r - far)) * smoothstep(0.42, 0.1, abs(fract(a * 3.5 + seed * 3.0) - 0.5)) * (1.0 - t);
-        much = ball * 1.7 + ring * 0.8 + splinter * 0.9 + exp(-r * r * 5.0) * pow(1.0 - t, 5.0) * 1.6 + 0.35 * pow(max(1.0 - r, 0.0), 2.0) * (1.0 - t);
-        solid_ = ball * 0.8;
+        // It tears open where it struck: a small burst, of fire or of its own light.
+        let spell = !(v.tint.r > v.tint.b * 3.0);
+        let c = through_burst(p.x, (p.y + 0.22) / up_, t * 0.95, seed, v.more.w, first, side_, slant, v.tint, spell) * (1.0 - smoothstep(0.55, 1.0, t));
+        let r = length(p);
+        let halo = pow(max(1.0 - r, 0.0), 2.0) * (1.0 - t) * mix(0.25, 0.55, night);
+        return vec4<f32>(min(c.rgb + v.tint * halo, vec3<f32>(1.0)), c.a) * door_cover(v.on);
     } else if (kind == 1) {
         // The half of a ball that stands on the ground: where the look goes in, and where it goes out.
         let rr = dot(p, p);
@@ -356,7 +341,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
                     let up = (n.z - select(0.30, 0.66, band == 1)) / 0.13;
                     if (abs(up) > 1.0) { continue; }
                     let at = turn * select(1.0, -0.62, band == 1) + clock * select(0.22, 0.30, band == 1) + seed * 6.0;
-                    let c = textureSampleLevel(arcana_book, door_round, (vec2<f32>(2.0, 0.0) + vec2<f32>(cos(at), sin(at)) * (0.845 + up * 0.095) * 0.5 / 1.02 + 0.5) * vec2<f32>(0.25, 512.0 / 2304.0) + vec2<f32>(0.0, 1024.0 / 2304.0), 0, 1.0).r;
+                    let c = textureSampleLevel(signs, door_round, (vec2<f32>(2.0, 0.0) + vec2<f32>(cos(at), sin(at)) * (0.845 + up * 0.095) * 0.5 / 1.02 + 0.5) * vec2<f32>(0.25, 0.5), 0, 1.0).r;
                     writ += c * c;
                 }
                 much += strength * (edge * 0.75 * calm + writ * (0.30 + 0.70 * calm) * (0.6 + 0.4 * shine) + cells(ball * 1.5) * 0.9 * wave + wave * 0.35 + 0.05 * calm * calm);
@@ -375,9 +360,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let base = v.more.x + seed * 6.2831853;
         let which = floor(v.more.y + 0.5);
         let round = turned(g, base + clock * 0.32);
-        let outer = arcana_square(which, round).r * smoothstep(0.0, 0.08, grown * 1.1 - fract(atan2(round.y, round.x) / 6.2831853 + 0.5));
-        let star = arcana_square(which, turned(g, base - clock * 0.21) / mix(0.35, 1.0, grown)).g * grown;
-        let sign_ = arcana_square(which, turned(g, v.more.x)).b * smoothstep(0.35, 1.0, grown);
+        let outer = sign_square(which, round).r * smoothstep(0.0, 0.08, grown * 1.1 - fract(atan2(round.y, round.x) / 6.2831853 + 0.5));
+        let star = sign_square(which, turned(g, base - clock * 0.21) / mix(0.35, 1.0, grown)).g * grown;
+        let sign_ = sign_square(which, turned(g, v.more.x)).b * smoothstep(0.35, 1.0, grown);
         let beat = 0.78 + 0.22 * sin(clock * 3.4 + seed * 9.0);
         much = (outer + star * 0.85 + sign_ * 1.1 * beat) * 1.05;
         // The ground under it shines, and what falls away goes from the rim inward.
@@ -433,16 +418,17 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             let own = vec2<f32>(f32(k) * 1.7, seed * 37.0 + 1.0);
             let speed = 0.45 + 0.95 * dice(own);
             let aside = (dice(own + 7.0) - 0.5) * 1.5;
-            let way = vec2<f32>(v.more.x - v.more.y * aside, v.more.y + v.more.x * aside);
+            let way = vec2<f32>(v.more.x - v.more.y * aside, v.more.y + v.more.x * aside) * speed;
+            let rise = 0.75 + 0.5 * dice(own + 3.0);
             let u = t * 0.95;
-            let s = vec2<f32>(way.x, -way.y) * speed * u + vec2<f32>(0.0, (0.75 + 0.5 * dice(own + 3.0)) * u - 2.1 * u * u);
-            let go = normalize(vec2<f32>(way.x * speed, -way.y * speed + 0.9 - 4.2 * u) + vec2<f32>(0.0001, 0.0));
+            let s = before_eye(vec3<f32>(way * u, (rise - 2.1 * u) * u), side_, slant).xy;
+            let go = normalize(before_eye(vec3<f32>(way, rise - 4.2 * u), side_, slant).xy + vec2<f32>(0.0001, 0.0));
             let d = p - s;
             let long = dot(d, go);
             let thick = mix(0.055, 0.018, dice(own + 5.0)) * (1.0 - 0.5 * t);
             there = max(there, smoothstep(1.0, 0.55, length(vec2<f32>(long / 2.2, dot(d, vec2<f32>(-go.y, go.x)))) / thick));
         }
-        let mist = pow(max(1.0 - length(p - vec2<f32>(v.more.x, -v.more.y) * 0.18) / 0.34, 0.0), 1.5) * soft(p * 9.0 + seed) * pow(1.0 - t, 5.0);
+        let mist = pow(max(1.0 - length(p - before_eye(vec3<f32>(v.more.xy, 0.0) * 0.18, side_, slant).xy) / 0.34, 0.0), 1.5) * soft(p * 9.0 + seed) * pow(1.0 - t, 5.0);
         let on = max(there * (1.0 - smoothstep(0.75, 1.0, t)), mist * 1.1);
         if (on <= 0.004) { return vec4<f32>(0.0); }
         return vec4<f32>(v.tint * mix(1.0, 0.42, night) * on, on * 0.95) * door_cover(v.on);
@@ -498,42 +484,28 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let much_ = on * mix(0.62, 0.90, deep) * select(1.0, 0.62, max(v.tint.r, max(v.tint.g, v.tint.b)) < 0.04);
         return vec4<f32>(c * much_, much_) * door_cover(v.on);
     } else if (kind == 12) {
-        let r = length(p);
-        let roll = soft(p * 2.1 + seed * 23.0 + vec2<f32>(0.0, t * 1.3)) * 0.65 + soft(p * 5.0 + seed * 11.0) * 0.35;
-        let on = smoothstep(0.0, 0.75, (1.0 - r) * (0.45 + roll)) * smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.6) * 0.62;
-        if (on <= 0.004) { return vec4<f32>(0.0); }
-        let c = v.tint * (0.80 + 0.35 * roll + 0.22 * p.y) * mix(1.0, 0.36, night);
-        return vec4<f32>(c * on, on) * door_cover(v.on);
+        let c = through_puff(p, t, seed, v.more.w, first, side_, slant, v.tint * mix(1.0, 0.36, night));
+        return c * smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.4) * 0.80 * door_cover(v.on);
     } else if (kind == 14) {
-        // Its leaves lie closest where most happens: two of its 228 steps each, then three, then five.
-        let s = t * 227.0;
-        let run = clamp(select(select(36.0 + (s - 88.0) / 5.0, 20.0 + (s - 40.0) / 3.0, s < 88.0), s / 2.0, s < 40.0) - 0.5, 0.0, 63.0);
-        let k = floor(run);
-        // What is finer than a leaf can hold is torn by the air as it goes.
-        let fray = vec2<f32>(soft(p * 13.0 + vec2<f32>(seed * 31.0, -t * 9.0)) - 0.5, soft(p * 13.0 + vec2<f32>(seed * 17.0 + 5.0, -t * 9.0)) - 0.5) * 0.020;
-        let uv = vec2<f32>((p.x + fray.x) * select(0.5, -0.5, fract(seed * 7.3) > 0.5) + 0.5, 0.79 - (p.y + fray.y) * 0.5);
-        let level = clamp(level_of(textureDimensions(burst_book), dpdx(p) / (16.0 * burst_zoom(k)), dpdy(p) / (16.0 * burst_zoom(k))), 0.0, 4.0);
-        let rim = vec2<f32>(exp2(level) / 256.0);
-        var leaf = mix(textureSampleLevel(burst_book, door_round, burst_uv(uv, k, rim), 0, level).rgb, textureSampleLevel(burst_book, door_round, burst_uv(uv, min(k + 1.0, 63.0), rim), 0, level).rgb, run - k);
-        let fine = soft(p * 21.0 + vec2<f32>(seed * 9.0, -t * 14.0)) - 0.5;
-        // It cools from outside: what still rolls after half a second is smoke with a little fire in it, and then only smoke.
-        leaf.r *= (1.0 + fine * 0.10) * (1.0 - 0.93 * smoothstep(0.17, 0.40, t));
-        leaf.b *= (1.0 + fine * 0.25 * (1.0 - leaf.b)) * (1.0 - smoothstep(0.46, 0.92, t)) * smoothstep(0.0, 0.01, t);
+        let s = t * 2.9;
+        let c = through_burst(p.x, p.y / up_, s, seed, v.more.w, first, side_, slant, v.tint, false);
         // The air glows about what is hot.
-        let about = textureSampleLevel(burst_book, door_round, burst_uv(uv, k, vec2<f32>(0.0625)), 0, 5.0).r;
-        let seen = burns_as(leaf, 1.08);
-        let haze = vec3<f32>(1.0, 0.40, 0.10) * about * about * about * mix(0.55, 1.10, night) * (1.0 - seen.a * 0.6);
-        return vec4<f32>(seen.rgb + haze, seen.a) * door_cover(v.on);
+        let about = length((p - vec2<f32>(0.0, 0.34)) * vec2<f32>(0.95, 1.0));
+        let haze = vec3<f32>(1.0, 0.40, 0.10) * pow(max(1.0 - about, 0.0), 2.0) * exp(-s * 3.2) * smoothstep(0.0, 0.03, s) * mix(0.6, 1.1, night) * (1.0 - c.a * 0.6);
+        return vec4<f32>(min(c.rgb + haze, vec3<f32>(1.0)), c.a) * door_cover(v.on);
     } else if (kind == 16) {
         // It catches, burns, and sinks into itself.
         let high = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.55, 1.0, t) * 0.85);
-        let bend = (soft(vec2<f32>(seed * 7.1, p.y * 0.8 - clock * 0.9)) - 0.5) * 0.30 * max(p.y, 0.0);
-        let broad = 0.34 + 0.34 * fract(seed * 23.7); // some are narrow, some run along the ground
-        let fray = (soft(p * 5.0 + vec2<f32>(seed * 3.0, -clock * 3.0)) - 0.5) * 0.10;
-        let leaf = flame_at(vec2<f32>((p.x - bend + fray) * select(broad, 0.0 - broad, fract(seed * 5.17) > 0.5) / (0.35 + 0.65 * high) + 0.5, 1.0 - FLAME_FOOT - (p.y + fray) / (2.0 * max(high, 0.05))), clock * (0.9 + 0.35 * fract(seed * 9.1)) + seed * 17.0);
-        let fire = burns_as(leaf, 1.05);
+        let broad = 0.75 + 0.55 * fract(seed * 23.7);
+        let foot = p.y / up_;
+        let wide = wide_at(max(foot, 0.0), broad) + 0.10;
+        let half_ = sqrt(max(wide * wide - p.x * p.x, 0.0)) / up_;
+        let a = max(0.0 - half_, (foot - 2.1) / slant);
+        let b = min(half_, foot / slant);
+        var fire = vec4<f32>(0.0);
+        if (b > a) { fire = through_fire(Fire(clock * (0.94 + 0.20 * fract(seed * 9.1)) + seed * 17.0, seed * 9.0, broad, high, 0.35 * high, vec2<f32>(0.0)), p.x, foot, a, b, v.more.w, first, side_, slant, v.more.w > 7.0); }
         let glow = pow(max(1.0 - length((p - vec2<f32>(0.0, 0.30)) * vec2<f32>(1.25, 1.1)), 0.0), 2.0) * high * mix(0.10, 0.34, night);
-        return vec4<f32>(fire.rgb + vec3<f32>(1.0, 0.40, 0.10) * glow * (1.0 - fire.a), fire.a * 0.75) * (1.0 - smoothstep(0.93, 1.0, t)) * door_cover(v.on);
+        return vec4<f32>(fire.rgb + vec3<f32>(1.0, 0.40, 0.10) * glow * (1.0 - fire.a), fire.a * 0.88) * (1.0 - smoothstep(0.93, 1.0, t)) * door_cover(v.on);
     } else if (kind == 15) {
         let r = length(vec2<f32>(p.x, p.y / LOW));
         let fall = pow(max(1.0 - r, 0.0), 2.0);
@@ -562,18 +534,14 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     } else if (kind == 8) {
         // Whoever is in it burns without being burnt: tongues that go up about them, a ring at their feet, sparks.
         let on = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.88, 1.0, t));
-        let up = clamp(p.y, 0.0, 1.3);
-        let x = p.x / (0.34 + 0.10 * up);
-        let roll = soft(vec2<f32>(p.x * 6.0 + seed * 9.0, p.y * 3.6 - clock * 3.4)) * 0.62 + soft(vec2<f32>(p.x * 13.0, p.y * 8.0 - clock * 5.6 + seed)) * 0.38;
-        let shell = exp(-(abs(x) - 0.72) * (abs(x) - 0.72) * 7.0) + 0.16;
-        let tongue = smoothstep(0.42, 0.95, roll + 0.42 - up * 0.62) * shell * step(0.0, p.y) * (1.0 - smoothstep(1.0, 1.7, abs(x)));
+        let tongue = through_fury(p.x, p.y / up_, clock, seed, v.more.w, first, side_, slant);
         let r = length(vec2<f32>(p.x, p.y / LOW));
         let beat_ = 0.75 + 0.25 * sin(clock * 9.0 + seed * 6.0);
-        much = tongue * 0.46 + line_(r, 0.44, 0.04) * 0.40 * beat_ + 0.10 * max(1.0 - r / 0.62, 0.0) * beat_;
+        much = tongue * 0.80 + line_(r, 0.44, 0.04) * 0.40 * beat_ + 0.10 * max(1.0 - r / 0.62, 0.0) * beat_;
         for (var k = 0; k < 7; k++) {
             let own = f32(k) * 2.39996 + seed * 5.0;
             let life_ = fract(clock * (0.8 + 0.13 * f32(k % 3)) + f32(k) * 0.41);
-            let s = vec2<f32>(sin(own + clock * 1.6) * (0.36 - 0.10 * life_), life_ * 1.15);
+            let s = before_eye(vec3<f32>(vec2<f32>(sin(own + clock * 1.6), cos(own + clock * 1.6)) * (0.36 - 0.10 * life_), life_ * 1.25), side_, slant).xy;
             much += smoothstep(0.022, 0.004, length((p - s) * vec2<f32>(1.0, 0.5))) * (1.0 - life_) * 1.4;
         }
         much *= on;
@@ -585,39 +553,28 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             let run = clock * pace + f32(k) * 0.381;
             let life_ = fract(run);
             let turn = dice(vec2<f32>(floor(run), f32(k) + 9.0));
-            let s = vec2<f32>((turn - 0.5) * 0.26 + sin(own + life_ * 7.0) * 0.07 * (0.3 + life_) + life_ * life_ * 0.42, life_ * (0.75 + 0.4 * turn));
+            let over = vec2<f32>(cos(own * 2.0), sin(own * 2.0)) * (0.04 + 0.12 * turn) + vec2<f32>(sin(own + life_ * 7.0), cos(own + life_ * 6.0)) * 0.07 * (0.3 + life_) + BLOWS * life_ * life_ * 0.42;
+            let s = before_eye(vec3<f32>(over, life_ * (0.85 + 0.45 * turn)), side_, slant).xy;
             let r = length(p - s);
             let glow = 0.6 + 0.4 * sin(clock * 11.0 + own * 3.0);
             much += (smoothstep(0.0145, 0.005, r) * 2.4 + 0.20 * smoothstep(0.05, 0.0, r)) * (1.0 - life_ * life_) * smoothstep(0.0, 0.08, life_) * glow;
         }
     } else if (kind == 19) {
         // A spirit: it comes up out of the ground, leans the way it flies and goes out like breath.
-        let q = vec2<f32>((p.x - v.more.y * (p.y - 0.5) * 0.30) * v.more.x, p.y - 0.95);
-        let leaf = arcana_leaf(vec2<f32>(q.x, -q.y) / 2.1 * 2.0 * 0.5 + 0.5, clock * 0.42 + seed).r;
-        let mist_ = soft(vec2<f32>(p.x * 3.0 + seed * 7.0, p.y * 2.4 - clock * 0.9));
         let on = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.72, 1.0, t));
-        let torn = smoothstep(0.0, 0.35, on * 1.35 - mist_ * 0.6);
-        much = leaf * torn * (0.85 + 0.5 * smoothstep(0.9, 1.7, p.y));
+        let mist_ = drift(vec3<f32>(p.x * 0.5 + seed, seed, p.y * 0.4 - clock * 0.2));
+        much = through_wraith(p.x, p.y / up_, clock, on, seed, v.more.xy, v.more.w, first, side_, slant) * on;
         // Its breath about it.
         much += 0.16 * on * mist_ * pow(max(1.0 - length((p - vec2<f32>(0.0, 0.9)) * vec2<f32>(1.0, 0.9)), 0.0), 1.2);
     } else if (kind == 20) {
         // Light drawn into a ball.
         let on = smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.86, 1.0, t));
         let r = length(p);
-        much = arcana_leaf(vec2<f32>(p.x, -p.y) * 0.5 + 0.5, clock * 0.9 + seed).b * on * 1.2 + (exp(-r * r * 60.0) * 1.3 + 0.20 * pow(max(1.0 - r, 0.0), 2.0)) * on;
+        much = through_orb(p, clock, seed, min(v.more.w, 8.0)) * on + (exp(-r * r * 60.0) * 1.3 + 0.20 * pow(max(1.0 - r, 0.0), 2.0)) * on;
     } else if (kind == 21) {
         // Lightning: another way at every flicker, and each fainter.
         let run = clock * 19.0 + seed * 31.0;
-        let n = floor(dice(vec2<f32>(floor(run), seed * 17.0 + 2.0)) * 23.99);
-        let strip = floor(n / 3.0);
-        let c = n - strip * 3.0;
-        let side = select(1.0, -1.0, dice(vec2<f32>(floor(run), 5.0)) > 0.5);
-        let g = vec2<f32>(p.x / 2.08 + 0.5, p.y * side / 0.52 + 0.5);
-        if (all(g > vec2<f32>(0.0)) && all(g < vec2<f32>(1.0))) {
-            let part = vec2<f32>(0.25, 128.0 / 2304.0);
-            let all_ = arcana_at((vec2<f32>(strip - floor(strip / 4.0) * 4.0, floor(strip / 4.0)) + g) * part + vec2<f32>(0.0, 2048.0 / 2304.0), dpdx(g) * part, dpdy(g) * part);
-            much = select(select(all_.b, all_.g, c < 1.5), all_.r, c < 0.5) * 1.5;
-        }
+        much = through_bolt(p, dice(vec2<f32>(floor(run), seed * 17.0 + 2.0)) * 200.0, v.more.zw, v.how.w);
         // The air about it.
         let off = p.y * v.more.x / 9.0;
         much += 0.22 * exp(-off * off) * smoothstep(1.04, 0.90, abs(p.x));
@@ -626,7 +583,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         // On the ground: frost that grows and melts, or the burn that lightning leaves, glowing and then black.
         let g = turned(vec2<f32>(p.x, p.y / LOW), v.more.x + seed * 6.2831853);
         let burnt = v.more.y > 0.5;
-        let c = arcana_square(select(6.0, 7.0, burnt), g);
+        let c = sign_square(select(6.0, 7.0, burnt), g);
         let there = smoothstep(0.02, 0.12, t * select(5.0, 16.0, burnt) - sqrt(c.g) * 1.05);
         let goes = 1.0 - smoothstep(0.62, 1.0, t + 0.30 * soft(g * 5.0));
         if (burnt) {
@@ -641,24 +598,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         return vec4<f32>(lit * rime + vec3<f32>(spark), rime) * door_cover(v.on);
     } else if (kind == 23) {
         // Spikes of ice shoot up, stand, and sink into themselves.
-        let up = clamp(t * v.how.w / 0.20, 0.0, 1.0);
-        let down = smoothstep(0.84, 1.0, t);
-        let k = floor(min(up * 8.0, 7.0));
-        let nest = floor(fract(seed * 3.7) * 3.99);
-        let g = vec2<f32>(p.x, p.y - 0.45 + down * 0.9 * select(0.0, 1.0, p.y > -0.2)) / 1.9 + vec2<f32>(0.5, 0.5);
-        if (any(g < vec2<f32>(0.004)) || any(g > vec2<f32>(0.996))) { return vec4<f32>(0.0); }
-        let part = vec2<f32>(0.125, 0.25);
-        let uv = (vec2<f32>(k, nest) + vec2<f32>(g.x, 1.0 - g.y)) * part;
-        let c = textureSampleLevel(ice_book, door_round, uv, 0, clamp(level_of(textureDimensions(ice_book), dpdx(g) * part, dpdy(g) * part), 0.0, 4.0)).rg;
-        let bright = c.r * c.r;
-        let light = numbers.sun.rgb * 0.9 + numbers.sky.rgb * 0.9;
-        // Deep blue where it is thick, white where it mirrors, and a little light of its own.
-        let deep = mix(vec3<f32>(0.035, 0.11, 0.23), vec3<f32>(0.42, 0.70, 0.95), smoothstep(0.05, 0.55, bright));
-        var ice = as_seen(deep * light) + v.tint * (0.05 + 0.45 * bright * bright) + vec3<f32>(smoothstep(0.62, 1.0, bright));
-        // It flares as it breaks out.
-        ice += v.tint * 0.8 * (1.0 - smoothstep(0.0, 1.0, t * v.how.w / 0.5));
-        let hides_ = smoothstep(0.3, 0.7, c.g) * 0.93 * (1.0 - down * down);
-        return vec4<f32>(min(ice, vec3<f32>(1.0)) * hides_, hides_) * door_cover(v.on);
+        return through_ice(p.x, p.y / up_, t * v.how.w, smoothstep(0.84, 1.0, t), seed, side_, slant, v.tint) * door_cover(v.on);
     } else if (kind == 24) {
         // What is left of somebody: it goes down blow by blow, what a blow has just taken shows pale and runs after it.
         let edge_ = 1.0 / max(v.how.w, 1.0);
@@ -681,7 +621,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     } else {
         // Light that winds up out of the ground about whoever stands there.
         let on = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.82, 1.0, t));
-        much = arcana_leaf(vec2<f32>(p.x, 0.80 - p.y) / 2.05 + 0.5, clock * 0.40 + seed).g * on * 1.15 + 0.20 * exp(-dot(p * vec2<f32>(2.2, 4.4), p * vec2<f32>(2.2, 4.4))) * on;
+        much = through_wisps(p, clock, seed, side_, slant) * on + 0.20 * exp(-dot(p * vec2<f32>(2.2, 4.4), p * vec2<f32>(2.2, 4.4))) * on;
     }
     if (much <= 0.002) { return vec4<f32>(0.0); }
     let c = glowing(v.tint, much);

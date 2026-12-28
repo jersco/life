@@ -316,10 +316,10 @@ on to the others; `life.ice_runs` breaks out of the ground along a way and says 
 
 A `Shaft`, a `Comet` and a `Drop` are said anew for each picture (`life.Live`), for whoever throws them knows where they are.
 
-The fire and the spells of flares are leafed through from picture books that come with the package, `assets/{flame,burst,arcana,ice}.webp`. They
-are worked out with [Bloodshot](https://github.com/jersco/bloodshot), real gas burnt in a box for the fire, and are made again
-with `node scripts/burn.mjs` and `node scripts/arcana.mjs` (their first lines say what they need). A leaf of fire keeps no colours
-but how hot, how lit and how thick it is, so that the light of the hour lies on it.
+They are bodies in space, as fires are (`spells.part.wgsl`): smoke and flames are followed along the eye's ray, ice is cut out of
+it facet by facet, lightning strays to two sides of its line. So they turn with the land. Only what lies on the ground, the
+circles, frost and burns, is a picture, `assets/signs.webp`, drawn with [Bloodshot](https://github.com/jersco/bloodshot) by
+`node scripts/signs.mjs` (its first lines say what it needs).
 
 ## What breaks
 
