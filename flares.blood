@@ -7,9 +7,10 @@ namespace life
 /// lies on the ground about it, with motes going up; `Wisps` wind up out of the ground. A `Sweep` is the way of an edge
 /// through the air about its place (`Flare.sweep`); a `Shock` runs off over the ground, which cracks; a `Spray` is drops
 /// thrown from its place toward the other, which do not shine; `Fury` burns about whoever stands there; `Embers` are let
-/// go by a fire and carried off by the wind.
+/// go by a fire and carried off by the wind. An `Arrow`, `size` long, flies high and sticks where it comes down for as many
+/// seconds as its `spread` says.
 @derive(Copy, Eq)
-pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury, Embers }
+pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury, Embers, Arrow }
 
 @derive(Copy)
 pub struct Flare {
@@ -46,14 +47,20 @@ pub fn Flare.sweep(f: life.Flare, start: f32, far: f32, flat: f32 = 0.5, roll: f
 /// of an hour.
 priv const HOUR: f64 = 3600.0
 
-/// The draw of the flares of a land: light upon what is there, that hides nothing.
-fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
+/// Flares as their shader reads them.
+fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity<u8>(flares.len() * 64u64)
     for f in flares {
-        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0 }
+        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0 }
         let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
         for x in [f.x, f.y, f.lift, kind, f.to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
     }
+    out
+}
+
+/// The draw of the flares of a land: light upon what is there, that hides nothing.
+fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
+    let out = life.flare_records(flares)
     ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), numbers: light.numbers(), sheer: true }
 }
 

@@ -318,9 +318,10 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
 
 /// Somebody whom nothing that stands may hide: what stands before them is seen through. Of a fire (`cleared`) the
 /// shadows that fall on its place are gone as well. For a whole crowd it is `wide` points on every side: then only shapes
-/// open before it.
+/// open before it, down to a low stub, and softly: `turns` is when they began to, by the clock of `ui.Frame.time` within
+/// its hour, or less than 0 when they began to close again; 0 is open all the time.
 @derive(Copy)
-pub struct Spot { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub cleared: bool = false, pub wide: f32 = 0.0 }
+pub struct Spot { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub cleared: bool = false, pub wide: f32 = 0.0, pub turns: f32 = 0.0 }
 
 /// As many as `sprites.wgsl` has room for.
 priv const SPOTS: u64 = 8u64
@@ -339,6 +340,7 @@ fn sprite_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: 
     }
     // From how far what stands grows and goes: 0 for never (`land.blood`).
     for _ in 0..4u64 { numbers.push(0.0) }
+    for i in 0..SPOTS { numbers.push(if i < n { spots[i].turns } else { 0.0f32 }) }
     numbers
 }
 
@@ -363,9 +365,25 @@ fn sprite_draw(sheet: life.Sheet, move records: ui.Kept, numbers: Vec<f32>, grai
 pub fn frame(mut f: ui.Frame) { life.frame_with(mut f, { _piles, _who, _scale => {} }) }
 
 /// The same for an app that has people on its land: `put` is what it gives `life.land_with`.
-pub fn frame_with(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
+pub fn frame_with(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) { life.frame_live(mut f, put, { _live => {} }) }
+
+/// What an app puts on its land itself, picture by picture: whoever goes by what happens and not by a way that is known
+/// beforehand.
+pub struct Live {
+    /// What of the land is in view, and at which scale.
+    pub view: ui.DoorView, pub scale: f32
+    /// People, by the crowds of `Packed.walkers`.
+    pub people: Vec<Vec<u8>>
+    /// Light and blood, besides those of `Show.flares`.
+    pub flares: Vec<life.Flare> = []
+    /// Where those of `Show.figures` are and what they do whose `tag` is one of these.
+    pub figures: Vec<life.Figure> = []
+}
+
+/// The same for an app with somebody of that kind on a land it shows with `Show.live`: `more` puts them there.
+pub fn frame_live(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|, more: |mut life.Live|) {
     for i in 0..ui.Frame.len(f) {
-        if life.frame_land(mut f, i, put) || life.frame_party(mut f, i, put) { continue }
+        if life.frame_land(mut f, i, put, more) || life.frame_party(mut f, i, put) { continue }
         let .Some(walking) = life.walking(ui.Frame.note(f, i)) else { life.frame_figures(mut f, i); continue }
         let .Some(view) = ui.Frame.view(f, i) else { continue }
         let (records, under_way) = life.moved(ui.Frame.declared(f, i, 1u64), walking, view, ui.Frame.since(f, i), f.time)

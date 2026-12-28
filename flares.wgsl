@@ -1,7 +1,7 @@
 // Light that is thrown, laid and raised: each is a plate before the eye on which it is worked out. One record goes through
 // its whole life by the clock, and begins again if it is to.
 struct Flare {
-    @location(0) at: vec4<f32>,   // where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury
+    @location(0) at: vec4<f32>,   // where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury, 9 embers, 10 an arrow
     @location(1) to: vec4<f32>,   // where a bolt strikes or a spray goes, how far lifted (a sweep: the angle it begins at, how far round it goes, how
                                   // much of the depth of its plane is seen); how large it is in points
     @location(2) when: vec4<f32>, // from when on, after how long again (0: never), how long it lasts, which it is
@@ -54,7 +54,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     var turn = 0.0;
     if (every > 0.0) { turn = floor(gone / every); gone -= turn * every; }
     let kind = i32(flare.at.w + 0.5);
-    let whole = select(flare.when.z, flare.when.z + BURST, kind == 0);
+    let whole = flare.when.z + select(select(0.0, BURST, kind == 0), flare.tint.w, kind == 10);
     if (gone < 0.0 || gone > whole) { out.position = nowhere(); return out; }
     let corner = vec2<f32>(f32(i == 1u || i == 3u || i == 4u), f32(i == 2u || i == 4u || i == 5u)) * 2.0 - 1.0;
     let size = flare.to.w;
@@ -85,6 +85,22 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
             how.y = (gone - flare.when.z) / BURST;
             reach = size * 3.4;
         }
+    } else if (kind == 10) {
+        // Up and over, and where it comes down it stays as it came.
+        let t = min(gone / flare.when.z, 1.0);
+        let end = flare.to.xyz;
+        let arc = distance(flare.at.xy * vec2<f32>(1.0, 2.0), end.xy * vec2<f32>(1.0, 2.0)) * 0.13;
+        spot = mix(flare.at.xyz, end, t) + vec3<f32>(0.0, 0.0, arc * 4.0 * t * (1.0 - t));
+        let u = min(t, 0.98) + 0.02;
+        let from_ = mix(flare.at.xyz, end, u - 0.02) + vec3<f32>(0.0, 0.0, arc * 4.0 * (u - 0.02) * (1.02 - u));
+        let next = mix(flare.at.xyz, end, u) + vec3<f32>(0.0, 0.0, arc * 4.0 * u * (1.0 - u));
+        let way = (on_screen(next.xy) - on_screen(from_.xy)) - vec2<f32>(0.0, (next.z - from_.z) * door.zoom);
+        ahead = way / max(length(way), 0.0001);
+        // Its head is at the place, what is behind that follows; it is never drawn thinner than can be seen.
+        let thick = max(0.055, 0.8 / max(size * door.zoom, 0.1));
+        p = vec2<f32>(corner.x * 0.55 - 0.45, corner.y * thick);
+        how.y = t;
+        more = vec4<f32>(thick, select(0.0, clamp((gone - flare.when.z) / max(flare.tint.w, 0.01), 0.0, 1.0), t >= 1.0), 0.0, 0.0);
     } else if (kind == 1) {
         p = corner * vec2<f32>(1.08, 0.80) + vec2<f32>(0.0, 0.27);
     } else if (kind == 2) {
@@ -114,7 +130,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     let foot = on_screen(spot.xy) - vec2<f32>(0.0, spot.z * door.zoom);
     if (beside(foot, reach * 5.0)) { out.position = nowhere(); return out; }
     var q = vec2<f32>(p.x, -p.y);
-    if (kind == 0 && how.x < 1.0) { q = ahead * p.x + vec2<f32>(-ahead.y, ahead.x) * p.y; }
+    if (kind == 10 || kind == 0 && how.x < 1.0) { q = ahead * p.x + vec2<f32>(-ahead.y, ahead.x) * p.y; }
     out.at = p;
     out.how = how;
     out.tint = flare.tint.rgb;
@@ -311,6 +327,16 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let on = max(there * (1.0 - smoothstep(0.75, 1.0, t)), mist * 1.1);
         if (on <= 0.004) { return vec4<f32>(0.0); }
         return vec4<f32>(v.tint * mix(1.0, 0.42, night) * on, on * 0.95) * door_cover(v.on);
+    } else if (kind == 10) {
+        // A shaft, a head of iron, and feathers; a pale streak behind it as long as it flies.
+        let y = abs(p.y) / v.more.x;
+        let shaft = smoothstep(0.55, 0.25, y) * step(-0.92, p.x) * step(p.x, 0.08);
+        let feathers = smoothstep(1.0, 0.7, y + smoothstep(-0.72, -0.62, p.x) * 2.0) * step(-0.94, p.x);
+        let head_ = smoothstep(0.9, 0.6, y + smoothstep(-0.06, 0.08, p.x)) * step(-0.08, p.x);
+        let on = max(max(shaft, feathers * 0.9), head_) * (1.0 - smoothstep(0.8, 1.0, v.more.y)) * smoothstep(0.0, 0.05, t);
+        if (on <= 0.004) { return vec4<f32>(0.0); }
+        let c = mix(mix(vec3<f32>(0.42, 0.32, 0.20), vec3<f32>(0.58, 0.54, 0.47), feathers), vec3<f32>(0.55, 0.57, 0.60), head_) * mix(1.0, 0.40, night);
+        return vec4<f32>(c * on, on) * door_cover(v.on);
     } else if (kind == 8) {
         // Whoever is in it burns without being burnt: tongues that go up about them, a ring at their feet, sparks.
         let on = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.88, 1.0, t));

@@ -1,0 +1,92 @@
+/// Bodies that go where they want to and keep out of each other's way: whoever fights, flees or crowds about something, and
+/// so has no way that is known beforehand (`Walk`). The app says each time how each of them wants to move; here they gather
+/// pace, push past each other and slide along whatever stands. Distances are the app's own, the same in every direction.
+namespace life
+
+@derive(Copy)
+pub struct Body {
+    pub x: f32
+    pub y: f32
+    /// How fast it goes, in a second.
+    pub vx: f32 = 0.0
+    pub vy: f32 = 0.0
+    /// How far from its middle others keep.
+    pub wide: f32 = 0.2
+    /// It stays where it is, and others go round it.
+    pub firm: bool = false
+    /// Nobody minds it any more.
+    pub out: bool = false
+}
+
+/// Squares, one long, that nobody goes into: `solid` has a row of `wide` after the other from the square whose middle is
+/// `left`, `top`.
+pub struct Blocks { pub left: i64 = 0, pub top: i64 = 0, pub wide: u64 = 0, pub solid: Vec<bool> = [] }
+
+pub fn Blocks.at(b: life.Blocks, x: i64, y: i64) -> bool {
+    let (i, j) = (x - b.left, y - b.top)
+    if i < 0i64 || j < 0i64 || i >= b.wide.to_i64() { return false }
+    let k = j.to_u64() * b.wide + i.to_u64()
+    k < b.solid.len() && b.solid[k]
+}
+
+/// How quickly somebody comes to the pace they want, a share of the rest in a second.
+priv const GRIP: f32 = 7.0
+
+/// Moves them all on by `secs`, a tenth of a second at most. `wants` is how fast each would go if it were alone.
+pub fn go_on(mut all: Vec<life.Body>, wants: Vec<(f32, f32)>, secs: f32, blocks: life.Blocks) {
+    let grip = std.num.min<f32>(GRIP * secs, 1.0)
+    for i in 0..all.len() {
+        if all[i].firm || all[i].out { continue }
+        let (wx, wy) = wants[i]
+        all[i].vx += (wx - all[i].vx) * grip
+        all[i].vy += (wy - all[i].vy) * grip
+        all[i].x += all[i].vx * secs
+        all[i].y += all[i].vy * secs
+    }
+    // Whoever is too near makes room, both of them half of it, softly.
+    let soft = std.num.min<f32>(9.0 * secs, 0.5)
+    for i in 0..all.len() {
+        if all[i].out { continue }
+        for k in i + 1u64..all.len() {
+            let room = all[i].wide + all[k].wide
+            let (dx, dy) = (all[k].x - all[i].x, all[k].y - all[i].y)
+            if dx > room || dx < 0.0 - room || dy > room || dy < 0.0 - room || all[k].out { continue }
+            let far = std.f32.sqrt(dx * dx + dy * dy)
+            if far >= room { continue }
+            // Two on the same spot part by their numbers.
+            let (ux, uy) = if far > 0.001 { (dx / far, dy / far) } else { (std.f32.cos(i.to_f32()), std.f32.sin(i.to_f32())) }
+            let push = (room - far) * soft
+            let (mine, theirs): (f32, f32) = if all[i].firm { (0.0, 2.0) } else if all[k].firm { (2.0, 0.0) } else { (1.0, 1.0) }
+            all[i].x -= ux * push * mine
+            all[i].y -= uy * push * mine
+            all[k].x += ux * push * theirs
+            all[k].y += uy * push * theirs
+        }
+    }
+    for i in 0..all.len() { if !all[i].firm && !all[i].out { life.keep_out(mut all[i], blocks) } }
+}
+
+/// Puts a body that has come into a square nobody goes into back over the nearest side of it that is open.
+priv fn keep_out(mut b: life.Body, blocks: life.Blocks) {
+    let (cx, cy) = (std.f32.floor(b.x + 0.5), std.f32.floor(b.y + 0.5))
+    let (sx, sy) = (cx.to_i64(), cy.to_i64())
+    let (ox, oy) = (b.x - cx, b.y - cy)
+    if blocks.at(sx, sy) {
+        let best = 9.0f32
+        let (nx, ny) = (b.x, b.y)
+        for (dx, dy) in [(1i64, 0i64), (0i64 - 1i64, 0i64), (0i64, 1i64), (0i64, 0i64 - 1i64)] {
+            if blocks.at(sx + dx, sy + dy) { continue }
+            let far = 0.5 - (ox * dx.to_f32() + oy * dy.to_f32())
+            if far < best { best = far; nx = if dx == 0i64 { b.x } else { cx + dx.to_f32() * 0.52 }; ny = if dy == 0i64 { b.y } else { cy + dy.to_f32() * 0.52 } }
+        }
+        b.x = nx
+        b.y = ny
+        return
+    }
+    // Not with half of it in the next square either.
+    let near = 0.5 - b.wide * 0.6
+    if ox > near && blocks.at(sx + 1i64, sy) { b.x = cx + near }
+    if ox < 0.0 - near && blocks.at(sx - 1i64, sy) { b.x = cx - near }
+    if oy > near && blocks.at(sx, sy + 1i64) { b.y = cy + near }
+    if oy < 0.0 - near && blocks.at(sx, sy - 1i64) { b.y = cy - near }
+}

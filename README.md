@@ -18,6 +18,7 @@ It is young. Today it has these things:
   gullies; and with it what the sun and the sky reach.
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
+- `life.veil`: a veil over a land that is lifted where it is told, over time: dark mist where nothing is known, a cold dim wash where it is known but not watched now, and clear where it is watched.
 - `life.Flame`: fires, from a torch to a house, with their smoke and sparks, worked out and not painted (`Show.flames`).
 - `life.Flare`: light that is thrown, laid and raised: bolts that burst, domes, circles and wisps, the way of an edge (`Flare.sweep`), a shock over the ground, drops, fury and the embers of a fire, once or again and again by the clock (`Show.flares`; `life.flares` over a picture).
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
@@ -202,6 +203,16 @@ high, camera, light)`. `life.Clouds.of` takes how closed they are at the crossin
 painted with a picture of chance of yours; `scripts/wilds.mjs` makes one. `life.Drift` says how those that pass over the open land
 look: how few, how large, how thick.
 
+A veil lies over the land and all that stands on it, under your controls, and is lifted a tile at a time where your game tells
+it. Keep a `life.Veil` in your state, made on a tile grid: `life.Veil.of(tiles, x0, y0, across, down)` covers `across` by
+`down` quads from tile corner `(x0, y0)`, each two tiles wide. Tell it tiles as they become known, watched or no longer watched:
+`veil.know(tx, ty)` for one known at once, `veil.lift(tx, ty, at)` for one that starts lifting at the second `at` of your
+clock, and `veil.watch(tx, ty, on)` as it is watched now. Draw it once over the land's box, after the land and before your
+controls, with `life.veil(mut v, "veil", ui.Box.fill(), veil, wide, high, camera, light)`; the same noise picture and `light`
+`life.clouds` takes. Each frame, from your app's `fn frame`, call `life.veil_frame(mut f, "veil", veil, clock)`: it eases only
+the tiles that are lifting, and sends the field to the screen only where it changed. The veil's shader keeps all its look in
+named constants at the top of `veil.wgsl`.
+
 ## Ways round what stands in the way
 
 `life.ways` lies in `ways/` and has no dependencies. In the `deps` of the package that has your rules:
@@ -325,8 +336,14 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
 
   Between two beats he goes on without a jump; one act passes into the next; whoever starts to run from walking keeps step.
 
+- **Whoever goes by what happens** and not by a way known beforehand, as in a fight, is put there picture by picture. Show the
+  land with `Show.live`, and in `fn frame` call `life.frame_live(mut f, put, more)`: `more` is given a `life.Live` and adds
+  records to `people`, flares to `flares`, and to `figures` where those of `Show.figures` with the same `tag` are now. What
+  stands need not be drawn anew for it. `life.go_on(mut bodies, wants, secs, blocks)` moves such a crowd: each `life.Body`
+  gathers pace toward where it wants to go, pushes past the others and slides along the squares of `life.Blocks`.
+
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
-lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is).
+lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
 
 ## Under a roof
 
@@ -396,7 +413,7 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
+`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `veil.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh

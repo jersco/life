@@ -77,6 +77,8 @@ pub struct Figure {
     pub seed: f32 = 0.0
     /// Multiplied into its colours; its alpha is how much of it is there.
     pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    /// By which number the app moves it itself, picture by picture (`life.Live.figures`); 0 when it does not.
+    pub tag: u32 = 0
 }
 
 /// The light on figures: what falls on them from everywhere, the one strong light, and where that comes from (x to the
@@ -92,7 +94,7 @@ priv const BEFORE: u64 = 3u64
 priv const WORDS: u64 = 22u64
 
 priv fn Figure.words(f: life.Figure) -> [f32; 21] {
-    [f.x, f.y, f.lift, f.to_x, f.to_y, f.to_lift, f.secs, f.size, f.way, f.to_way, f.act, f.phase, f.rate, f.go, f.was_act, f.was_phase, f.was_go, f.gone, f.seed, f.shape.to_f32(), 0.0]
+    [f.x, f.y, f.lift, f.to_x, f.to_y, f.to_lift, f.secs, f.size, f.way, f.to_way, f.act, f.phase, f.rate, f.go, f.was_act, f.was_phase, f.was_go, f.gone, f.seed, f.shape.to_f32(), f32.from_bits(f.tag)]
 }
 
 /// The records of all of one shape, `since` seconds after they were declared: their shadows, and then themselves.
@@ -130,6 +132,29 @@ fn note_of_figures(list: Vec<life.Figure>, models: u64) -> Vec<u8> {
         note.push_u32_le(life.bytes_of_color(f.tint))
     }
     note
+}
+
+/// Has those of a note that `now` has too, by their tags, be and do what they are and do there, `since` seconds after the
+/// note was written.
+fn retold(mut note: Vec<u8>, now: Vec<life.Figure>, since: f32) {
+    if now.len() == 0u64 { return }
+    for i in 0..life.word(note.view_of(), 1u64).to_u64() {
+        let at = BEFORE + i * WORDS
+        let tag = life.word(note.view_of(), at + 20u64)
+        if tag == 0u32 { continue }
+        for f in now {
+            if f.tag != tag { continue }
+            let one = life.Figure { to_x: f.x, to_y: f.y, to_lift: f.lift, to_way: f.way, rate: 0.0, gone: f.gone - since / PASSING, ..f }
+            let words = one.words()
+            // The model stays the one its draw is of.
+            for k in 0..19u64 { life.set_word(mut note, at + k, words[k].to_bits()) }
+            break
+        }
+    }
+}
+/// Writes `x` over the word `at` of `note`.
+priv fn set_word(mut note: Vec<u8>, at: u64, x: u32) {
+    for k in 0..4u64 { note[at * 4u64 + k] = ((x >> (k.to_u32() * 8u32)) & 255u32).to_u8() }
 }
 
 /// The models that some figure of such a note is of, in the order of their draws.

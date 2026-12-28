@@ -1,0 +1,214 @@
+/// A veil over a land: dark mist where the land is not known, lifted where its keeper tells it, over time. Its field
+/// lies on a grid of tile corners, which the graphics chip reads between them, and `veil.wgsl` gives it its look.
+namespace life
+
+/// Tiles a quad of the veil spans: one corner value covers two tiles each way.
+const VEIL_TILES: u64 = 2u64
+/// Seconds a tile takes to lift once its turn comes.
+const LIFT: f32 = 1.0f32
+
+/// A veil over a land of `tiles`, its grid of corners from `(x0, y0)` in tiles, `across` quads across and `down` down.
+/// Keep it in your state; `veil` draws it once, `veil_frame` eases and sends what changed from your `fn frame`.
+pub struct Veil {
+    tiles: life.Tiles = life.Tiles {}
+    x0: i64 = 0
+    y0: i64 = 0
+    across: u64 = 0
+    down: u64 = 0
+    /// The tiles the field holds, from `ox`, `oy`: a corner's block of them each way and one more.
+    ox: i64 = 0
+    oy: i64 = 0
+    cols: u64 = 0
+    rows: u64 = 0
+    known: Vec<u8> = []
+    goal: Vec<u8> = []
+    start: Vec<f32> = []
+    watched: Vec<u8> = []
+    active: Vec<u32> = []
+    corner_k: Vec<u8> = []
+    corner_w: Vec<u8> = []
+    /// For each quad, eight bytes as `veil.wgsl` reads them.
+    records: Vec<u8> = []
+    /// A number that changes whenever anything the veil holds does.
+    pub stamp: u64 = 0
+    changed: bool = false
+}
+
+/// A veil over a land of `tiles`, its grid of corners from tile `(x0, y0)`, `across` quads across and `down` down.
+pub fn Veil.of(tiles: life.Tiles, x0: i64, y0: i64, across: u64, down: u64) -> Veil {
+    let cols = across * VEIL_TILES + 2u64
+    let rows = down * VEIL_TILES + 2u64
+    let n = cols * rows
+    let corners = (across + 1u64) * (down + 1u64)
+    let v = Veil { tiles, x0, y0, across, down, ox: x0 - 1i64, oy: y0 - 1i64, cols, rows, known: Vec.filled<u8>(n, 0u8), goal: Vec.filled<u8>(n, 0u8),
+        start: Vec.filled<f32>(n, 0.0), watched: Vec.filled<u8>(n, 0u8), corner_k: Vec.filled<u8>(corners, 0u8), corner_w: Vec.filled<u8>(corners, 0u8),
+        records: Vec.filled<u8>(across * down * 8u64, 0u8) }
+    for qj in 0..down {
+        for qi in 0..across {
+            let out = (qj * across + qi) * 8u64
+            v.records[out] = (qi & 255u64).to_u8()
+            v.records[out + 1u64] = ((qi >> 8u64) & 255u64).to_u8()
+            v.records[out + 2u64] = (qj & 255u64).to_u8()
+            v.records[out + 3u64] = ((qj >> 8u64) & 255u64).to_u8()
+        }
+    }
+    v
+}
+
+/// The tile at `tx`, `ty` of a veil, by its place in the field.
+fn Veil.slot(v: Veil, tx: u64, ty: u64) -> Option<u64> {
+    let lx = tx.to_i64() - v.ox
+    let ly = ty.to_i64() - v.oy
+    if lx < 0i64 || ly < 0i64 || lx >= v.cols.to_i64() || ly >= v.rows.to_i64() { return .None }
+    .Some(ly.to_u64() * v.cols + lx.to_u64())
+}
+
+/// A corner's byte in the records: its known in five bits and its watched in one.
+fn corner_byte(k: u8, w: u8) -> u8 {
+    let five = (k.to_u64() * 31u64 + 127u64) / 255u64
+    (if w > 127u8 { five | 32u64 } else { five }).to_u8()
+}
+
+/// Puts a quad of the records where its corners now are.
+fn Veil.put_quad(mut v: Veil, qi: u64, qj: u64) {
+    let ca = v.across + 1u64
+    let c = qj * ca + qi
+    let out = (qj * v.across + qi) * 8u64
+    v.records[out] = (qi & 255u64).to_u8()
+    v.records[out + 1u64] = ((qi >> 8u64) & 255u64).to_u8()
+    v.records[out + 2u64] = (qj & 255u64).to_u8()
+    v.records[out + 3u64] = ((qj >> 8u64) & 255u64).to_u8()
+    v.records[out + 4u64] = corner_byte(v.corner_k[c], v.corner_w[c])
+    v.records[out + 5u64] = corner_byte(v.corner_k[c + 1u64], v.corner_w[c + 1u64])
+    v.records[out + 6u64] = corner_byte(v.corner_k[c + ca], v.corner_w[c + ca])
+    v.records[out + 7u64] = corner_byte(v.corner_k[c + ca + 1u64], v.corner_w[c + ca + 1u64])
+}
+
+/// Reads again the corner the tile at `idx` belongs to: the mean of its four tiles, and the quads about it.
+fn Veil.touch(mut v: Veil, idx: u64) {
+    let lx = idx % v.cols
+    let ly = idx / v.cols
+    let ci = lx / VEIL_TILES
+    let cj = ly / VEIL_TILES
+    let ca = v.across + 1u64
+    let at = (cj * VEIL_TILES) * v.cols + ci * VEIL_TILES
+    let k = v.known[at].to_u64() + v.known[at + 1u64].to_u64() + v.known[at + v.cols].to_u64() + v.known[at + v.cols + 1u64].to_u64()
+    let w = v.watched[at].to_u64() + v.watched[at + 1u64].to_u64() + v.watched[at + v.cols].to_u64() + v.watched[at + v.cols + 1u64].to_u64()
+    let c = cj * ca + ci
+    let (k0, w0) = (v.corner_k[c], v.corner_w[c])
+    v.corner_k[c] = ((k + 2u64) / 4u64).to_u8()
+    v.corner_w[c] = ((w + 2u64) / 4u64).to_u8()
+    if v.corner_k[c] == k0 && v.corner_w[c] == w0 { return }
+    v.stamp += 1u64
+    v.changed = true
+    if ci > 0u64 && cj < v.down { v.put_quad(ci - 1u64, cj) }
+    if ci < v.across && cj > 0u64 { v.put_quad(ci, cj - 1u64) }
+    if ci > 0u64 && cj > 0u64 { v.put_quad(ci - 1u64, cj - 1u64) }
+    if ci < v.across && cj < v.down { v.put_quad(ci, cj) }
+}
+
+/// The tile is known now, whole.
+pub fn Veil.know(mut v: Veil, tx: u64, ty: u64) {
+    let .Some(idx) = v.slot(tx, ty) else { return }
+    v.goal[idx] = 1u8
+    if v.known[idx] == 255u8 { return }
+    v.known[idx] = 255u8
+    v.touch(idx)
+}
+
+/// The tile begins to be known at `at`, seconds of the same clock `advance` is given, and lifts over `LIFT`.
+pub fn Veil.lift(mut v: Veil, tx: u64, ty: u64, at: f32) {
+    let .Some(idx) = v.slot(tx, ty) else { return }
+    if v.goal[idx] != 0u8 { return }
+    v.goal[idx] = 1u8
+    if v.known[idx] == 255u8 { return }
+    v.start[idx] = at
+    v.active.push(idx.to_u32())
+}
+
+/// The tile is watched now, or no longer.
+pub fn Veil.watch(mut v: Veil, tx: u64, ty: u64, on: bool) {
+    let .Some(idx) = v.slot(tx, ty) else { return }
+    let want: u8 = if on { 255u8 } else { 0u8 }
+    if v.watched[idx] == want { return }
+    v.watched[idx] = want
+    v.touch(idx)
+}
+
+/// Eases the tiles that are lifting to the clock `clock`: only those, and only while they change.
+pub fn Veil.advance(mut v: Veil, clock: f32) {
+    let n = v.active.len()
+    let j = 0u64
+    for i in 0..n {
+        let idx = v.active[i].to_u64()
+        let t = std.num.clamp<f32>((clock - v.start[idx]) / LIFT, 0.0, 1.0)
+        let e = t * t * (3.0 - 2.0 * t)
+        let b = life.byte_of(e, 255.0).to_u8()
+        if b != v.known[idx] {
+            v.known[idx] = b
+            v.touch(idx)
+        }
+        if t < 1.0 {
+            v.active[j] = v.active[i]
+            j += 1u64
+        }
+    }
+    v.active.truncate(j)
+}
+
+/// How many quads across and down the veil's grid is.
+pub fn Veil.grid(v: Veil) -> (u64, u64) { (v.across, v.down) }
+
+/// How known and how watched the tile at `tx`, `ty` is now, each 0 to 255.
+pub fn Veil.look(v: Veil, tx: u64, ty: u64) -> (u8, u8) {
+    let .Some(idx) = v.slot(tx, ty) else { return (0u8, 0u8) }
+    (v.known[idx], v.watched[idx])
+}
+
+/// Whether anything of the veil is still lifting or has changed since it was last sent.
+pub fn Veil.moving(mut v: Veil) -> bool {
+    if v.active.len() > 0u64 { return true }
+    let was = v.changed
+    v.changed = false
+    was
+}
+
+/// What the veil's shader is given: the light, and where the grid of tiles lies in the world.
+fn veil_numbers(v: life.Veil, light: life.Sky) -> Vec<f32> {
+    let out = light.numbers()
+    let (ox, oy) = v.tiles.place(v.x0.to_f32(), v.y0.to_f32())
+    let ax = VEIL_TILES.to_f32() * v.tiles.wide / 2.0
+    let ay = VEIL_TILES.to_f32() * v.tiles.wide / 4.0
+    for x in [ox, oy, ax, ay] { out.push(x) }
+    for x in [0.0 - ax, ay, 0.0, 0.0] { out.push(x) }
+    for x in [v.x0.to_f32(), v.y0.to_f32(), VEIL_TILES.to_f32(), 1.0] { out.push(x) }
+    out
+}
+
+/// Paints the veil over a land `wide` by `high` under `camera`, over the box that shows it. `noise` is the square picture
+/// `life.clouds` takes: the veil reads it twice for its rolling and its torn wisps. `next` is the light a second from
+/// now, as `Show.next`. It takes no taps.
+pub fn veil<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, veil: life.Veil, wide: f32, high: f32, camera: ui.Zoom,
+    light: life.Sky, noise: str = "asset:clouds.webp", side: u32 = 1024u32, next: Option<life.Sky> = .None) {
+    let numbers = life.veil_numbers(veil, light)
+    let draw = ui.Draw {
+        shader: life.veil_shader(), records: ui.Kept.of(veil.records.view_of()), written: true
+        textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers
+    }
+    let draws: Vec<ui.Draw> = [move draw]
+    if next is .Some(later) { life.goes_on(mut draws, light, later) }
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws, camera: .Some(camera), wide, high: high * life.DEEP, moving: 30u32, taps: false, coarser: true, dots: 1.0, holds: true })
+}
+
+/// Called from the app's `fn frame`: eases the veil to `clock` and sends what changed of it to the screen. When nothing
+/// of it moves or has changed it asks for no frame of its own.
+pub fn veil_frame(mut f: ui.Frame, key: str, mut veil: life.Veil, clock: f32) {
+    veil.advance(clock)
+    let moved = veil.moving()
+    let doors = ui.Frame.named(f, key)
+    if doors.len() == 0u64 { return }
+    for i in doors {
+        if moved { ui.Frame.write(mut f, i, 0u64, veil.records.view_of()) }
+        if veil.active.len() == 0u64 && !moved { ui.Frame.rest(mut f, i) }
+    }
+}

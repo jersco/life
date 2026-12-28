@@ -1,0 +1,27 @@
+/// A veil on a land of tiles: what is known at once, what lifts over time, and what is watched now.
+namespace life.veil_tests
+
+test "a veil lifts a tile over its time, and keeps the corners of its quads" {
+    let veil = life.Veil.of(life.Tiles {}, -2i64, -2i64, 5u64, 5u64)
+    for ty in 0..8u64 { for tx in 0..8u64 { veil.know(tx, ty) } }
+    let (across, down) = veil.grid()
+    assert across == 5u64 && down == 5u64
+    // Every quad inside the known land is wholly known; its first byte pair is the place of the quad.
+    let cells = veil.records.view_of()
+    assert cells.len() == 5u64 * 5u64 * 8u64
+    let inner = (2u64 * 5u64 + 2u64) * 8u64
+    assert cells[inner] == 2u8 && cells[inner + 2u64] == 2u8
+    assert cells[inner + 4u64] == 31u8
+    assert cells[inner + 7u64] == 31u8
+    // A tile lifted does not switch: half way it is half known, and then wholly.
+    let other = life.Veil.of(life.Tiles {}, -2i64, -2i64, 5u64, 5u64)
+    let was = other.stamp
+    other.lift(3u64, 3u64, 10.0)
+    other.watch(3u64, 3u64, true)
+    assert other.stamp > was
+    other.advance(10.5)
+    assert other.moving()
+    other.advance(11.0)
+    assert other.moving()
+    assert !other.moving()
+}

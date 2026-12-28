@@ -13,6 +13,8 @@ struct Numbers {
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
     more: vec4<f32>,  // how far off the land is made for, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire, or less than 0 how wide a crowd is
+    grows: vec4<f32>,
+    turns: array<vec4<f32>, 2>,  // for each of `spots`, when it began to open, or less than 0 to close
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var stuff: texture_2d_array<f32>;  // how high it is in its alpha
