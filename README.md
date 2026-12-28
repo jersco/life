@@ -160,7 +160,7 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   for shapes calls `snowed` (leaves.part.wgsl).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through. A crowd is one spot that is `wide`: woods and
   houses open as wide before it.
-- **`Show.chosen`** is a place: what stands there glows. `life.mark` makes the ring under somebody, the edge of a lot, the place
+- **`Show.chosen`** is a place: what stands there has a thin warm rim, which does not stir. `life.mark` makes the ring under somebody, the edge of a lot, the place
   they are bound for, an arrow over it, what a mouse is over, or a wave from what was put down, as a sprite that moves by itself.
   With the time of the tap that it answers, it springs in.
 
@@ -335,7 +335,8 @@ Of what there are thousands of, more files help: `shapes.levels("tree", [2.2, 1.
 larger, and `tree.3` under 0.6. `shapes.levels_all([0.95, 0.42])` says it for all given so far.
 
 Nobody should see one file take the place of another: each thing goes over at a size of its own, up to 15 % about the number, so
-that a town changes piece by piece while the eye comes nearer, and goes back only when the eye has gone back some 12 %. Make the
+that a town changes piece by piece while the eye comes nearer, and goes back only when the eye has gone back some 12 %. A land is laid anew only now and then while one zooms; it is laid a few times more then,
+until all have gone over. Make the
 files so that they look alike at that size: one between near and far for all that has fine parts.
 
 The `.i` file is its triangles, three u16 each, anticlockwise from outside. The stuffs are squares of one picture, with how high

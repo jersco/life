@@ -63,8 +63,20 @@ priv const LINGERS: f32 = 0.12
 /// The same for all the shapes given so far.
 pub fn Shapes.levels_all(mut s: Shapes, from: Vec<f32>) { for i in 0..s.names.len() { s.from[i] = from.clone() } }
 
-/// The scale that files are chosen by, `was` the one of the last draw, or 0: it follows `now` when that has gone far enough.
-fn steadied(was: f32, now: f32) -> f32 { if was <= 0.0 { now } else { std.num.clamp<f32>(was, now / (1.0 + LINGERS), now) } }
+/// The most that the scale which files are chosen by goes on in one draw, as a share. A land is laid anew only when the eye is a
+/// quarter nearer or farther: by then many would go over at once.
+priv const FOLLOWS: f32 = 0.05
+/// Over so much the eye did not glide, it went elsewhere, and nobody saw what was there before.
+priv const LEAPT: f32 = 1.6
+
+/// The scale that files are chosen by, `was` the one of the last draw, or 0; and whether it is to go on in the next. It follows
+/// `now` when that has gone far enough.
+fn steadied(was: f32, now: f32) -> (f32, bool) {
+    if was <= 0.0 || now > was * LEAPT || was > now * LEAPT { return (now, false) }
+    let to = std.num.clamp<f32>(was, now / (1.0 + LINGERS), now)
+    let next = std.num.clamp<f32>(to, was / (1.0 + FOLLOWS), was * (1.0 + FOLLOWS))
+    (next, next != to)
+}
 
 /// As how large whoever stands at a place counts, against the others.
 priv fn own_share(x: f32, y: f32) -> f32 {

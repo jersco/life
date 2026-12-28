@@ -515,7 +515,9 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let moves = show.figures.len() > 0u64
     // Which file of a shape is drawn goes by a scale that follows the eye with some slack.
     let was = ui.View.kept(mut v, "steady.$key", 1u64)
-    was[0u64] = life.steadied(was[0u64], seen)
+    let (steady, goes_on) = life.steadied(was[0u64], seen)
+    was[0u64] = steady
+    if goes_on { ui.View.keep_drawing(mut v) }
     let piles = life.Piles.new(packed.shapes, show.far, was[0u64])
     ui.View.keep(mut v, "steady.$key", move was)
     let hiding = before_spots(world.wide, world.high, show.spots, packed.shapes.tile)
