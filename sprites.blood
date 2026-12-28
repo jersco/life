@@ -108,6 +108,9 @@ pub struct Sprite {
     /// whoever they meet there, in points, as `Walk.yields`. `life.walker` says both.
     pub goes: f32 = 0.0
     pub yields: f32 = 0.0
+    /// For a person who passes from one thing they do to the next, in bytes from the lowest: what they did before and one more,
+    /// how far in that they were, how much of it is gone, and how dark it is about them. `life.party` says it.
+    pub was: u32 = 0
 }
 
 /// What shows who is chosen: a ring under somebody, the edge of a lot, where they are bound, an arrow over it; what a mouse is
@@ -361,7 +364,7 @@ pub fn frame(mut f: ui.Frame) { life.frame_with(mut f, { _piles, _who, _scale =>
 /// The same for an app that has people on its land: `put` is what it gives `life.land_with`.
 pub fn frame_with(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
     for i in 0..ui.Frame.len(f) {
-        if life.frame_land(mut f, i, put) { continue }
+        if life.frame_land(mut f, i, put) || life.frame_party(mut f, i, put) { continue }
         let .Some(walking) = life.walking(ui.Frame.note(f, i)) else { life.frame_figures(mut f, i); continue }
         let .Some(view) = ui.Frame.view(f, i) else { continue }
         let (records, under_way) = life.moved(ui.Frame.declared(f, i, 1u64), walking, view, ui.Frame.since(f, i), f.time)

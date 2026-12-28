@@ -675,7 +675,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 }
 
 /// The part of a note that is `len` bytes from `at`.
-priv fn part_of_note(note: [u8], at: u64, len: u64) -> Vec<u8> {
+fn part_of_note(note: [u8], at: u64, len: u64) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity<u8>(len)
     out.resize_u8(len, 0u8)
     if len > 0u64 { out.copy_from_slice(0u64, note, at, len) }

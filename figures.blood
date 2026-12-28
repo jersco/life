@@ -210,17 +210,23 @@ fn shaded(note: [u8], since: f32) -> Vec<(f32, f32, f32, f32, f32)> {
 fn frame_figures(mut f: ui.Frame, i: u64) {
     let since = ui.Frame.since(f, i).to_f32()
     if ui.Frame.note(f, i).len() < BEFORE * 4u64 || life.word(ui.Frame.note(f, i), 0u64) != FIGURES { return }
-    let shown = life.shown(ui.Frame.note(f, i))
-    let last = (BEFORE + life.word(ui.Frame.note(f, i), 1u64).to_u64() * WORDS) * 4u64
-    let at = 0u64
-    for which in shown {
-        let two = ui.Frame.note(f, i)[last + which.to_u64()] == 1u8
+    let long = ui.Frame.note(f, i).len()
+    life.move_figures(mut f, i, life.part_of_note(ui.Frame.note(f, i), 0u64, long), 0u64, since)
+}
+
+/// Writes the figures of `note` into the draws of door `i` from the one numbered `first`, `since` seconds after they were
+/// declared.
+fn move_figures(mut f: ui.Frame, i: u64, note: Vec<u8>, first: u64, since: f32) {
+    let last = (BEFORE + life.word(note.view_of(), 1u64).to_u64() * WORDS) * 4u64
+    let at = first
+    for which in life.shown(note.view_of()) {
+        let two = note[last + which.to_u64()] == 1u8
         if two {
-            let under = life.posed(ui.Frame.note(f, i), which, since, 0u64, 1u64)
+            let under = life.posed(note.view_of(), which, since, 0u64, 1u64)
             ui.Frame.write(mut f, i, at, under.view_of())
             at += 1u64
         }
-        let records = life.posed(ui.Frame.note(f, i), which, since, if two { 1u64 } else { 0u64 })
+        let records = life.posed(note.view_of(), which, since, if two { 1u64 } else { 0u64 })
         ui.Frame.write(mut f, i, at, records.view_of())
         at += 1u64
     }

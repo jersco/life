@@ -320,6 +320,15 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
 lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire).
 
+## Under a roof
+
+`life.party` shows who is in some painted rooms. The rooms are pictures (`life.sprites`) under it; it takes figures, people
+of your crowds (`life.Guest`: where from and to, what they do and did before) and, for each room, what somebody may go
+behind (`life.Front` with a `life.Block` for each table, bench or barrel: its corners on the floor and how high it is).
+A block is painted once more from the room's own picture at its own depth, so people pass behind a table and sit at it, and
+nothing has to be drawn twice. `life.frame_with` moves everybody between two draws: say every quarter of a second where each
+of them will be a little later.
+
 ## What is drawn first
 
 A graphics chip skips what is hidden by something it has drawn already, if the shader leaves nothing out. So a land draws its

@@ -1,0 +1,163 @@
+/// A company under one roof: models (`Figure`), people of a crowd (`Crowd`), and what stands about in the room they are in,
+/// all hiding each other as they should. The room itself is a picture (`life.sprites`) under it; what of it somebody may
+/// go behind is given again as `Block`s. `life.frame_with` moves everybody between two draws.
+namespace life
+
+/// Somebody of a crowd on the way from where they are to where they will be `secs` later.
+@derive(Copy)
+pub struct Guest {
+    /// What they do, by the app's own numbers, as `life.person` takes it; how far through it they are, and how much of it
+    /// goes by in a second.
+    pub told: u8
+    pub phase: f32 = 0.0
+    pub rate: f32 = 0.0
+    pub x: f32
+    pub y: f32
+    pub lift: f32 = 0.0
+    pub to_x: f32
+    pub to_y: f32
+    pub secs: f32 = 1.0
+    /// Which way they face, as `life.person` has it.
+    pub way: f32
+    pub to_way: f32
+    /// What they did before, and how many seconds ago they left that.
+    pub was: u8 = 0
+    pub was_phase: f32 = 0.0
+    pub gone: f32 = 9.0
+    pub size: f32 = 1.0
+    pub seed: u16 = 0
+    pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    /// How dark it is about them, 0 to 1.
+    pub dim: f32 = 0.0
+}
+
+/// A thing in a painted room, upright on the foot `foot` (corner after corner, anticlockwise as the picture shows it, in the
+/// world's points from the place of the room's picture), from `low` to `high` points over the floor.
+pub struct Block { pub foot: Vec<(f32, f32)>, pub low: f32 = 0.0, pub high: f32 }
+
+/// What is before people in one room: the room's piece of the sheet, where that is put, how it is tinted, and its things.
+pub struct Front { pub cut: life.Cut, pub x: f32, pub y: f32, pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, pub blocks: Vec<life.Block> }
+
+priv const PARTY: u32 = 0x59545250u32
+/// Before the crowds: whose note it is, how many draws come before the figures', how long the figures' note is, how many
+/// guests and crowds there are.
+priv const TOP: u64 = 5u64
+priv const GUEST: u64 = 19u64
+
+priv fn Guest.words(g: life.Guest) -> [u32; 19] {
+    [g.told.to_u32() | (g.was.to_u32() << 8u32) | (g.seed.to_u32() << 16u32), life.bytes_of_color(g.tint)
+        g.phase.to_bits(), g.rate.to_bits(), g.x.to_bits(), g.y.to_bits(), g.lift.to_bits(), g.to_x.to_bits(), g.to_y.to_bits(), g.secs.to_bits()
+        g.way.to_bits(), g.to_way.to_bits(), g.was_phase.to_bits(), g.gone.to_bits(), g.size.to_bits(), g.dim.to_bits(), 0u32, 0u32, 0u32]
+}
+
+/// A share of one as a byte.
+priv fn eighth(x: f32) -> u32 { (std.num.clamp<f32>(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// The guest whose words begin at `at` of `note`, `since` seconds after that was written, as the app's crowds take them.
+priv fn guest_at(note: [u8], at: u64, since: f32) -> life.Sprite {
+    let (head, c) = (life.word(note, at), life.word(note, at + 1u64))
+    let w: Vec<f32> = [life.number(note, at + k) for k in 0..GUEST]
+    let secs = std.num.max<f32>(w[9u64], 0.001)
+    let s = std.num.min<f32>(since / secs, 1.0)
+    let t = std.num.min<f32>(since, secs * 1.5)
+    let was = (head >> 8u32) & 255u32
+    let turn = w[12u64] - std.f32.floor(w[12u64])
+    let gone = (w[13u64] + since) / PASSING
+    let before = if was == 0u32 || gone >= 1.0 { 0u32 } else { was | (eighth(turn) << 8u32) | (eighth(gone) << 16u32) }
+    life.Sprite {
+        cut: life.person((head & 255u32).to_u8(), w[10u64] + (w[11u64] - w[10u64]) * s, w[2u64] + w[3u64] * t)
+        x: w[4u64] + (w[7u64] - w[4u64]) * s, y: w[5u64] + (w[8u64] - w[5u64]) * s, lift: w[6u64], size: w[14u64], seed: (head >> 16u32).to_u16()
+        tint: ui.Color { r: of_byte(c), g: of_byte(c >> 8u32), b: of_byte(c >> 16u32), a: of_byte(c >> 24u32) }, was: before | (eighth(w[15u64]) << 24u32)
+    }
+}
+priv fn of_byte(c: u32) -> f32 { (c & 255u32).to_f32() / 255.0 }
+
+/// The records of all guests by crowd.
+priv fn seated(note: [u8], first: u64, many: u64, crowds: u64, since: f32, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> Vec<Vec<u8>> {
+    let piles = life.piles_of(crowds)
+    // As near as they can be: nobody at home is far off.
+    for i in 0..many { put(mut piles, life.guest_at(note, first + i * GUEST, since), 100.0) }
+    piles
+}
+
+/// The faces of a block that are seen: its sides that look to the viewer, and its top.
+priv fn Block.faces(b: life.Block, f: life.Front, mut out: Vec<u8>) {
+    let n = b.foot.len()
+    if n < 3u64 { return }
+    for i in 0..n {
+        let (ax, ay) = b.foot[i]
+        let (bx, by) = b.foot[(i + 1u64) % n]
+        // Anticlockwise on the screen: a side goes to the right where it is on this side of the block.
+        if bx > ax + 0.01 { f.face(mut out, [ax, ay, bx, by, bx, by, ax, ay], [b.low, b.low, b.high, b.high]) }
+    }
+    let i = 1u64
+    while i + 1u64 < n {
+        let ((ax, ay), (bx, by), (cx, cy)) = (b.foot[0u64], b.foot[i], b.foot[i + 1u64])
+        let (dx, dy) = if i + 2u64 < n { b.foot[i + 2u64] } else { (cx, cy) }
+        f.face(mut out, [ax, ay, bx, by, cx, cy, dx, dy], [b.high, b.high, b.high, b.high])
+        i += 2u64
+    }
+}
+
+/// One face, its corners one after the other round it.
+priv fn Front.face(f: life.Front, mut out: Vec<u8>, p: [f32; 8], l: [f32; 4]) {
+    for x in p { out.push_u32_le(x.to_bits()) }
+    for x in l { out.push_u32_le(x.to_bits()) }
+    for x in [f.x, f.y, f.cut.x.to_f32() + f.cut.foot_x.to_f32(), f.cut.y.to_f32() + f.cut.foot_y.to_f32()] { out.push_u32_le(x.to_bits()) }
+    out.push_u32_le(life.bytes_of_color(f.tint))
+}
+
+/// A box that shows who is in some painted rooms, in a world `wide` by `high` under `camera`: `figures` whose shapes are
+/// `shapes`, `guests` whom `put` puts on the piles of `crowds` as in `life.land_with`, and `fronts` cut from `sheet`, which
+/// hide who is behind them. `light` and `lamps` are for the guests, `shine` for the figures. It takes no taps.
+pub fn party<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, figures: Vec<life.Figure>, crowds: Vec<life.Crowd>, guests: Vec<life.Guest>, sheet: life.Sheet, fronts: Vec<life.Front>
+    wide: f32, high: f32, camera: ui.Zoom, shine: life.Shine, light: life.Sky, lamps: life.Lamps, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
+    let draws: Vec<ui.Draw> = []
+    let faces: Vec<u8> = []
+    for f in fronts { for one in f.blocks { one.faces(f, mut faces) } }
+    if faces.len() > 0u64 {
+        draws.push(ui.Draw { shader: life.fore_shader(), records: ui.Kept.of(faces.view_of()), textures: [ui.Texture { source: sheet.source.clone(), wide: sheet.wide, high: sheet.high }]
+            numbers: [sheet.wide.to_f32(), sheet.high.to_f32(), 1.0 / sheet.px, 0.0] })
+    }
+    let cast = life.note_of_figures(figures, shapes.len())
+    for i in 0..shapes.len() { cast.push(if shapes[i].faded is .Some(_) { 1u8 } else { 0u8 }) }
+    while cast.len() % 4u64 != 0u64 { cast.push(0u8) }
+    let first = draws.len()
+    if figures.len() > 0u64 { life.figure_draws(v, mut draws, shapes, cast.view_of(), shine, true) }
+    let list: Vec<u8> = Vec.with_capacity<u8>(guests.len() * GUEST * 4u64)
+    for g in guests { for x in g.words() { list.push_u32_le(x) } }
+    let folk = life.Folk.of(crowds.len())
+    folk.whole = life.seated(list.view_of(), 0u64, guests.len(), crowds.len(), 0.0, put)
+    let numbers = life.sprite_numbers(sheet, light, lamps, [], 1.0)
+    let before = draws.len()
+    let bodies = life.crowd_draws(mut draws, .First, crowds, folk, false, false, numbers)
+    let shadows = life.crowd_draws(mut draws, .Shadows, crowds, folk, false, false, numbers)
+    for i in before..draws.len() { draws[i].written = true }
+    let note: Vec<u8> = []
+    for x in [PARTY, first.to_u32(), cast.len().to_u32(), guests.len().to_u32(), crowds.len().to_u32()] { note.push_u32_le(x) }
+    for x in bodies { note.push_u32_le(x) }
+    for x in shadows { note.push_u32_le(x) }
+    note.append_copy(list)
+    note.append_copy(cast)
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high: high * life.DEEP, moving: 60u32, taps: false, depth: true, note })
+}
+
+/// Moves the company of door `i`; false if that is something else.
+fn frame_party(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> bool {
+    if ui.Frame.note(f, i).len() < TOP * 4u64 || life.word(ui.Frame.note(f, i), 0u64) != PARTY { return false }
+    let since = ui.Frame.since(f, i).to_f32()
+    let first = life.word(ui.Frame.note(f, i), 1u64).to_u64()
+    let long = life.word(ui.Frame.note(f, i), 2u64).to_u64()
+    let many = life.word(ui.Frame.note(f, i), 3u64).to_u64()
+    let crowds = life.word(ui.Frame.note(f, i), 4u64).to_u64()
+    let list = TOP + crowds * 2u64
+    let piles = life.seated(ui.Frame.note(f, i), list, many, crowds, since, put)
+    for k in 0..crowds {
+        let (body, under) = (life.word(ui.Frame.note(f, i), TOP + k), life.word(ui.Frame.note(f, i), TOP + crowds + k))
+        if body != NONE { ui.Frame.write(mut f, i, body.to_u64(), piles[k].view_of()) }
+        if under != NONE { ui.Frame.write(mut f, i, under.to_u64(), piles[k].view_of()) }
+    }
+    let cast = life.part_of_note(ui.Frame.note(f, i), (list + many * GUEST) * 4u64, long)
+    if life.word(cast.view_of(), 1u64) > 0u32 { life.move_figures(mut f, i, cast, first, since) }
+    true
+}
