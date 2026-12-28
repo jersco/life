@@ -123,6 +123,8 @@ pub struct Ground {
     held: Vec<life.Area> = []
     /// All that is looked at is made.
     whole: bool = false
+    /// How coarse the pieces are that were made last; none yet at first.
+    at: u64 = 99
     /// The sheet beneath is there, so no hole shows while a piece is still to come.
     sheet: bool = false
 }
@@ -149,8 +151,14 @@ priv fn level_for(scale: f32) -> u64 {
     level
 }
 
+/// The same with some slack: pieces of another size are made only when the eye has gone 10 % past the limit. A finger that rests
+/// on it would else have the ground made over and over, with the sheet beneath showing in between.
+priv fn Ground.level(g: life.Ground, scale: f32) -> u64 {
+    if level_for(scale * 1.1) == g.at || level_for(scale / 1.1) == g.at { g.at } else { level_for(scale) }
+}
+
 /// `Show.coarse` for what is seen at `scale` (`camera.scale.x`).
-pub fn Ground.coarse(g: life.Ground, scale: f32) -> u32 { if g.whole { level_for(scale).to_u32() } else { 0u32 } }
+pub fn Ground.coarse(g: life.Ground, scale: f32) -> u32 { if g.whole { g.level(scale).to_u32() } else { 0u32 } }
 
 /// `Show.from`: the coarse sheet under it all is left out while there is something finer everywhere.
 pub fn Ground.from(g: life.Ground) -> u32 { if g.whole { UNDER_ALL } else { 0u32 } }
@@ -202,7 +210,7 @@ priv fn Ground.holds(g: life.Ground, number: u32) -> Option<u64> {
 pub fn Ground.lacks(g: life.Ground, view: life.MeshView) -> bool {
     if g.size == 0u64 { return false }
     if !g.whole { return true }
-    for a in g.shown(view, level_for(view.scale), 0.25) { if g.holds(a.number) is .None { return true } }
+    for a in g.shown(view, g.level(view.scale), 0.25) { if g.holds(a.number) is .None { return true } }
     false
 }
 
@@ -212,7 +220,8 @@ pub fn Ground.lacks(g: life.Ground, view: life.MeshView) -> bool {
 pub fn Ground.wants(mut g: life.Ground, view: life.MeshView) -> Vec<life.Area> {
     let out: Vec<life.Area> = []
     if g.size == 0u64 { return out }
-    let level = level_for(view.scale)
+    let level = g.level(view.scale)
+    g.at = level
     let at_once: u64 = if level == 0u64 { 1u64 } else { 2u64 }
     g.whole = true
     for near in [false, true] {

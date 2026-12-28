@@ -124,6 +124,9 @@ test "ground is made where one looks, the rest is let go, and what changed is ma
     let near = g.held().len()
     assert near > 1u64 && near < 60u64 && g.from() > 0u32
     for a in g.held() { assert a.level == 0u64 && a.made == 5u64 }
+    // At the limit between two sizes nothing is made again and again.
+    for scale in [0.35f32, 0.37f32, 0.34f32] { assert g.lacks(life.MeshView { scale, ..look }) == false && g.coarse(scale) == 0u32 }
+    assert g.lacks(life.MeshView { scale: 0.32, ..look })
     // Far off, from high up: coarse pieces, and none of the fine ones is kept.
     let far = life.MeshView { x: 0.0, y: 0.0, wide: 9600.0, high: 4800.0, scale: 0.05 }
     while g.lacks(far) { for a in g.wants(far) { g.put(a, piece(a)) } }
