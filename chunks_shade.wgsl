@@ -33,18 +33,18 @@ fn vs(s: Chunk, @builtin(vertex_index) i: u32) -> Varying {
     if (dot(c, c) > dot(long, long)) { long = c; }
     let way = long / max(length(long), 0.0001);
     let over = vec2<f32>(-way.y, way.x);
-    let soft = 0.35 * min(half.x, min(half.y, half.z)) + high * 0.22;
+    let soft = 0.9 * min(half.x, min(half.y, half.z)) + 0.4 + high * 0.22;
     let size = vec2<f32>(max(abs(dot(a, way)), max(abs(dot(b, way)), abs(dot(c, way)))), length(vec3<f32>(dot(a, over), dot(b, over), dot(c, over)))) * 1.15 + soft;
     let corner = vec2<f32>(f32(i == 1u || i == 3u || i == 4u), f32(i == 2u || i == 4u || i == 5u)) * 2.0 - 1.0;
     let sun = to_sun();
-    let from_ = -sun.xy / max(sun.z, 0.45) * high;
+    let from_ = -sun.xy / max(sun.z, 0.45) * high * 1.5;
     let p = from_ + way * corner.x * size.x + over * corner.y * size.y;
     let flat_ = s.at.xy + as_ground(vec3<f32>(p, 0.0)).xy;
     out.at = vec4<f32>(on_screen(flat_) - vec2<f32>(0.0, s.at.z * door.zoom), corner);
     out.position = door_place(out.at.xy);
     out.position.z = clamp(how_deep(flat_, s.at.z) - 1.5 / how_far(), 0.001, 0.999);
     let spread = size.x * size.y / max((size.x - soft) * (size.y - soft), 0.0001);
-    out.dark = (0.62 - 0.22 * numbers.sky.w) / sqrt(max(spread, 1.0));
+    out.dark = (0.86 - 0.26 * numbers.sky.w) / sqrt(max(spread, 1.0));
     return out;
 }
 
@@ -52,6 +52,7 @@ fn vs(s: Chunk, @builtin(vertex_index) i: u32) -> Varying {
 fn fs(v: Varying) -> @location(0) vec4<f32> {
     let r = dot(v.at.zw, v.at.zw);
     if (r >= 1.0) { return vec4<f32>(0.0); }
-    let a = (1.0 - r) * (1.0 - r * 0.4) * v.dark;
+    // Dark right up to what lies on it, and soft only beyond that.
+    let a = (1.0 - smoothstep(0.42, 1.0, sqrt(r))) * v.dark;
     return vec4<f32>(0.0, 0.0, 0.0, a) * door_cover(v.at.xy);
 }
