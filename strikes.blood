@@ -1,0 +1,82 @@
+/// Flares that belong together: lightning that comes down and leaps on, ice that runs over the ground and breaks out of it,
+/// dust all round something heavy. Each is told once and goes by the clock.
+///
+/// `ground` says how high the ground is at a place of the world; `metre` is how many points of the world one is.
+namespace life
+
+/// Lightning comes down on the first of `places` at `at` and leaps from each to the next, `up` metres over the ground. The
+/// whole field is lit for a moment, and where it struck it leaves its mark.
+pub fn lightning(mut out: Vec<life.Flare>, places: Vec<(f32, f32)>, at: f64, metre: f32, tint: ui.Color, seed: u64, ground: |f32, f32| -> f32, up: f32 = 1.05) {
+    if places.len() == 0u64 { return }
+    let (x, y) = places[0u64]
+    let low = ground(x, y)
+    let sky = low + HIGH_UP * metre
+    let (ox, oy) = (life.chance(1i64, 0i64, seed) * 10.0 * metre, life.chance(2i64, 0i64, seed) * 5.0 * metre)
+    // Twice, one right after the other, as real ones are.
+    for n in 0..2u64 {
+        let late = n.to_f32() * 0.13
+        out.push(life.Flare { glare: .Stroke, x: x + ox, y: y + oy, lift: sky, to_x: x, to_y: y, to_lift: low + metre, size: 1.0, from: at + late.to_f64(), secs: 0.26 + late * 0.9, seed: life.some(3u64 + n, seed), tint, spread: 1.5 - 3.0 * late })
+    }
+    let white = ui.Color { r: 0.3 + 0.5 * tint.r, g: 0.3 + 0.5 * tint.g, b: 0.3 + 0.7 * tint.b, a: 1.0 }
+    out.push(life.Flare { glare: .Flash, x, y, lift: low, size: 30.0 * metre, from: at, secs: 0.42, tint: white })
+    out.push(life.Flare { glare: .Mark, x, y, lift: low + 0.02 * metre, size: 2.4 * metre, from: at, secs: 9.0, seed: life.some(5u64, seed), tint, spread: 1.0 })
+    for n in 1u64..places.len() {
+        let (a, b) = (places[n - 1u64], places[n])
+        let from = at + n.to_f64() * 0.06
+        let there = ground(b.0, b.1)
+        out.push(life.Flare { glare: .Stroke, x: a.0, y: a.1, lift: ground(a.0, a.1) + up * metre, to_x: b.0, to_y: b.1, to_lift: there + up * metre, size: 1.0, from, secs: 0.40, seed: life.some(6u64 + n, seed), tint, spread: 1.25 })
+        out.push(life.Flare { glare: .Mark, x: b.0, y: b.1, lift: there + 0.02 * metre, size: 1.2 * metre, from, secs: 7.0, seed: life.some(60u64 + n, seed), tint, spread: 1.0 })
+    }
+}
+
+/// Ice breaks out of the ground all along the way from one place to another, `pace` metres a second. When it is there comes
+/// back, for `life.ice` to break out.
+pub fn ice_runs(mut out: Vec<life.Flare>, from: (f32, f32), to: (f32, f32), at: f64, pace: f32, metre: f32, tint: ui.Color, seed: u64, ground: |f32, f32| -> f32) -> f64 {
+    let far = life.over_ground(to.0 - from.0, to.1 - from.1) / metre
+    let looks = ((to.0 - from.0) / std.num.max<f32>(far, 0.01), (to.1 - from.1) / std.num.max<f32>(far, 0.01))
+    let (on, n) = (1.6f32, 0u64)
+    while on < far - 1.0 {
+        let (x, y) = life.beside(from, looks, on, life.chance(n.to_i64(), 1i64, seed) * 1.1)
+        let (when, lift, one) = (at + (on / pace).to_f64(), ground(x, y), life.some(n, seed))
+        out.push(life.Flare { glare: .Ice, x, y, lift, size: (0.45 + 0.45 * one) * metre, from: when, secs: 0.95, seed: one, tint })
+        if n % 2u64 == 0u64 { out.push(life.Flare { glare: .Mark, x, y, lift: lift + 0.02 * metre, size: metre, from: when, secs: 3.0, seed: one, tint }) }
+        on += 0.9 + 0.3 * one
+        n += 1u64
+    }
+    at + (far / pace).to_f64()
+}
+
+/// Ice breaks out all about a place, `reach` metres to its rim, the tallest in the middle and outward one after another, and
+/// stands for about `secs`; frost lies on the ground, and dust of ice goes off over it.
+pub fn ice(mut out: Vec<life.Flare>, x: f32, y: f32, reach: f32, at: f64, metre: f32, tint: ui.Color, seed: u64, ground: |f32, f32| -> f32, secs: f32 = 1.7) {
+    let low = ground(x, y)
+    out.push(life.Flare { glare: .Mark, x, y, lift: low + 0.02 * metre, size: reach * metre * 1.05, from: at, secs: secs * 2.5, seed: life.some(1u64, seed), tint: life.dimmed(tint, 0.45) })
+    out.push(life.Flare { glare: .Flash, x, y, lift: low, size: reach * metre * 2.6, from: at, secs: 0.8, tint: life.dimmed(tint, 0.8) })
+    let many = 4u64 + reach.to_u64()
+    for k in 0..many {
+        let (dx, dy) = life.strewn(k, many, reach, life.some(2u64, seed) * 6.2831853)
+        let (gx, gy, one) = (x + dx * metre, y + dy * metre * 0.5, life.some(10u64 + k, seed))
+        let share = k.to_f32() / many.to_f32()
+        out.push(life.Flare { glare: .Ice, x: gx, y: gy, lift: ground(gx, gy), size: metre * (1.7 - 0.9 * std.f32.sqrt(share)) * (0.75 + 0.45 * one), from: at + (share * 0.1).to_f64(), secs: secs * (0.76 + 0.42 * one), seed: one, tint })
+    }
+    life.dust_ring(mut out, x, y, reach * 0.1, reach, at, metre, ui.Color { r: 0.62, g: 0.76, b: 0.88, a: 1.0 }, seed, ground, 7u64)
+}
+
+/// Dust rolls out all round a place, from `from` metres off it to about `reach`: where something heavy came down.
+pub fn dust_ring(mut out: Vec<life.Flare>, x: f32, y: f32, from: f32, reach: f32, at: f64, metre: f32, tint: ui.Color, seed: u64, ground: |f32, f32| -> f32, many: u64 = 9) {
+    let low = ground(x, y) + 0.15 * metre
+    let start = life.some(3u64, seed) * 6.2831853
+    for k in 0..many {
+        let (one, two) = (life.some(100u64 + k, seed), life.some(200u64 + k, seed))
+        let turn = start + (k.to_f32() + one * 0.3) * 6.2831853 / many.to_f32()
+        let (c, s) = (std.f32.cos(turn) * metre, std.f32.sin(turn) * metre * 0.5)
+        let far = from + reach * (0.75 + 0.35 * two)
+        out.push(life.Flare { glare: .Puff, x: x + c * from, y: y + s * from, lift: low, to_x: x + c * far, to_y: y + s * far, to_lift: low + 0.3 * metre, size: (1.0 + 0.12 * reach) * metre, from: at, secs: 0.9 + 0.7 * one, seed: two, tint })
+    }
+}
+
+/// How high lightning comes from, in metres.
+priv const HIGH_UP: f32 = 21.0
+/// Chance from 0 to 1 for the `n`th of something.
+priv fn some(n: u64, seed: u64) -> f32 { life.chance(n.to_i64(), 7i64, seed) + 0.5 }
+priv fn dimmed(c: ui.Color, by: f32) -> ui.Color { ui.Color { r: c.r * by, g: c.g * by, b: c.b * by, a: c.a } }

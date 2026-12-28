@@ -1,0 +1,33 @@
+/// Bars over somebody, and flares that belong together.
+namespace life.flares_tests
+
+const COLD: ui.Color = ui.Color { r: 0.4, g: 0.7, b: 1.0, a: 1.0 }
+
+test "a bar goes down at once, and what the blow took runs after it" {
+    let b = life.Bar.new(0.9)
+    b.goes(0.5, 10.0, 0.016)
+    assert b.hit == 10.0 && b.shown < 0.9 && b.pale == 0.9
+    for k in 1u64..=15u64 { b.goes(0.5, 10.0 + k.to_f64() * 0.016, 0.016) }
+    assert b.shown < 0.56 && b.pale == 0.9
+    for k in 16u64..=120u64 { b.goes(0.5, 10.0 + k.to_f64() * 0.016, 0.016) }
+    assert !b.moves() && b.shown == 0.5 && b.pale == 0.5
+    let f = b.flare(1.0, 2.0, 3.0, 8.0, 10.08, COLD)
+    assert f.glare == .Gauge && f.to_x == 0.5 && f.to_lift > 0.4 && f.to_lift < 0.6
+    // Whoever is healed has nothing pale.
+    b.goes(0.8, 20.0, 0.016)
+    assert b.pale == b.shown && b.hit == 10.0
+}
+
+test "lightning leaps from one to the next, each a little later, and ice is there when it is said to be" {
+    let out: Vec<life.Flare> = []
+    life.lightning(mut out, [(0.0, 0.0), (20.0, 0.0), (40.0, 9.0)], 5.0, 11.0, COLD, 3u64, { x, _ => x })
+    let strokes: Vec<life.Flare> = [f for f in out if f.glare == .Stroke]
+    assert strokes.len() == 4u64 && strokes[3u64].from > strokes[2u64].from && strokes[3u64].to_x == 40.0 && strokes[3u64].to_lift > 40.0
+    let run: Vec<life.Flare> = []
+    let there = life.ice_runs(mut run, (0.0, 0.0), (220.0, 0.0), 5.0, 10.0, 11.0, COLD, 3u64, { _, _ => 0.0 })
+    assert std.f64.abs(there - 7.0) < 0.01 && run.len() > 10u64
+    for f in run { assert f.from > 5.0 && f.from < there && f.x > 0.0 && f.x < 220.0 }
+    let burst: Vec<life.Flare> = []
+    life.ice(mut burst, 0.0, 0.0, 3.0, there, 11.0, COLD, 3u64, { _, _ => 0.0 })
+    for f in burst { assert f.from >= there && std.f32.abs(f.x) <= 33.1 && std.f32.abs(f.y) <= 16.6 }
+}

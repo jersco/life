@@ -1,0 +1,40 @@
+/// How much is left of somebody, as it is shown over them: it goes down softly by what a blow took, which lights up, shows
+/// pale for a moment and then runs after it. Keep a `life.Bar` for each, and draw it as a `Gauge`.
+namespace life
+
+@derive(Copy)
+pub struct Bar {
+    /// What it shows, 0 to 1, and what pale runs after it.
+    pub shown: f32 = 1.0
+    pub pale: f32 = 1.0
+    /// When it last went down, on the engine's clock.
+    pub hit: f64 = -1000.0
+    left: f32 = 1.0
+}
+
+/// One for somebody who is first seen with so much left.
+pub fn Bar.new(left: f32) -> life.Bar { life.Bar { shown: left, pale: left, left } }
+
+/// A moment of `secs` goes by for somebody with so much `left`.
+pub fn Bar.goes(mut b: life.Bar, left: f32, clock: f64, secs: f32) {
+    if left < b.left - 0.0005 { b.hit = clock }
+    b.left = left
+    if b.shown == left && b.pale == left { return }
+    b.shown = life.follows(b.shown, left, SINKS, secs)
+    if std.f32.abs(b.shown - left) < 0.001 { b.shown = left }
+    if b.pale <= b.shown { b.pale = b.shown } else if clock - b.hit >= PALE { b.pale = std.num.max<f32>(b.pale - secs * (0.55 + (b.pale - b.shown) * 2.0), b.shown) }
+}
+
+/// Whether anything of it still moves.
+pub fn Bar.moves(b: life.Bar) -> bool { b.pale != b.left || b.shown != b.left }
+
+/// It at a place of the world, `half` to each side, `seen` from 0 to 1. For `life.Live`: say it anew for each picture.
+pub fn Bar.flare(b: life.Bar, x: f32, y: f32, lift: f32, half: f32, clock: f64, frame: ui.Color, seen: f32 = 1.0) -> life.Flare {
+    let lit = std.f64.clamp(1.0 - (clock - b.hit) / LIT, 0.0, 1.0).to_f32()
+    life.Flare { glare: .Gauge, x, y, lift, to_x: b.shown, to_y: b.pale, to_lift: lit, size: half, from: clock - 0.02, secs: 2.0, tint: frame, spread: seen }
+}
+
+/// How quickly it goes down; seconds a blow lights it up, and seconds until the pale runs after it.
+priv const SINKS: f32 = 11.0
+priv const LIT: f64 = 0.16
+priv const PALE: f64 = 0.28

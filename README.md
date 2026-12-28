@@ -287,7 +287,12 @@ show.flares = [life.Flare { glare: .Blaze, x, y, size: 90.0, from: now, secs: 2.
   drops and splinters; `Puff`, dust or smoke; `Pool`, which spreads on the ground.
 - **Spells:** `Wraith`, a spirit that goes to its other place; `Mark`, frost or a burn that grows on the ground; `Ice`, spikes that
   shoot up.
-- **`Gauge`:** how much is left of somebody, as a bar.
+- **`Gauge`:** how much is left of somebody, as a bar. Keep a `life.Bar` for each: `bar.goes(left, clock, secs)` lets it sink and what
+  a blow took run after it, and `bar.flare(…)` is the `Gauge`.
+
+Some belong together and are told in one go: `life.lightning(mut flares, places, at, …)` strikes the first of the places and leaps
+on to the others; `life.ice_runs` breaks out of the ground along a way and says when it is there, `life.ice` all about a place;
+`life.dust_ring` rolls out from under what came down. A function of yours says how high the ground is (`relief.lift`).
 
 A `Shaft`, a `Comet` and a `Drop` are said anew for each picture (`life.Live`), for whoever throws them knows where they are.
 
@@ -395,8 +400,31 @@ let (ax, ay) = ways.first(blocks, foe_x, foe_y, body.wide)     // where to head 
 if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether somebody so wide can go straight
 ```
 
+- **How somebody of such a crowd wants to go:** `life.arrives(from, to, pace, stop)` slows them down at the end of their way, and
+  `life.goes_past(bodies, i, want, but, side)` gives them a step to the side in time where another is in the way.
+
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
 lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
+
+## Ways, ranks and turns
+
+What moves on a land is mostly one of a few things. They are small functions without a picture, which you may use anywhere:
+
+- **A way** (`life.Path`) is told by how far one has come along it: `path.at(far)`, `path.heads(far)`, `path.long()`. Points of
+  a land count twice down the picture; for tiles, metres and plans give it a `slant` of 1. `life.straightened(squares)` takes
+  the staircase out of a way over squares, `life.rounded(way)` takes its corners in a curve.
+- **Those who follow** somebody who sets out anew: `life.follow_on(way, tail, was, far)` puts so much before the new way as they
+  are long, along the way they came, so that a column turns as a snake does.
+- **Ranks:** `life.rows` puts people into rows of `life.Place`s, `life.beside(at, looks, 0.0 - place.back, place.aside)` says where that is
+  on the land; `life.in_rings` stands them all round something, `life.strewn` strews anything over a round place.
+  `life.nearest_places(from, to, kinds)` says who goes to which place, so that nobody crosses another.
+- **Easing:** `life.eased(a, b, x)` is a share that begins and ends softly; `life.follows` comes after something, `life.heaved` does so
+  heavily, `life.turned` turns the shorter way round, and `life.left_over` lets one movement flow into another.
+
+```blood
+let road = life.follow_on(life.rounded(life.straightened(squares)), LONG, was, far)
+let (x, y) = life.beside(road.at(LONG + gone), road.heads(LONG + gone, 12.0), 0.0 - place.back, place.aside)
+```
 
 ## Under a roof
 
