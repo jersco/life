@@ -14,7 +14,9 @@ pub struct Sky {
     /// What hangs in the air: its colour, and how much of it there is.
     pub haze: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     /// Above how many steps snow lies all year; how much of it lies on the plain, 0 to 1; how much sun gets through the
-    /// air in shafts; and 1 where there is a sky at all: without one everything is shown as it was painted.
+    /// air in shafts; and 1 where there is a sky at all: without one everything is shown as it was painted. What the
+    /// last has over 1, up to 1 more, is how bleak the land is seen: moss and sea turn to ash and shadows sink, while
+    /// blood and fire keep their red.
     pub how: [f32; 4] = [99.0, 0.0, 0.0, 0.0]
 }
 

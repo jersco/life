@@ -2,6 +2,8 @@
 const EYE_OPEN: f32 = 1.0; // 0.4..2 how wide the eye is open
 const NIGHT_BLUE: f32 = 0.62; // 0..1 how far colour is lost in the dark
 const CONTRAST: f32 = 0.14; // 0.02..0.4 how much light white takes
+const BLEAK_ASH: f32 = 0.62; // 0..1 how much of its colour a bleak land loses
+const BLEAK_DEPTH: f32 = 0.030; // 0..0.1 how black its shadows are
 // Toward the sun. x and y run along the tiles, both toward whoever looks; z is up. It comes from the left and from this side.
 fn to_sun() -> vec3<f32> { return normalize(vec3<f32>(-0.28, 0.96, max(numbers.sun.w, 0.02))); }
 
@@ -11,10 +13,21 @@ fn over_ridge(dark: f32) -> f32 {
     return smoothstep(-soft, soft * 0.6, numbers.sun.w - dark * 2.5);
 }
 
+// A bleak land (`life.Sky.bleak`): moss and sea turn to ash and lead and shadows sink, while blood, fire and candlelight keep
+// all of their red, and dyed cloth its blue.
+fn bleak(c: vec3<f32>, much: f32) -> vec3<f32> {
+    let b = numbers.how.w - 1.0;
+    let red = smoothstep(0.16, 0.62, (c.r - max(c.g * 0.92, c.b)) / (c.r + 0.02));
+    let blue = smoothstep(0.32, 0.55, (c.b - max(c.r, c.g)) / (c.b + 0.02));
+    let ash = much * vec3<f32>(1.00, 0.97, 1.07);
+    return mix(c, ash, b * BLEAK_ASH * (1.0 - max(red, blue))) * (much / (much + BLEAK_DEPTH * b + 0.00001));
+}
+
 // Amounts of light as a screen shows them: bright things run softly into white, and in the dark the eye loses hue and sees blue.
 fn as_seen(light_: vec3<f32>) -> vec3<f32> {
-    let light = light_ * EYE_OPEN;
-    let much = dot(light, vec3<f32>(0.25, 0.60, 0.15));
+    let open = light_ * EYE_OPEN;
+    let much = dot(open, vec3<f32>(0.25, 0.60, 0.15));
+    let light = bleak(open, much);
     let blind = NIGHT_BLUE * numbers.sky.w * (1.0 - smoothstep(0.03, 0.30, much));
     let x = mix(light, much * vec3<f32>(0.66, 0.96, 1.42), blind);
     let y = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + CONTRAST), vec3<f32>(0.0), vec3<f32>(1.0));

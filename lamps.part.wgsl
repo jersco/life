@@ -19,5 +19,5 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
             sum += f * f * (0.35 + 0.65 * f) * l.w * flick;
         }
     }
-    return vec3<f32>(1.0, 0.43, 0.115) * min(sum, 1.8) * 2.5 * now.x;
+    return vec3<f32>(1.0, 0.365, 0.085) * min(sum, 1.8) * 2.5 * now.x;
 }

@@ -7,7 +7,8 @@ It is young. Today it has these things:
 
 - `life.land`: a land and all that is on it in one box, seen at a tilt and turned by the fingers: ground, what lies and
   stands on it, buildings, who walks there. What is nearer hides what is farther, down to the pixel.
-- `life.Sky`: the light of an hour, for all of it at once: sun or moon, the open sky, haze, snow, lit windows, lamps.
+- `life.Sky`: the light of an hour, for all of it at once: sun or moon, the open sky, haze, snow, lit windows, lamps, and how
+  bleak the land is (what `how[3]` has over 1): greens and seas turn to ash and lead, red and strong blue stay.
 - `life.Shapes`: buildings in three dimensions in place of their pictures. They can be put together piece by piece, come
   apart or sink.
 - `life.Crowd` and `life.Figure`: people, herds and heroes, bent by shaders of your own. Life says where they are, how
@@ -18,7 +19,7 @@ It is young. Today it has these things:
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
 - `life.Flame`: fires, from a torch to a house, with their smoke and sparks, worked out and not painted (`Show.flames`).
-- `life.Flare`: light that is thrown, laid and raised: bolts that burst, domes, circles and wisps, the way of an edge (`Flare.sweep`), a shock over the ground, drops and fury, once or again and again by the clock (`Show.flares`; `life.flares` over a picture).
+- `life.Flare`: light that is thrown, laid and raised: bolts that burst, domes, circles and wisps, the way of an edge (`Flare.sweep`), a shock over the ground, drops, fury and the embers of a fire, once or again and again by the clock (`Show.flares`; `life.flares` over a picture).
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.ways`: the easiest way round water, cliffs and buildings, in few straight legs: a package of its own that needs
   neither Vein nor a screen, so that a server may have it too.

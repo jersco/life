@@ -103,6 +103,8 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
         p = corner * vec2<f32>(1.1, 1.0);
     } else if (kind == 8) {
         p = corner * vec2<f32>(0.72, 0.78) + vec2<f32>(0.0, 0.50);
+    } else if (kind == 9) {
+        p = corner * vec2<f32>(0.60, 0.62) + vec2<f32>(0.10, 0.60);
     } else {
         p = corner * vec2<f32>(0.55, 0.60) + vec2<f32>(0.0, 0.52);
     }
@@ -327,6 +329,19 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             much += smoothstep(0.022, 0.004, length((p - s) * vec2<f32>(1.0, 0.5))) * (1.0 - life_) * 1.4;
         }
         much *= on;
+    } else if (kind == 9) {
+        // Embers that a fire lets go: they rise, sway, are carried off by the wind and die.
+        for (var k = 0; k < 16; k++) {
+            let own = f32(k) * 2.39996 + seed * 11.0;
+            let pace = 0.16 + 0.10 * dice(vec2<f32>(f32(k), 3.0));
+            let run = clock * pace + f32(k) * 0.381;
+            let life_ = fract(run);
+            let turn = dice(vec2<f32>(floor(run), f32(k) + 9.0));
+            let s = vec2<f32>((turn - 0.5) * 0.26 + sin(own + life_ * 7.0) * 0.07 * (0.3 + life_) + life_ * life_ * 0.42, life_ * (0.75 + 0.4 * turn));
+            let r = length(p - s);
+            let glow = 0.6 + 0.4 * sin(clock * 11.0 + own * 3.0);
+            much += (smoothstep(0.0145, 0.005, r) * 2.4 + 0.20 * smoothstep(0.05, 0.0, r)) * (1.0 - life_ * life_) * smoothstep(0.0, 0.08, life_) * glow;
+        }
     } else {
         // Wisps that wind about each other on their way up, each with a head and a tail that thins out.
         let on = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.80, 1.0, t));
