@@ -332,9 +332,8 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     }
     if ((v.what.y & 4u) != 0u) { light = raw * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0)); }
     if ((v.what.w & 1u) != 0u) {
-        // Chosen: it glows, and its edges most.
-        let edge = away2;
-        light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.30 + 0.24 * sin(door.time * 4.2));
+        // Chosen: a thin warm rim where it turns away, that does not stir. Its stone keeps its colour.
+        light += vec3<f32>(1.0, 0.74, 0.34) * 0.45 * smoothstep(0.62, 0.95, away);
     }
     return vec4<f32>(as_seen(light), 1.0) * a;
 }

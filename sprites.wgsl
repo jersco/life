@@ -454,6 +454,6 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let beyond = textureSampleLevel(sheet, door_edge, clamp(v.uv.xy + step_, v.bounds.xy, v.bounds.zw) / numbers.sheet.xy, 0.0).a;
     let rim = clamp(small.a - beyond, 0.0, 1.0);
     light += numbers.sun.rgb * v.who.y * rim * (0.05 + own * 1.4) * mix(0.35, 1.25, max(low, numbers.sky.w));
-    if (v.j0.y > 0.5) { light = light * 1.15 + CHOSEN * (own * 0.9 + 0.05 + 0.8 * rim) * (0.42 + 0.05 * sin(door.time * 2.0)); }
+    if (v.j0.y > 0.5) { light += CHOSEN * 0.6 * rim; }
     return vec4<f32>(as_seen(light), 1.0) * c.a * door_cover(v.at.xy);
 }
