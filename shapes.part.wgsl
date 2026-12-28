@@ -152,10 +152,13 @@ fn vs(s: Solid, shape: Corner) -> Varying {
             if (gone >= s.when.y) { there = 0.0; }
         }
     }
-    // Cloth moves a little in the wind.
+    // Cloth waves in the one wind that goes over the land, in gusts. All of a cloth goes one way, edges and back too, so
+    // that it stays whole, and more to the eye than into the wall behind it.
     if ((c.b.z & 2u) != 0u) {
-        let w = sin(door.time * 2.6 + p.x * 9.0 + p.y * 6.0 + s.place.x * 0.13) * 0.6 + sin(door.time * 4.3 + p.z * 11.0) * 0.4;
-        p += vec3<f32>(c.n.x, 0.0, c.n.z) * w * 0.018;
+        let gust = 0.65 + 0.35 * sin(door.time * 0.7 - s.place.x * 0.011 - s.place.y * 0.007);
+        let w = sin(door.time * 3.4 - (p.x - p.z) * 9.0 + p.y * 6.0 - s.place.x * 0.021) * 0.65 + sin(door.time * 5.9 - (p.x - p.z) * 15.0 + p.y * 9.0) * 0.25;
+        let blown = (w + 0.25) * gust * 0.024;
+        p += vec3<f32>(blown, 0.0, blown);
     }
     let crop = is_crop(c.b.z);
     if (crop) { p.x += crop_sways(p.y, s.place.xy); }
