@@ -48,5 +48,5 @@ fn sunk_by(age: f32) -> f32 { let t = clamp((age - LIES) / (SUNK - LIES), 0.0, 1
 fn leaf_tone(tint: vec3<f32>, bright: f32, grain: f32) -> vec3<f32> {
     let k = bright * 1.45;
     // The light ones are yellower, the dark ones cooler.
-    return tint * k * mix(vec3<f32>(0.86, 0.96, 1.16), vec3<f32>(1.12, 1.04, 0.86), clamp(bright * 1.25, 0.0, 1.0)) * mix(1.0, grain, 0.55);
+    return tint * k * mix(vec3<f32>(0.86, 0.96, 1.16), vec3<f32>(1.12, 1.04, 0.86), clamp(bright * 1.25, 0.0, 1.0)) * mix(1.0, grain, 0.85);
 }

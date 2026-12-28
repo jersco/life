@@ -12,7 +12,7 @@ struct Numbers {
     sheet: vec4<f32>,  // how many stuffs come after the last, how long a tile is, how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
     more: vec4<f32>,  // how far off the land is made for, how many of `spots` there are, and where the one that is chosen stands
-    spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire
+    spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire, or less than 0 how wide a crowd is
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var stuff: texture_2d_array<f32>;  // how high it is in its alpha
@@ -37,7 +37,7 @@ struct Varying {
     @location(2) at: vec4<f32>,     // on the screen, how high in tiles, what is left of it
     @location(3) world: vec3<f32>,  // in tiles
     @location(4) lamp: vec3<f32>,
-    @location(5) dark: f32,
+    @location(5) dark: vec2<f32>,   // how high the sun must stand; how bright a leaf is there
     @location(6) @interpolate(flat) tint: vec4<f32>,
     @location(7) @interpolate(flat) own: vec4<f32>,
     @location(8) @interpolate(flat) what: vec4<u32>,
@@ -143,7 +143,7 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     out.uv = vec2<f32>(c.uv) / 2048.0;
     out.n = vec4<f32>(n.x, n.z, n.y, c.n.w);
     out.world = vec3<f32>(p.x, p.z, p.y);
-    out.dark = max(f32(c.b.y) / 255.0, 0.0);
+    out.dark = vec2<f32>(f32(c.b.y), f32(c.b.w)) / 255.0;
     out.lamp = vec3<f32>(0.0);
     if (numbers.sheet.w > 0.5) { out.lamp = lamplight(flat_ + vec2<f32>((n.x - n.z) * 10.0, (n.x + n.z) * 5.0)); }
     // The colour of what grows is that of its leaves.
@@ -169,7 +169,8 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     let raw = as_light(c.rgb);
     var own = raw;
     if ((v.what.y & 2u) != 0u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
-    if ((v.what.y & 240u) == 16u) { own = leaf_tone(v.tint.rgb, f32((v.what.y >> 8u) & 255u) / 255.0, raw.g * 18.0); }
+    let leaf = (v.what.y & 240u) == 16u;
+    if (leaf) { own = leaf_tone(v.tint.rgb, v.dark.y, raw.g * 18.0); }
     else { own *= v.tint.rgb; }
     var n = normalize(v.n.xyz);
     // Its hollows and edges, from how high its picture says it is.
@@ -185,9 +186,11 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
         n = normalize(m + n * 1e-9);
     }
     let open = clamp(v.n.w, 0.0, 1.0);
-    let sun_ = over_ridge(v.dark) * v.own.a;
+    let sun_ = over_ridge(v.dark.x) * v.own.a;
     let sun_dir = to_sun();
-    let face = max(dot(n, sun_dir), 0.0);
+    // The sun shines through leaves, so they turn dark slowly.
+    let square = dot(n, sun_dir);
+    let face = select(max(square, 0.0), max(square * 0.72 + 0.28, 0.0), leaf);
     let bright = numbers.sun.rgb * sun_ * (face * 0.97 + 0.03);
     let ambient = open * open * 0.35 + open * 0.65;
     let around = numbers.sky.rgb * (0.50 + 0.50 * n.z) * ambient * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open);

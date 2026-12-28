@@ -152,7 +152,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   every picture and not in steps from draw to draw. `Sky.toward` is the light between two others.
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
-- **`Show.spots`** are those whom nothing may hide: what stands before them is seen through.
+- **`Show.spots`** are those whom nothing may hide: what stands before them is seen through. A crowd is one spot that is `wide`: woods and
+  houses open as wide before it.
 - **`Show.chosen`** is a place: what stands there glows. `life.mark` makes the ring under somebody, the edge of a lot, the place
   they are bound for, an arrow over it, what a mouse is over, or a wave from what was put down, as a sprite that moves by itself.
   With the time of the tap that it answers, it springs in.
@@ -318,7 +319,7 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
   Between two beats he goes on without a jump; one act passes into the next; whoever starts to run from walking keeps step.
 
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
-lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire).
+lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is).
 
 ## Under a roof
 

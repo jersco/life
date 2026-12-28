@@ -112,6 +112,7 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     for (var k = 0; k < 8; k++) {
         if (k >= spots_) { break; }
         let who_ = numbers.spots[k];
+        if (who_.w < -0.5) { continue; }
         let away = s.place.xy - who_.xy;
         let d = vec2<f32>(dot(door.orbit.xy, laid(away)), dot(door.orbit.zw, laid(away)));
         if (lies) {

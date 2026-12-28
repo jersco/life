@@ -317,9 +317,10 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
 }
 
 /// Somebody whom nothing that stands may hide: what stands before them is seen through. Of a fire (`cleared`) the
-/// shadows that fall on its place are gone as well.
+/// shadows that fall on its place are gone as well. For a whole crowd it is `wide` points on every side: then only shapes
+/// open before it.
 @derive(Copy)
-pub struct Spot { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub cleared: bool = false }
+pub struct Spot { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub cleared: bool = false, pub wide: f32 = 0.0 }
 
 /// As many as `sprites.wgsl` has room for.
 priv const SPOTS: u64 = 8u64
@@ -334,7 +335,7 @@ fn sprite_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: 
     for x in [shade, n.to_f32(), cx, cy] { numbers.push(x) }
     for i in 0..SPOTS {
         let s = if i < n { spots[i] } else { life.Spot { x: 0.0, y: 0.0 } }
-        for x in [s.x, s.y, s.lift, if s.cleared { 1.0f32 } else { 0.0f32 }] { numbers.push(x) }
+        for x in [s.x, s.y, s.lift, if s.wide > 0.0 { 0.0 - s.wide } else if s.cleared { 1.0f32 } else { 0.0f32 }] { numbers.push(x) }
     }
     // From how far what stands grows and goes: 0 for never (`land.blood`).
     for _ in 0..4u64 { numbers.push(0.0) }

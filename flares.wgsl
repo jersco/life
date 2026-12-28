@@ -194,6 +194,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         // The half of a ball that stands on the ground: where the look goes in, and where it goes out.
         let rr = dot(p, p);
         let grown = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.90, 1.0, t));
+        // It flares up when it is raised, and is hardly there after but where it is struck: who is under it must be seen.
+        let calm = mix(1.0, 0.30, smoothstep(0.05, 0.22, t));
         if (rr < 1.0) {
             let k = sqrt(1.0 - rr);
             for (var side = 0; side < 2; side++) {
@@ -210,9 +212,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
                 let spot = normalize(vec3<f32>(dice(vec2<f32>(hit, 3.0)) - 0.5, 0.5, 0.25 + 0.6 * dice(vec2<f32>(hit, 7.0))));
                 let away = distance(n, spot);
                 let wave = line_(away, since * 0.9, 0.07) * (1.0 - since);
-                much += strength * (edge * 0.75 + cells(ball * 1.5) * (0.10 + 0.22 * shine + 1.1 * wave) + wave * 0.45 + 0.055);
+                much += strength * (edge * 0.75 * calm + cells(ball * 1.5) * ((0.10 + 0.22 * shine) * calm * calm + 0.9 * wave) + wave * 0.35 + 0.05 * calm * calm);
                 // The rim on the ground.
-                much += strength * exp(-n.z * n.z * 260.0) * 0.55;
+                much += strength * exp(-n.z * n.z * 260.0) * 0.55 * calm;
             }
         }
         much *= grown;
