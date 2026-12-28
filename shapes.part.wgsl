@@ -1,4 +1,4 @@
-// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light and the lamps beside it.
+// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light, the lamps, the leaves and the crops beside it.
 // What is built, as shapes: houses, walls, ruins and rocks. One record is one of them where it stands; its shape is a
 // file of the app's (README.md, "A shape's file"), and each corner knows how open the sky over it is and how high the sun must stand to
 // reach it. It needs a depth buffer.
@@ -28,7 +28,7 @@ struct Corner {
     @location(5) p: vec4<i32>,  // i16: in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
     @location(6) n: vec4<f32>,  // snorm8, the last how open the sky is
     @location(7) uv: vec2<i32>, // i16: over 2048
-    @location(8) b: vec4<u32>,  // u8: of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth, 4 fire, 8 metal, 16 a leaf, how bright that is
+    @location(8) b: vec4<u32>,  // u8: of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth, 4 fire, 8 metal, 16 a leaf, how bright that is; 32, 64, 128 a crop (crops.part.wgsl)
 }
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -49,16 +49,35 @@ fn lit(c: vec3<f32>) -> vec3<f32> {
 }
 
 fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
-const FALLS: f32 = 0.42;   // seconds a piece takes to fall into its place
+const FALLS: f32 = 0.14;    // seconds a piece takes to fall into its place
+const GIVE_T: f32 = 0.52;   // seconds a shape takes to give and settle
+const POP_T: f32 = 0.52;    // seconds a finished shape takes to pop up and settle
+const SHAKE_T: f32 = 0.25;  // seconds a shape shakes
 
-const ANSWERS: f32 = 0.52;  // seconds until a shape that was touched is still again
-const SHAKES: f32 = 0.25;   // seconds a shape shakes
-const COMES: f32 = 0.085;   // seconds a shape takes to come after a hand
+// Height and width of a shape giving under a touch: pressed down within three frames, then up past itself and still,
+// as something sprung does. `deep` is how much of its height it gives.
+fn sprung(age: f32, deep: f32) -> vec2<f32> {
+    let swing = smoothstep(0.0, 0.05, age) * exp(-7.5 * age) * cos(6.2831853 * (age - 0.05) / 0.27);
+    let last = 1.0 - smoothstep(0.75, 1.0, age / GIVE_T);
+    return vec2<f32>(1.0 - deep * swing * last, 1.0 + 0.45 * deep * swing * last);
+}
 
-// How far something sprung is from its rest, `age` seconds after it was let go, once to and fro in `beat` seconds.
-fn sprung(age: f32, slows: f32, beat: f32) -> f32 {
-    if (age < 0.0 || age >= ANSWERS) { return 0.0; }
-    return exp(-slows * age) * cos(6.2831853 * age / beat) * (1.0 - smoothstep(0.75, 1.0, age / ANSWERS));
+fn give_scale(age: f32) -> vec2<f32> {
+    if (age < 0.0 || age >= GIVE_T) { return vec2<f32>(1.0, 1.0); }
+    return sprung(age, 0.17);
+}
+
+// Scale of a finished shape popping up: from 0.82, past itself, and still.
+fn pop_scale(age: f32) -> f32 {
+    if (age < 0.0 || age >= POP_T) { return 1.0; }
+    let last = 1.0 - smoothstep(0.75, 1.0, age / POP_T);
+    return 1.0 - 0.18 * exp(-8.0 * age) * cos(6.2831853 * age / 0.30) * last;
+}
+
+// A shape that is refused: two swings of 3 degrees.
+fn shake_angle(age: f32) -> f32 {
+    if (age < 0.0 || age >= SHAKE_T) { return 0.0; }
+    return 0.05235988 * sin(6.2831853 * age / SHAKE_T);
 }
 
 @vertex
@@ -77,29 +96,45 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     let high = f32(piece / 128u) / 255.0;
     let some = f32(piece % 128u) / 127.0;
     var out: Varying;
-    if (beside(on_screen(s.place.xy) - vec2<f32>(0.0, s.place.z * door.zoom), 5.0 * numbers.sheet.y * max(s.place.w, 1.0))) { out.position = nowhere(); return out; }
+    let tile = numbers.sheet.y;
+    if (beside(on_screen(s.place.xy) - vec2<f32>(0.0, s.place.z * door.zoom), select(9.0, 4.2, grows) * tile * max(s.place.w, 1.0))) { out.position = nowhere(); return out; }
     var there = 1.0;
+    var give_at = -1.0;
     if (s.when.z > 0.5 && door.time > 0.0) {
         let gone = door.time - s.when.x;
         if (s.when.z < 1.5) {
-            // From the ground up, each in its turn, with a small bounce.
+            // From the ground up, quickly, each piece with a tiny squash as it lands.
             let t = (gone - s.when.y * (0.8 * high + 0.2 * some)) / FALLS;
             if (t < 0.0) { there = 0.0; }
             let fall = clamp(t, 0.0, 1.0);
             let from_ = 1.4 + 1.2 * some;
             var over = 0.0;
-            if (fall < 0.72) { let k = fall / 0.72; over = (1.0 - k * k) * from_; }
-            else { let k = (fall - 0.72) / 0.28; over = 4.0 * k * (1.0 - k) * from_ * 0.055; }
+            if (t < 1.0) { over = (1.0 - fall * fall) * from_; }
+            else {
+                let u = min(t - 1.0, 1.0);
+                over = -0.045 * sin(u * 19.0) * exp(-u * 10.0);
+            }
             p.y += over;
+            // At the last piece the whole shape gives once.
+            give_at = gone - (s.when.y + FALLS);
         } else if (s.when.z < 2.5) {
-            // From the roof down.
-            let t = max(gone - s.when.y * 0.6 * (0.75 * (1.0 - high) + 0.25 * some), 0.0) / (FALLS + 0.1);
-            p.y += t * t * (3.0 + 2.2 * some);
-            there = clamp(1.0 - t * 1.1, 0.0, 1.0);
+            // Apart: pieces fly out and fall away in a breath.
+            let span = max(s.when.y, 0.01);
+            let late = span * 0.22 * (0.75 * (1.0 - high) + 0.25 * some);
+            let t = clamp((gone - late) / (span * 0.78), 0.0, 1.0);
+            let dir = normalize(vec2<f32>(p.x, p.z) + vec2<f32>(sin(some * 21.0 + high * 9.0), cos(some * 13.0 + high * 7.0)) * 0.5 + vec2<f32>(0.001, 0.0));
+            let out = (0.9 + 0.7 * some) * t * t;
+            p.x += dir.x * out;
+            p.z += dir.y * out;
+            p.y += (0.8 * t - 1.3 * t * t) * (0.35 + 0.65 * high);
+            there = 1.0 - smoothstep(0.55, 1.0, t);
+            if (gone >= span) { there = 0.0; }
         } else {
+            // Down: it drops away quickly.
             let t = clamp(gone / max(s.when.y, 0.01), 0.0, 1.0);
-            p.y -= t * t * 1.6;
-            if (t >= 1.0) { there = 0.0; }
+            p.y -= t * t * 1.4;
+            there = 1.0 - smoothstep(0.70, 1.0, t);
+            if (gone >= s.when.y) { there = 0.0; }
         }
     }
     // Cloth moves a little in the wind.
@@ -107,40 +142,52 @@ fn vs(s: Solid, shape: Corner) -> Varying {
         let w = sin(door.time * 2.6 + p.x * 9.0 + p.y * 6.0 + s.place.x * 0.13) * 0.6 + sin(door.time * 4.3 + p.z * 11.0) * 0.4;
         p += vec3<f32>(c.n.x, 0.0, c.n.z) * w * 0.018;
     }
-    // How it answers a hand: pressed down it springs back, done it pops up, refused it shakes, held it comes after.
-    var off = vec2<f32>(0.0);
-    let age = door.time - s.when.x;
-    if (s.more.y > 0.5 && age >= 0.0 && door.time > 0.0) {
-        if (s.more.y < 1.5) {
-            let k = smoothstep(0.0, 0.05, age) * sprung(max(age - 0.05, 0.0), 7.5, 0.27) * 0.12;
-            p *= vec3<f32>(1.0 + 0.45 * k, 1.0 - k, 1.0 + 0.45 * k);
-        } else if (s.more.y < 2.5) {
-            p *= 1.0 - 0.18 * sprung(age, 8.0, 0.30);
-        } else if (s.more.y < 3.5) {
-            let lean = 0.032 * sin(6.2831853 * min(age / SHAKES, 1.0)) * p.y;
-            p += vec3<f32>(lean, 0.0, -lean);
-        } else if (s.more.y > 4.5) {
+    let crop = is_crop(c.b.z);
+    if (crop) { p.x += crop_sways(p.y, s.place.xy); }
+    var trail = vec2<f32>(0.0);
+    // The whole shape gives once the last piece is down, or answers the hand by its own record.
+    if (give_at >= 0.0) {
+        let gv = give_scale(give_at);
+        p = vec3<f32>(p.x * gv.y, p.y * gv.x, p.z * gv.y);
+    }
+    if (door.time > 0.0) {
+        let age = door.time - s.when.x;
+        if (s.more.y > 0.5 && s.more.y < 1.5) {
+            let gv = give_scale(age);
+            p = vec3<f32>(p.x * gv.y, p.y * gv.x, p.z * gv.y);
+        } else if (s.more.y > 1.5 && s.more.y < 2.5) {
+            p *= pop_scale(age);
+        } else if (s.more.y > 2.5 && s.more.y < 3.5) {
+            let lean = 0.6124 * sin(shake_angle(age)) * p.y;
+            p.x += lean;
+            p.z -= lean;
+        } else if (s.more.y > 3.5 && s.more.y < 4.5) {
+            // Held: on its way to where it stands from as far off as its last two numbers say, quickly, its top a
+            // little behind its foot.
+            let rest = pow(1.0 - clamp(age / 0.085, 0.0, 1.0), 3.0);
+            trail = s.more.zw * rest;
+            let way = vec2<f32>(trail.x + 2.0 * trail.y, 2.0 * trail.y - trail.x) / tile;
+            let far = way * (min(length(way), 1.2) / max(length(way), 0.001)) * 0.16 * p.y;
+            p.x += far.x;
+            p.z += far.y;
+        } else if (s.more.y > 4.5 && age > 0.0) {
             let way = normalize(vec2<f32>(s.more.z + 2.0 * s.more.w, 2.0 * s.more.w - s.more.z) + vec2<f32>(0.0001, 0.0));
             p = toppled(p, way, felled_by(age)) - vec3<f32>(0.0, sunk_by(age), 0.0);
             n = toppled(n, way, felled_by(age));
             if (age > SUNK) { there = 0.0; }
-        } else {
-            off = s.more.zw * pow(1.0 - clamp(age / COMES, 0.0, 1.0), 3.0);
-            // Its top is a little behind its foot.
-            let way = vec2<f32>(off.x + 2.0 * off.y, 2.0 * off.y - off.x) / numbers.sheet.y;
-            let far = way * (min(length(way), 1.2) / max(length(way), 0.001)) * 0.16 * p.y;
-            p += vec3<f32>(far.x, 0.0, far.y);
         }
     }
-    let flat_ = s.place.xy + off + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * numbers.sheet.y;
-    let lift = s.place.z + p.y * 0.612375 * numbers.sheet.y;
+    let flat_ = s.place.xy + trail + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * tile;
+    let lift = s.place.z + p.y * 0.612375 * tile;
     let at = on_screen(flat_) - vec2<f32>(0.0, lift * door.zoom);
     out.position = door_place(at);
     out.position.z = how_deep(flat_, lift + 3.0 * s.when.w);
     // What is not there yet is no triangle.
     if (there <= 0.0) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     out.at = vec4<f32>(at, p.y, there);
-    out.uv = vec2<f32>(c.uv) / 2048.0;
+    var uv_ = vec2<f32>(c.uv) / 2048.0;
+    if (crop) { uv_.x = along_wind(flat_ / tile); }
+    out.uv = uv_;
     out.n = vec4<f32>(n.x, n.z, n.y, c.n.w);
     out.world = vec3<f32>(p.x, p.z, p.y);
     out.dark = vec2<f32>(f32(c.b.y), f32(c.b.w)) / 255.0;
@@ -157,7 +204,7 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     return out;
 }
 
-// The colour of a place on it. `dx` and `dy` are how its place in its stuff changes over a pixel, `wx` and `wy` how that in the world does.
+// The colour of a place on it, without what cuts it. `dx` and `dy` are how its place in its stuff changes over a pixel, `wx` and `wy` how that in the world does.
 fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32>) -> vec4<f32> {
     let px = door.zoom * door.scale;
     let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
@@ -168,14 +215,18 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     if (numbers.how.w < 0.5) { return vec4<f32>(c.rgb, 1.0) * a; }
     let raw = as_light(c.rgb);
     var own = raw;
-    if ((v.what.y & 2u) != 0u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
-    let leaf = (v.what.y & 240u) == 16u;
-    if (leaf) { own = leaf_tone(v.tint.rgb, v.dark.y, raw.g * 18.0); }
-    else { own *= v.tint.rgb; }
     var n = normalize(v.n.xyz);
+    let leaf = (v.what.y & 240u) == 16u;
+    if (is_crop(v.what.y)) {
+        own = crop_tone(v.what.y, v.uv, v.world, f32(v.what.z), n);
+    } else {
+        if ((v.what.y & 2u) != 0u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
+        if (leaf) { own = leaf_tone(v.tint.rgb, v.dark.y, raw.g * 18.0) * (0.42 + 0.66 * clamp(v.n.w, 0.0, 1.0)); }
+        else { own *= v.tint.rgb; }
+    }
     // Its hollows and edges, from how high its picture says it is.
     let near_ = smoothstep(0.5, 1.6, px);
-    if (near_ > 0.0) {
+    if (near_ > 0.0 && !is_crop(v.what.y)) {
         let hx = textureSampleLevel(stuff, door_round, v.uv + dx, v.what.x, small).a - c.a;
         let hy = textureSampleLevel(stuff, door_round, v.uv + dy, v.what.x, small).a - c.a;
         let r1 = cross(wy, n);
@@ -220,7 +271,7 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     if (v.what.w > 0u) {
         // Chosen: it glows, and its edges most.
         let edge = away2;
-        light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.42 + 0.05 * sin(door.time * 2.0));
+        light = light * 1.06 + vec3<f32>(1.0, 0.74, 0.34) * (own * 0.30 + 0.01 + 0.75 * edge) * (0.30 + 0.24 * sin(door.time * 4.2));
     }
     return vec4<f32>(as_seen(light), 1.0) * a;
 }

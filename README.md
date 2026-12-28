@@ -251,10 +251,11 @@ A part uses what your shader declares, and has no others in it: take those it ne
 | `lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
 | `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
 | `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
-| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps and the leaves |
+| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps, the leaves and the crops |
 | `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` | the clock and the zoom of the door, and `numbers.how` of a land |
+| `crops` | rows of stalks: `is_crop`, `crop_sways`: how far the wind takes them, `crop_tone`: ripe ears and green leaves, each a little different | the light |
 
-Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last two.
+Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last three.
 
 ## A shape's file
 
@@ -288,7 +289,10 @@ Set it back to `.Still` when you like: while one answers, the land is painted 60
 with the wind, and its leaves take the sprite's `tint` as their own colour, while trunk and boughs stay as they are. So ten
 shapes and a colour for the season make a wood that is a wood from every side. From afar `Sprite.afar` thins it, as it does pictures.
 
-If your shapes need more than Life's shaders have, crops that sway or glass, give `Shapes.shader` and `Shapes.cut` your own.
+**Crops.** A corner with 32 (ripe), 64 or 128 (green) among its marks is of a field: it sways, has a colour of its own, and a slow
+wave of light runs over all fields along the wind. With 16 it is a stalk, whose `v` is how high up it is; without, the dark inside of a row.
+
+If your shapes need more than Life's shaders have, water or glass, give `Shapes.shader` and `Shapes.cut` your own.
 Begin with copies of `shapes.wgsl` and `shapes_cut.wgsl`; who is drawn when, and with what, stays Life's.
 
 ## People, herds and heroes

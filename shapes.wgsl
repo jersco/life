@@ -3,6 +3,7 @@
 #include "light.part.wgsl"
 #include "lamps.part.wgsl"
 #include "leaves.part.wgsl"
+#include "crops.part.wgsl"
 #include "shapes.part.wgsl"
 
 @fragment
