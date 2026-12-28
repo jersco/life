@@ -13,9 +13,7 @@ fn lamplight(p: vec2<f32>) -> vec3<f32> {
         let r = dot(d, d) / (l.z * l.z);
         if (r < 1.0) {
             let f = 1.0 - r;
-            // Each flickers its own way by where it stands: its number in the list changes as the eye moves.
-            let own = fract(l.x * 0.0137 + l.y * 0.0291);
-            let flick = 0.93 + 0.07 * sin(door.time * (7.0 + 4.0 * own) + own * 60.0) * sin(door.time * 3.1 + own * 40.0);
+            let flick = 0.86 + 0.14 * flicker(l.xy);
             sum += f * f * (0.35 + 0.65 * f) * l.w * flick;
         }
     }

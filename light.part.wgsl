@@ -89,3 +89,10 @@ fn level_of(size: vec2<u32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
     let y = dy * vec2<f32>(size);
     return 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-8));
 }
+
+// How bright a fire at a place of the land burns just now, 0 to 1: the fire and the light that it throws ask the same, and go
+// up and down together. It hardly changes with the depth of the place, as a lamp stands a little before its fire.
+fn flicker(p: vec2<f32>) -> f32 {
+    let own = p.x * 0.37 + p.y * 0.013;
+    return 0.5 + 0.5 * sin(door.time * 8.7 + own) * sin(door.time * 3.1 + own * 0.7);
+}

@@ -19,8 +19,9 @@ It is young. Today it has these things:
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
 - `life.veil`: a veil over a land that is lifted where it is told, over time: a drifting sea of mist where nothing is known, which tears into wisps where it gives way and is pushed aside ahead of those who walk (`Veil.part`), a cold dim wash where it is known but not watched now, and clear where it is watched.
-- `life.Flame`: fires, from a torch to a house: real fire leafed through from a picture book, each at a pace of its own,
-  with smoke and sparks worked out about it (`Show.flames`; `life.fires` over a picture).
+- `life.Flame`: fires, from a torch to a burning roof: each fills its space, so that it is another from every side and logs
+  and people stand in it, with smoke that the fire lights from below and sparks that fly (`Show.flames`; `life.fires` over a
+  picture).
 - `life.Flare`: what is thrown, laid and raised, once or again and again by the clock: fire, arrows, blood and dust, spells
   and life bars (`Show.flares`; `life.flares` over a picture).
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
@@ -273,6 +274,22 @@ A part uses what your shader declares, and has no others in it: take those it ne
 
 Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last three.
 
+## Fires
+
+```blood
+show.flames = [life.Flame { x, y, lift, high: 23.0, smoke: 0.4 }]                                  // a hearth
+show.flames.push(life.Flame { x, y, lift: ridge, high: 34.0, smoke: 2.5, run_x: 30.0, run_y: 15.0 }) // a roof, all along its ridge
+```
+
+- `high` is how high the flames are, `broad` how broad for that, `strong` how well it burns. With `run_x` and `run_y` it burns
+  along a line, as far to both sides: one such fire is far cheaper than a row of them, and gives one column of smoke. A
+  `smoke` over 1 goes up that many times as high.
+- Put it where it is: the depth of the land hides it, and it is right from every side.
+- A `life.Lamp` at the same place, or a little before it, flickers with it: both ask `flicker` (`light.part.wgsl`).
+- The eye's ray is followed through each (`flames.wgsl`, `blaze.part.wgsl`) in 6 to 18 steps, the fewer the smaller it is seen;
+  under 34 pixels it is one plate and has no sparks. Over 24 fires, those that are not close get cheaper still. What it is
+  torn by is a block of soft noise, `assets/drift.png`, made by `node scripts/drift.mjs`; `drift.part.wgsl` reads it.
+
 ## Flares
 
 A `life.Flare` is one thing at a place for a while, and `life.Glare` says of what. `from` is when it begins by the door's clock,
@@ -299,7 +316,7 @@ on to the others; `life.ice_runs` breaks out of the ground along a way and says 
 
 A `Shaft`, a `Comet` and a `Drop` are said anew for each picture (`life.Live`), for whoever throws them knows where they are.
 
-Fire and spells are leafed through from picture books that come with the package, `assets/{flame,burst,arcana,ice}.webp`. They
+The fire and the spells of flares are leafed through from picture books that come with the package, `assets/{flame,burst,arcana,ice}.webp`. They
 are worked out with [Bloodshot](https://github.com/jersco/bloodshot), real gas burnt in a box for the fire, and are made again
 with `node scripts/burn.mjs` and `node scripts/arcana.mjs` (their first lines say what they need). A leaf of fire keeps no colours
 but how hot, how lit and how thick it is, so that the light of the hour lies on it.

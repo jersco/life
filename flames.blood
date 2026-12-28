@@ -1,4 +1,5 @@
-/// Fires that burn on a land: hearths, torches, houses. Real gas burnt once and is leafed through, each fire at a pace of its own.
+/// Fires that burn on a land: hearths, torches, houses. Each fills its space (flames.wgsl), so that it is looked round as a
+/// house is, and logs and people stand in it.
 namespace life
 
 /// A fire: where its foot is and how far over the ground, and how high its flames are, in the world's points.
@@ -12,17 +13,33 @@ pub struct Flame {
     pub seed: f32 = 0.0
     /// How broad it is for its height: 1 for a hearth, 0.6 for a torch.
     pub broad: f32 = 1.0
-    /// How much smoke goes up from it, 0 to 1.
+    /// How much smoke goes up from it, 0 to 1; over 1 it goes up that many times as high, as from a house.
     pub smoke: f32 = 0.4
     /// How strong it burns: under 1 it is low and dull.
     pub strong: f32 = 1.0
+    /// How far it burns along a line, to both sides of its place, in the world's points as they are seen from the front: the
+    /// ridge of a roof, a wall, a beam. One such fire is far cheaper than a row of them.
+    pub run_x: f32 = 0.0
+    pub run_y: f32 = 0.0
 }
+
+/// What a fire is drawn as: its back, its middle and its front, and then its sparks.
+const PARTS: u64 = 3
+const SPARKS: u64 = 8
+
+/// So many burn as well as they can; of more, those that are not close are cheaper, each the more of them there are.
+const FREELY: f32 = 24.0
 
 /// The draw of the fires of a land. They hide nothing for good: what is nearer than a fire is before it.
 fn flames_draw(flames: Vec<life.Flame>, light: life.Sky) -> ui.Draw {
-    let out: Vec<u8> = Vec.with_capacity<u8>(flames.len() * 32u64)
-    for f in flames { for x in [f.x, f.y, f.lift, f.high, f.seed, f.broad, f.smoke, f.strong] { out.push_u32_le(x.to_bits()) } }
-    ui.Draw { shader: life.flames_shader(), records: ui.Kept.of(out.view_of()), textures: [life.flame_book()], numbers: light.numbers(), sheer: true }
+    let share = std.num.clamp<f32>(FREELY / std.num.max<f32>(flames.len().to_f32(), 1.0), 0.4, 1.0)
+    let out: Vec<u8> = Vec.with_capacity<u8>(flames.len() * (PARTS + SPARKS) * 48u64)
+    for f in flames {
+        for part in 0..PARTS + SPARKS {
+            for x in [f.x, f.y, f.lift, f.high, f.seed, f.broad, f.smoke, f.strong, part.to_f32(), share, f.run_x, f.run_y * life.DEEP] { out.push_u32_le(x.to_bits()) }
+        }
+    }
+    ui.Draw { shader: life.flames_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block()], numbers: light.numbers(), sheer: true }
 }
 
 /// A box that shows `flames` in a world `wide` by `high` under `camera`, for fires over a picture. It takes no taps.
@@ -31,7 +48,10 @@ pub fn fires<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, flames: Vec<life.Fla
     let _ = ui.View.door(mut v, key, b, ui.Door { draws: [life.flames_draw(flames, light)], camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false })
 }
 
-/// The books that fires are leafed through from (scripts/burn.mjs, fire.part.wgsl).
+/// The chance that fire and smoke are torn by (scripts/drift.mjs, drift.part.wgsl).
+fn drift_block() -> ui.Texture { ui.Texture { source: "asset:life/drift.png", wide: 528u32, high: 264u32, across: 1u32, down: 1u32 } }
+
+/// The books that flares are leafed through from (scripts/burn.mjs, fire.part.wgsl).
 fn flame_book() -> ui.Texture { ui.Texture { source: "asset:life/flame.webp", wide: 2048u32, high: 1024u32, across: 1u32, down: 1u32 } }
 fn arcana_book() -> ui.Texture { ui.Texture { source: "asset:life/arcana.webp", wide: 2048u32, high: 2304u32, across: 1u32, down: 1u32 } }
 fn ice_book() -> ui.Texture { ui.Texture { source: "asset:life/ice.webp", wide: 2048u32, high: 1024u32, across: 1u32, down: 1u32 } }
