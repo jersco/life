@@ -158,6 +158,9 @@ fn Piles.new(s: Shapes, far: f32 = 1.0, seen: f32 = 1.0) -> Piles {
     Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), broken: life.piles_of(n), has: Vec.filled<bool>(s.names.len(), false), far, seen, first }
 }
 
+/// Whether anybody is drawn from the file `at`.
+priv fn Piles.holds(p: Piles, at: u64) -> bool { p.whole[at].len() + p.cut[at].len() + p.faded[at].len() + p.broken[at].len() > 0u64 }
+
 /// See `life.paired`.
 fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { life.paired(mut p.whole[i], 56u64); life.paired(mut p.cut[i], 56u64); life.paired(mut p.faded[i], 56u64); life.paired(mut p.broken[i], 56u64) } }
 
@@ -189,7 +192,7 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
 /// One draw for each file of a shape that somebody has, with fewer corners the smaller it is seen and the farther off the land
 /// is made for (`Show.far`), for a slow chip has as much work with corners as with pixels: of what is whole or of what is `cut`. The
 /// others are named too, without anybody, so that they are there when somebody builds them or comes nearer: a file that no draw
-/// names is forgotten, and has to come again. Those that are seen are read first.
+/// names is forgotten, and has to come again.
 fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>, cut: bool) {
     if cut {
         for i in 0..s.names.len() {
@@ -202,18 +205,25 @@ fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>, 
         }
         return
     }
-    for some in [true, false] {
-        for i in 0..s.names.len() {
-            let used = p.has[i]
-            for level in 0..s.from[i].len() + 1u64 { let at = p.first[i] + level; if p.whole[at].len() + p.cut[at].len() + p.faded[at].len() + p.broken[at].len() > 0u64 { used = true } }
-            for level in 0..s.from[i].len() + 1u64 {
-                let at = p.first[i] + level
-                // Of what stands nowhere the smallest will do.
-                if (p.whole[at].len() > 0u64) != some || !some && !used && level < s.from[i].len() { continue }
-                draws.push(shape_draw(s, i, level, ui.Kept.of(p.whole[at].view_of()), numbers, false, p.far))
-            }
+    for (i, level) in shape_order(s, p) { draws.push(shape_draw(s, i, level, ui.Kept.of(p.whole[p.first[i] + level].view_of()), numbers, false, p.far)) }
+}
+
+/// The shapes and their files as they are drawn, for in this order they are read: what is in view, what stands elsewhere as large as
+/// all is seen now, the smallest of what stands nowhere, which will do, and then the rest of what stands.
+fn shape_order(s: Shapes, p: Piles) -> Vec<(u64, u64)> {
+    let turns: Vec<Vec<(u64, u64)>> = [[], [], [], []]
+    for i in 0..s.names.len() {
+        let (used, last) = (p.has[i], s.from[i].len())
+        for at in p.first[i]..=p.first[i] + last { if p.holds(at) { used = true } }
+        for level in 0..=last {
+            if p.holds(p.first[i] + level) { turns[0u64].push((i, level)) }
+            else if used { turns[if level == s.level(i, p.seen) { 1u64 } else { 3u64 }].push((i, level)) }
+            else if level == last { turns[2u64].push((i, level)) }
         }
     }
+    let out: Vec<(u64, u64)> = []
+    for turn in turns { for one in turn { out.push(one) } }
+    out
 }
 
 /// The same of what is faded.

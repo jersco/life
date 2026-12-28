@@ -336,6 +336,19 @@ test "a shape answers a hand, unless its pieces are on their way" {
     assert life.number(built.view_of(), 10u64) == 1.0 && life.number(built.view_of(), 11u64) == 0.0
 }
 
+test "the files of what is in view are read first, and what nobody needs yet last" {
+    let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
+    for n in 0..3u64 { s.shape(life.Cut { x: (n * 20u64).to_u16(), ..tree() }, ["elsewhere", "nowhere", "here"][n]) }
+    s.done()
+    let w = life.World { wide: WIDE, high: HIGH }
+    w.sprites.push(life.Sprite { cut: life.Cut { x: 40u16, ..tree() }, x: 10.0, y: 10.0 })
+    let p = life.Piles.new(s, 1.0, 2.0)
+    p.has[0u64] = true
+    if life.stands_for(s, w.sprites[0u64], 0u64) is .Shape(one) { p.put(s, w, one, 1.0, false) }
+    let (elsewhere, nowhere, here) = (0u64, 1u64, 2u64)
+    assert life.shape_order(s, p) == [(here, 0u64), (elsewhere, 0u64), (nowhere, 1u64), (elsewhere, 1u64), (here, 1u64)]
+}
+
 test "an app's own shaders paint its shapes, in the order that Life's do" {
     let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
     s.shape(tree(), "hall")
