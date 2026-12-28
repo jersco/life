@@ -29,11 +29,15 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
     for i in 0..world.bends.len() {
         along.push(if i == 0u64 { 0.0 } else { along[i - 1u64] + life.over_ground(world.bends[i].x - world.bends[i - 1u64].x, world.bends[i].y - world.bends[i - 1u64].y) })
     }
+    // Where the bends say when they are passed, that is how far it is to them.
+    let told = along.clone()
     for i in shown {
         let w = world.walks[i.to_u64()]
         let s = w.sprite
         for x in life.box_of(w, world, px) { out.push_u32_le(x.to_bits()) }
-        for x in life.lengths(w, world, along) { out.push_u32_le(x.to_bits()) }
+        let far = life.lengths(w, world, along)
+        if life.timed(w, world) { for k in w.bend.to_u64()..(w.bend + w.bends).to_u64() { told[k] = world.bends[k].at * far[1u64] } }
+        for x in far { out.push_u32_le(x.to_bits()) }
         for x in [s.x, s.y, s.lift, w.to_x, w.to_y, w.to_lift, w.secs, w.done, w.beat] { out.push_u32_le(x.to_bits()) }
         for x in [w.first, w.steps, w.back ?? NEVER, w.bend, w.bends, life.bytes_of_color(s.tint), (if s.glows { 1u32 } else { 0u32 }) | (if s.sways { 2u32 } else { 0u32 }) | (if s.dusty { 4u32 } else { 0u32 }) | (if s.flat { 8u32 } else { 0u32 }) | (if life.more(w) { MORE } else { 0u32 }) | (life.mark_number(s.mark) << 4u32) | (s.seed.to_u32() << 16u32)] { out.push_u32_le(x) }
         for x in [w.wait, w.drop, w.spin, w.topple, w.fade, w.swell, s.size, s.turn, s.ahead] { out.push_u32_le(x.to_bits()) }
@@ -47,7 +51,7 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
     }
     for i in 0..world.bends.len() {
         let b = world.bends[i]
-        for x in [b.x.to_bits(), b.y.to_bits(), b.lift.to_bits(), b.first, b.back, along[i].to_bits()] { out.push_u32_le(x) }
+        for x in [b.x.to_bits(), b.y.to_bits(), b.lift.to_bits(), b.first, b.back, told[i].to_bits()] { out.push_u32_le(x) }
     }
     for c in world.cuts { life.put_cut(mut out, c) }
     for x in strides { out.push_u32_le(x.to_bits()) }
@@ -116,8 +120,12 @@ priv fn lengths(w: life.Walk, world: life.World, along: Vec<f32>) -> [f32; 2] {
     let from = w.bend.to_u64()
     let (a, b) = (world.bends[from], world.bends[from + n - 1u64])
     let lead = life.over_ground(a.x - w.sprite.x, a.y - w.sprite.y)
-    [lead, lead + along[from + n - 1u64] - along[from] + life.over_ground(w.to_x - b.x, w.to_y - b.y)]
+    let long = lead + along[from + n - 1u64] - along[from] + life.over_ground(w.to_x - b.x, w.to_y - b.y)
+    [if life.timed(w, world) { a.at * long } else { lead }, long]
 }
+
+/// Whether the bends of a walk say when they are passed.
+priv fn timed(w: life.Walk, world: life.World) -> bool { life.bends_of(w, world) > 0u64 && world.bends[w.bend.to_u64()].at >= 0.0 }
 
 /// A note of ours, read bit by bit: what is not in view stays unread.
 struct Notes { walks: u64, bends: u64, cuts: u64, strides: u64, px: f32, up: f32, down: f32 }

@@ -308,3 +308,13 @@ test "whoever is bound for the far side of a wall is told the way round it" {
     assert all[0u64].x < 3.6
     assert all[0u64].vx < 0.2
 }
+
+test "whoever is told when to be at each bend is there then, and waits where they start until they set out" {
+    let w = life.World { wide: 400.0, high: 400.0, cuts: [life.Cut { figure: 1u8, w: 10u16, h: 10u16, x: 0u16, y: 0u16, foot_x: 5i16, foot_y: 10i16 }] }
+    w.bends.push(life.Bend { x: 100.0, y: 0.0, first: 0u32, at: 0.25 })
+    let walk = life.Walk { sprite: life.Sprite { cut: w.cuts[0u64], x: 0.0, y: 0.0 }, to_x: 200.0, to_y: 0.0, secs: 8.0, first: 0u32, steps: 1u32, bends: 1u32 }
+    assert std.f32.abs(life.walker(walk, w, 2.0, 2.0).x - 100.0) < 1.0
+    assert std.f32.abs(life.walker(walk, w, 5.0, 5.0).x - 150.0) < 1.0
+    let late = life.Walk { done: -0.5, ..walk }
+    assert life.walker(late, w, 2.0, 2.0).x == 0.0 && std.f32.abs(life.walker(late, w, 6.0, 6.0).x - 100.0) < 1.0
+}

@@ -185,7 +185,8 @@ pub struct Walk {
     pub to_y: f32
     /// How far above its end it is drawn there, as `sprite.lift` above its start; on the way, in between.
     pub to_lift: f32 = 0.0
-    /// Seconds the whole way takes, and the share of it gone when `draw` said this.
+    /// Seconds the whole way takes, and the share of it gone when `draw` said this: below 0 for one who goes only one way
+    /// and still waits at its start.
     pub secs: f32
     pub done: f32 = 0.0
     /// The pieces it flips through: `steps` of `World.cuts` from `first`, each shown `beat` seconds. Once there it
@@ -253,6 +254,9 @@ pub struct Bend {
     pub lift: f32 = 0.0
     pub first: u32
     pub back: u32 = 0
+    /// The share of the walk's time at which it is here. Said for every bend of a walk, or below 0 for none: then it goes
+    /// at one pace. So those who go in ranks keep them round a corner, where the outer one has farther to go.
+    pub at: f32 = -1.0
     /// How far it is over the ground from the first bend of the world to this one: only in what is read from a note.
     along: f32 = 0.0
 }
@@ -666,9 +670,11 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
     let on = whole
     on.whole = total
     on.gone = left
+    let timed = world.bends[from].at >= 0.0
+    let was = 0.0f32
     for i in 0..=n {
         let (bx, by) = if i < n { (world.bends[from + i].x, world.bends[from + i].y) } else { (walk.to_x, walk.to_y) }
-        let long = life.over_ground(bx - on.ax, by - on.ay)
+        let long = if timed { (if i < n { world.bends[from + i].at * total } else { total }) - was } else { life.over_ground(bx - on.ax, by - on.ay) }
         on.bx = bx
         on.by = by
         on.bl = if i < n { world.bends[from + i].lift } else { walk.to_lift }
@@ -677,6 +683,7 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
             break
         }
         left -= long
+        was += long
         on.ax = bx
         on.ay = by
         on.al = on.bl
@@ -753,7 +760,8 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
         if part < 1.0 { (part, false, false) } else { (2.0 - part, true, false) }
     } else {
         let gone = walk.done.to_f64() + since / secs
-        if gone < 1.0 { (gone, false, false) } else { (1.0, false, true) }
+        if gone < 0.0 && walk.sprite.cut.figure > 0u8 { return life.waiting(walk, world, now) }
+        if gone < 1.0 { (std.num.max<f64>(gone, 0.0), false, false) } else { (1.0, false, true) }
     }
     if there && walk.stay > 0.0 && walk.sprite.cut.figure > 0u8 {
         return life.led(walk, world, life.stander(walk, world, false, 0xFFFF_FFFFu32, ((walk.done.to_f64() - 1.0) * secs + since).to_f32(), 1000.0, now), life.leg(walk, world, 1.0), false, now)
@@ -787,6 +795,14 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
         at.y += oy
     }
     life.led(walk, world, life.thrown(walk, at, share.to_f32()), on, !there, now)
+}
+
+/// Somebody who has not set out yet: they stand at the start of their way and look along it.
+priv fn waiting(walk: life.Walk, world: life.World, now: f64) -> life.Sprite {
+    let on = life.leg(walk, world, 0.0)
+    let s = life.strider(walk, world, on, 0.0, false, true, now)
+    s.cut = life.Cut { x: life.share(life.angle(on.bx - on.ax, 2.0 * (on.by - on.ay))), ..s.cut }
+    life.led(walk, world, s, on, false, now)
 }
 
 /// Seconds in which somebody who stood comes to their pace, and in which they slow down again.
