@@ -1,0 +1,26 @@
+/// Fires that burn on a land: hearths, torches, houses. Worked out for every pixel, so no two are alike and none repeats.
+namespace life
+
+/// A fire: where its foot is and how far over the ground, and how high its flames are, in the world's points.
+@derive(Copy)
+pub struct Flame {
+    pub x: f32
+    pub y: f32
+    pub lift: f32 = 0.0
+    pub high: f32 = 24.0
+    /// Which it is: two with the same number burn alike.
+    pub seed: f32 = 0.0
+    /// How broad it is for its height: 1 for a hearth, 0.6 for a torch.
+    pub broad: f32 = 1.0
+    /// How much smoke goes up from it, 0 to 1.
+    pub smoke: f32 = 0.4
+    /// How strong it burns: under 1 it is low and dull.
+    pub strong: f32 = 1.0
+}
+
+/// The draw of the fires of a land. They hide nothing for good: what is nearer than a fire is before it.
+fn flames_draw(flames: Vec<life.Flame>, light: life.Sky) -> ui.Draw {
+    let out: Vec<u8> = Vec.with_capacity<u8>(flames.len() * 32u64)
+    for f in flames { for x in [f.x, f.y, f.lift, f.high, f.seed, f.broad, f.smoke, f.strong] { out.push_u32_le(x.to_bits()) } }
+    ui.Draw { shader: life.flames_shader(), records: ui.Kept.of(out.view_of()), numbers: light.numbers(), sheer: true }
+}

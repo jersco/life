@@ -17,6 +17,7 @@ It is young. Today it has these things:
   gullies; and with it what the sun and the sky reach.
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
+- `life.Flame`: fires, from a torch to a house, with their smoke and sparks, worked out and not painted (`Show.flames`).
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.ways`: the easiest way round water, cliffs and buildings, in few straight legs: a package of its own that needs
   neither Vein nor a screen, so that a server may have it too.
@@ -369,7 +370,7 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
+`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `flames.wgsl`, `solids.wgsl` and `shade.wgsl` are the shaders; `shaders.gen.blood` is what they
 translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
 
 ```sh
