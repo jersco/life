@@ -207,6 +207,9 @@ pub struct Walk {
     pub off_lift: f32 = 0.0
     pub off_since: f64 = 0.0
     pub off_secs: f32 = 0.0
+    /// The piece a person goes with who stands otherwise, while they catch up. Without it that is `first`, which may be of
+    /// somebody at work and not of legs that go.
+    pub haste: u32 = life.NEVER
     /// Seconds a person who goes to and fro stays at the far end, at the piece `work` of `World.cuts`, and at the near one,
     /// at `idle`: they turn to it as they come and to the way back as they go, and `done` then counts on through all of
     /// that, in `secs`. One who goes only one way and has a `stay` is at their piece when they are there, and not still.
@@ -733,6 +736,9 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
     life.led(walk, world, life.thrown(walk, at, share.to_f32()), on, !there, now)
 }
 
+/// Who has so much to catch up with, in points a second, goes with the legs for that though they walk as well.
+priv const HASTES: f32 = 14.0
+
 /// `s`, which is on its way or at the end of it, where it is while it still catches up with that way; and a person's steps
 /// and face as they go there.
 priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: bool, now: f64) -> life.Sprite {
@@ -753,7 +759,8 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
         vx += lx / long * own
         vy += ly / long * own
     }
-    let cut = if !going && walk.first.to_u64() < world.cuts.len() { world.cuts[walk.first.to_u64()] } else { s.cut }
+    let legs = (if walk.haste != life.NEVER { walk.haste } else { walk.first }).to_u64()
+    let cut = if (!going || walk.haste != life.NEVER && pace * life.over_ground(walk.off_x, walk.off_y) > HASTES) && legs < world.cuts.len() { world.cuts[legs] } else { s.cut }
     let faced = s.cut.x.to_f32() / 65535.0
     // Whoever hardly goes at all looks where they did: else they would spin as one way becomes the other.
     let turn = life.angle(vx + 7.0 * std.f32.cos(faced * 6.28318548), vy + 7.0 * std.f32.sin(faced * 6.28318548)) - faced
