@@ -89,7 +89,9 @@ struct Fire { t: f32, seed: f32, broad: f32, strong: f32, smoke: f32, run: vec2<
 fn through_fire(of_: Fire, across: f32, foot: f32, a: f32, b: f32, n: f32, first: f32, side: vec2<f32>, slant: f32, fine: bool) -> vec4<f32> {
     let up = sqrt(1.0 - slant * slant);
     let step_ = (b - a) / n;
-    let sky = as_seen(vec3<f32>(0.050, 0.044, 0.038) * (numbers.sun.rgb + numbers.sky.rgb * 1.5) / (0.4 + 0.6 * max(of_.smoke, 1.0)));
+    let seen = as_seen(vec3<f32>(0.050, 0.044, 0.038) * (numbers.sun.rgb + numbers.sky.rgb * 1.5) / (0.4 + 0.6 * max(of_.smoke, 1.0)));
+    // Soot is grey by night too: blue before flames would make them green.
+    let sky = mix(seen, vec3<f32>(dot(seen, vec3<f32>(0.30, 0.55, 0.15))) * vec3<f32>(1.06, 1.0, 0.98), 0.75);
     let sun = to_sun_over();
     var out = vec4<f32>(0.0);
     var through = 1.0;
