@@ -214,7 +214,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     }
     if (kind == 0 || how.x == 4.0 || kind == 12 || kind == 14 || kind == 16 || kind == 18 || kind == 8 || kind == 19 || kind == 20) {
         // Into how many steps its ray is cut, by how large it is seen.
-        more.w = clamp(4.0 + reach * door.zoom * door.scale * 0.045, 4.0, 14.0);
+        more.w = clamp(4.0 + reach * door.zoom * door.scale * 0.045, select(4.0, 8.0, kind == 16), 14.0);
     }
     if (kind == 21) { how.w = 1.0 / max(reach * door.zoom * door.scale, 1.0); }
     out.more = more;
@@ -278,7 +278,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let slant = eye_slant();
     let up_ = sqrt(1.0 - slant * slant);
     let side_ = eye_side();
-    let first = 0.2 + 0.6 * fract(52.9829189 * fract(dot(v.position.xy, vec2<f32>(0.06711056, 0.00583715))));
+    let first = 0.3 + 0.4 * fract(52.9829189 * fract(dot(v.position.xy, vec2<f32>(0.06711056, 0.00583715))));
     if (kind == 0 && v.tint.r > v.tint.b * 3.0) {
         // A thing that burns: its flames blow back from it.
         let grown = smoothstep(0.0, 0.10, t);

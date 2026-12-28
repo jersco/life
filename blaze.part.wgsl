@@ -43,13 +43,22 @@ fn burns_at(p: vec3<f32>, t: f32, seed: f32, broad: f32, run: vec2<f32>, fine: b
     var n = drift(vec3<f32>(q * 1.05 + seed * vec2<f32>(0.37, 0.61) + t * 0.023, z * 0.40 - t * 0.66)) - 0.5;
     if (fine) { n = n * 0.80 + 0.46 * (drift(vec3<f32>(q.yx * 2.0 - t * 0.037 + seed, z * 0.72 - t * 1.13)) - 0.5); }
     // Wide over its bed, then drawn together by the air that it sucks in; and its height is another on every side of it.
-    let tall = 1.10 + select(0.55, 1.30, dot(run, run) > 0.0001) * (drift(vec3<f32>(q * 0.62 + seed * 0.71, t * 0.23)) - 0.5);
-    let body = 0.315 * smoothstep(-0.16, 0.14, z) * pow(max(1.0 - z / tall, 0.0), 0.85);
+    let many = drift(vec3<f32>(q * 0.62 + seed * 0.71, t * 0.23)) - 0.5;
+    var tall = 1.10 + 0.55 * many;
+    var body = 0.315;
+    if (dot(run, run) > 0.0001) {
+        // Along a line it is several fires that wander: high where there is much to burn, all but out between them.
+        let lit = smoothstep(-0.15, 0.13, many);
+        tall = 0.42 + 0.95 * lit;
+        body *= 0.40 + 0.72 * lit;
+    }
+    body *= smoothstep(-0.16, 0.14, z) * pow(max(1.0 - z / tall, 0.0), 0.85);
     let edge = body - r + n * (0.17 + 0.52 * z) - 0.10 * max(z - 0.45, 0.0);
     let thick = smoothstep(0.0, 0.07, edge) * (1.0 - smoothstep(1.2, 1.7, z));
     // Hollow over the wood, where nothing burns yet.
     let hollow = 1.0 - 0.70 * smoothstep(0.24, 0.02, z) * smoothstep(0.26, 0.05, r);
-    return vec2<f32>(thick * hollow, clamp(edge * 5.0 + 0.38 - 0.50 * z, 0.0, 1.0));
+    // Redder where it only just comes out of what it burns.
+    return vec2<f32>(thick * hollow, clamp(edge * 5.0 + 0.38 - 0.50 * z - 0.30 * smoothstep(0.10, -0.12, z), 0.0, 1.0));
 }
 
 // From where over the flat ground the sun comes (`to_sun` runs along the tiles).
@@ -95,7 +104,7 @@ fn through_fire(of_: Fire, across: f32, foot: f32, a: f32, b: f32, n: f32, first
                 let hides = 1.0 - exp(-f.x * step_ * 8.0);
                 // Blue at the root, where it burns clean.
                 let root = smoothstep(0.20, 0.0, at.z) * (1.0 - f.y);
-                let c = fire_light(fire_heat(f.y) * mix(0.6, 1.0, min(of_.strong, 1.0))) + vec3<f32>(0.02, 0.07, 0.30) * root;
+                let c = fire_light(fire_heat(f.y) * mix(0.6, 1.0, min(of_.strong, 1.0))) + vec3<f32>(0.01, 0.03, 0.14) * root;
                 out += vec4<f32>(c, 1.0) * hides * through;
                 through *= 1.0 - hides;
             }

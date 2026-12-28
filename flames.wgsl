@@ -153,7 +153,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     var out = vec4<f32>(0.0);
     if (b > a && aside < wide) {
         // As many steps for its length as it takes, each ray begun a little elsewhere so that no layers show.
-        let n = clamp(ceil(v.more.y * (b - a) / 1.1), 2.0, v.more.y);
+        // Smoke alone is soft, and half of them do.
+        let bare = smoothstep(1.5, 1.8, foot - slant * b);
+        let n = clamp(ceil(v.more.y * (1.0 - 0.5 * bare) * (b - a) / 1.1), 2.0, v.more.y);
         let first = 0.2 + 0.6 * fract(52.9829189 * fract(dot(v.position.xy, vec2<f32>(0.06711056, 0.00583715))));
         out = through_fire(Fire(t, seed, broad, strong, v.how.z, v.run.xy), p.x, foot, a, b, n, first, v.more.zw, slant, v.more.y > 7.5);
     }

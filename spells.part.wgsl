@@ -17,7 +17,7 @@ fn hot_as(h: f32, tint: vec3<f32>, spell: bool) -> vec3<f32> {
 // outside and climbs as black smoke; and dust that runs out from under it.
 fn through_burst(across: f32, foot: f32, s: f32, seed: f32, n: f32, first: f32, side: vec2<f32>, slant: f32, tint: vec3<f32>, spell: bool) -> vec4<f32> {
     let up = sqrt(1.0 - slant * slant);
-    let r = 0.50 * (1.0 - exp(-s * 10.0)) + 0.10 * s;
+    let r = 0.50 * (1.0 - exp(-s * 10.0)) + 0.055 * s;
     let c = 0.16 + 0.30 * (1.0 - exp(-s * 3.0)) + 0.19 * s;
     let wide = r * 1.42 + 0.03;
     // Along the ray, from where it passes the middle.
@@ -26,9 +26,9 @@ fn through_burst(across: f32, foot: f32, s: f32, seed: f32, n: f32, first: f32, 
     let h2 = wide * wide - across * across - low * low;
     var out = vec4<f32>(0.0);
     var through = 1.0;
-    let sky = as_seen(vec3<f32>(0.0165, 0.0145, 0.0130) * (numbers.sun.rgb + numbers.sky.rgb * 1.5));
+    let sky = as_seen(vec3<f32>(0.034, 0.030, 0.027) * (numbers.sun.rgb + numbers.sky.rgb * 1.5));
     let sun = to_sun_over();
-    let thin = 1.0 - smoothstep(1.0, 2.75, s);
+    let thin = 1.0 - smoothstep(0.8, 2.6, s);
     if (h2 > 0.0 && thin > 0.0) {
         let a = mid - sqrt(h2);
         let b = min(mid + sqrt(h2), foot / slant);
@@ -49,9 +49,10 @@ fn through_burst(across: f32, foot: f32, s: f32, seed: f32, n: f32, first: f32, 
             let edge = (r - far) / r + torn * 1.05;
             let thick = smoothstep(0.0, 0.16, edge) * thin;
             if (thick <= 0.0) { continue; }
-            let hides = 1.0 - exp(-thick * step_ / r * 7.5);
             // The cracks between its heaps stay hot longest.
-            let heat = clamp(1.25 - s * 1.55 + 0.45 * edge - torn * (0.4 + 1.9 * min(s, 1.0)), 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.35, s));
+            let heat = clamp(0.96 - s * 1.22 + 0.38 * edge - torn * (1.7 + 0.6 * min(s, 1.0)), 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.35, s));
+            // What has burnt out thins, so that those in it are seen again soon.
+            let hides = 1.0 - exp(-thick * step_ / r * mix(2.1, 7.5, max(smoothstep(0.0, 0.30, heat), 1.0 - smoothstep(0.35, 0.85, s))));
             let look = clamp(dot(q.xy, sun) / r * 0.5 + q.z / r * 0.5 + small * 1.5, -1.0, 1.0);
             let c_ = sky * (1.0 + 0.7 * look) * (1.0 - smoothstep(0.0, 0.35, heat)) + hot_as(heat, tint, spell) * smoothstep(0.02, 0.22, heat);
             out += vec4<f32>(c_, select(1.0, 0.75, spell)) * hides * through;
