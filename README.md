@@ -152,6 +152,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   every picture and not in steps from draw to draw. `Sky.toward` is the light between two others.
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
+- **Snow** lies on whatever looks up of the shapes, by how much lies on the plain (`Sky.how`): roofs, walls and trees. A shader of your own
+  for shapes calls `snowed` (leaves.part.wgsl).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through. A crowd is one spot that is `wide`: woods and
   houses open as wide before it.
 - **`Show.chosen`** is a place: what stands there glows. `life.mark` makes the ring under somebody, the edge of a lot, the place
