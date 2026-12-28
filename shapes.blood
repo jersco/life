@@ -135,28 +135,31 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
     .Shape(Stands { shape: what, sprite: i.to_u32(), own: ui.Color { r: 0.62, g: 0.58, b: 0.50, a: 1.0 } })
 }
 
-/// One draw for each shape that somebody has, as large as `scale` shows them: of what is whole or of what is `cut`. The
+/// One draw for each shape that somebody has, as large as `scale` shows them, and with fewer corners the farther off the land
+/// is made for (`Show.far`), for a slow chip has as much work with corners as with pixels: of what is whole or of what is `cut`. The
 /// others are named too, without anybody, so that they are there when somebody builds them or comes nearer: those that
 /// stand anywhere on the land (`has`) both ways.
 fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>, cut: bool) {
+    let seen = scale / std.num.max<f32>(p.far, 0.1)
     let some: Vec<bool> = [p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64 for i in 0..s.names.len()]
     for i in 0..s.names.len() {
         // The first is always there, so that its shader is ready before somebody goes behind a house.
-        if cut { if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, scale), ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) } }
-        else { draws.push(shape_draw(s, i, if some[i] || p.has[i] { s.level(i, scale) } else { s.from[i].len() }, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far)) }
+        if cut { if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) } }
+        else { draws.push(shape_draw(s, i, if some[i] || p.has[i] { s.level(i, seen) } else { s.from[i].len() }, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far)) }
     }
     if cut { return }
     // A file that no draw names is forgotten, and has to come again: what has just turned out of view, or is a little nearer, is
     // back a moment later. These are read after those that are seen.
     for i in 0..s.names.len() {
         if !some[i] && !p.has[i] { continue }
-        for other in 0..s.from[i].len() + 1u64 { if other != s.level(i, scale) { draws.push(shape_draw(s, i, other, ui.Kept {}, numbers, false, p.far)) } }
+        for other in 0..s.from[i].len() + 1u64 { if other != s.level(i, seen) { draws.push(shape_draw(s, i, other, ui.Kept {}, numbers, false, p.far)) } }
     }
 }
 
 /// The same of what is faded.
 fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>) {
-    for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, scale), ui.Kept.of(p.faded[i].view_of()), numbers, true, p.far)) } }
+    let seen = scale / std.num.max<f32>(p.far, 0.1)
+    for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, seen), ui.Kept.of(p.faded[i].view_of()), numbers, true, p.far)) } }
 }
 
 fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, far: f32) -> ui.Draw {

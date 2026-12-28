@@ -62,9 +62,9 @@ const SOIL: f32 = 768.0; // points of the land that the first layer of `chance` 
 const GRIT: f32 = 128.0; // and the second
 // What lies still on the land at `q`: how borders wander, the meadow's patches, how snow drifts, light and dark patches,
 // 0 to 1 each. Its places are drawn a little aside by `aside`, which changes slowly over the land, so that nobody sees it repeat.
-fn soil(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, aside: vec2<f32>) -> vec4<f32> { return textureSampleGrad(chance, door_round, (q + aside) / SOIL, 0, qx / SOIL, qy / SOIL); }
+fn soil(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, aside: vec2<f32>) -> vec4<f32> { return textureSampleLevel(chance, door_round, (q + aside) / SOIL, 0, level_of(textureDimensions(chance), qx / SOIL, qy / SOIL)); }
 // The land from near by at `q`: grit, blades of grass, the glitter of snow.
-fn grit(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(chance, door_round, q / GRIT, 1, qx / GRIT, qy / GRIT); }
+fn grit(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>) -> vec4<f32> { return textureSampleLevel(chance, door_round, q / GRIT, 1, level_of(textureDimensions(chance), qx / GRIT, qy / GRIT)); }
 
 // Chance for a corner of the land, without a picture.
 fn thrown(i: vec2<f32>) -> f32 {
@@ -88,7 +88,7 @@ const R3 = mat2x2<f32>(-0.45, 0.893, -0.893, -0.45);
 const WAVES: f32 = 256.0; // points that the third layer of `chance` covers
 // Waves at `q`: how high, how they lean across and down over 1.3 points, and where foam is torn.
 fn waves(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>) -> vec4<f32> {
-    let w = textureSampleGrad(chance, door_round, q / WAVES, 2, qx / WAVES, qy / WAVES);
+    let w = textureSampleLevel(chance, door_round, q / WAVES, 2, level_of(textureDimensions(chance), qx / WAVES, qy / WAVES));
     return vec4<f32>(w.x, (w.yz - 0.50196) * 0.5, w.w);
 }
 
@@ -102,11 +102,11 @@ fn varied(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: u32, vary: f32, c:
     if (keep <= 0.0) { return c; }
     // The same texture, larger and turned a quarter, so that a repeat stops showing.
     let turned = vec2<f32>(uv.y, -uv.x) * 0.41 + vec2<f32>(0.31, 0.73);
-    return mix(c, textureSampleGrad(art, door_round, turned, layer, vec2<f32>(dx.y, -dx.x) * 0.41, vec2<f32>(dy.y, -dy.x) * 0.41), keep);
+    return mix(c, textureSampleLevel(art, door_round, turned, layer, level_of(textureDimensions(art), vec2<f32>(dx.y, -dx.x) * 0.41, vec2<f32>(dy.y, -dy.x) * 0.41)), keep);
 }
 
 fn painted(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: u32, vary: f32) -> vec4<f32> {
-    return varied(uv, dx, dy, layer, vary, textureSampleGrad(art, door_round, uv, layer, dx, dy));
+    return varied(uv, dx, dy, layer, vary, textureSampleLevel(art, door_round, uv, layer, level_of(textureDimensions(art), dx, dy)));
 }
 
 // A place of a wall as each way along the tiles sees it: along the one, along the other, and up.

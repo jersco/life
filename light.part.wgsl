@@ -68,3 +68,11 @@ fn how_deep(p: vec2<f32>, lift: f32) -> f32 {
     let y = dot(door.orbit.zw, laid(p)) + (door.origin.y - door.box_rect.y - door.box_rect.w * 0.5) / max(door.zoom, 0.0001);
     return clamp(0.5 - (y + lift / 3.0) / how_far(), 0.001, 0.999);
 }
+
+// Which of the ever smaller copies of a picture of `size` pixels a place is read from, when it goes on by `dx` and `dy` to the
+// next pixels: what a chip finds itself when it is given both, but a chip takes far longer for a read that is.
+fn level_of(size: vec2<u32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+    let x = dx * vec2<f32>(size);
+    let y = dy * vec2<f32>(size);
+    return 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-8));
+}

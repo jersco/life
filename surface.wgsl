@@ -139,7 +139,7 @@ fn meadow(v: Varying, c: vec4<f32>, base: vec4<f32>, n: vec3<f32>, field: f32, t
         let much = smoothstep(MEADOW_ZOOM, MEADOW_FULL, door.zoom);
         if (much <= 0.0) { return vec4<f32>(1.0, 1.0, 1.0, 0.0); }
         let under_ = u32(v.more.x + 0.5);
-        return vec4<f32>(1.0, 1.0, 1.0, tall(textureSampleGrad(art, door_round, v.uv, under_, dpdx(v.uv), dpdy(v.uv)), under_) * EDGE_REACH * much);
+        return vec4<f32>(1.0, 1.0, 1.0, tall(textureSampleLevel(art, door_round, v.uv, under_, level_of(textureDimensions(art), dpdx(v.uv), dpdy(v.uv))), under_) * EDGE_REACH * much);
     }
     let h = tall(base, u32(v.how.x + 0.5));
     let tint = meadow_tint(as_light(c.rgb * v.tint.rgb), h, dpdx(h), dpdy(h), n, field, v.color.z * 48.0);
@@ -201,7 +201,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     // Out on the water nothing is read of its texture: that only moves its edge, and none is near.
     let open_ = wet && cover - 0.5 * v.how.z - strays > soft && v.color.a > least + 0.07;
     if (numbers.art.x > 0.5 && !open_) {
-        base = textureSampleGrad(art, door_round, v.uv, layer, dx, dy);
+        base = textureSampleLevel(art, door_round, v.uv, layer, level_of(textureDimensions(art), dx, dy));
         c = base;
         if (!wet) { c = varied(v.uv, dx, dy, layer, vary, base); }
         // A wall is painted as it faces the eye, or its texture would run down it in streaks.
@@ -228,7 +228,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     if (wet) {
         // The bed is lost where it is deep: seven tiles out hardly a hundredth of it comes through.
         var bed = vec3<f32>(0.18, 0.14, 0.09);
-        if (v.color.x * 9.0 < 7.0) { bed = as_light(textureSampleGrad(art, door_round, v.uv * 1.3, u32(v.more.x + 0.5), dx * 1.3, dy * 1.3).rgb * vec3<f32>(0.70, 0.68, 0.58)); }
+        if (v.color.x * 9.0 < 7.0) { bed = as_light(textureSampleLevel(art, door_round, v.uv * 1.3, u32(v.more.x + 0.5), level_of(textureDimensions(art), dx * 1.3, dy * 1.3)).rgb * vec3<f32>(0.70, 0.68, 0.58)); }
         return vec4<f32>(as_seen(water(q, qx, qy, v, bed, lies, px)), 1.0) * a * v.tint.a * door_cover(v.at);
     }
 

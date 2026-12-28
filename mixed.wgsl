@@ -91,7 +91,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let lies = soil(q, qx, qy, v.wide.xy * 40.0);
     // The lowest layer, and how high its blades stand here: they reach into what lies over it.
     let floor_ = u32(numbers.looks[0].how.x + 0.5);
-    let base = textureSampleGrad(art, door_round, v.uv * numbers.mixes[0].x, floor_, dx * numbers.mixes[0].x, dy * numbers.mixes[0].x);
+    let base = textureSampleLevel(art, door_round, v.uv * numbers.mixes[0].x, floor_, level_of(textureDimensions(art), dx * numbers.mixes[0].x, dy * numbers.mixes[0].x));
     let h = dot(base.rgb - v.mean, vec3<f32>(0.30, 0.55, 0.15));
     let hx_ = dpdx(h);
     let hy_ = dpdy(h);
