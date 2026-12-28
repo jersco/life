@@ -109,7 +109,9 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     var at = on_screen(s.place.xy) + spot * door.zoom;
     if (lies) { at = on_screen(s.place.xy + spot); }
     at.y -= s.place.z * door.zoom;
-    var deep = how_deep(s.place.xy + spot, s.place.z + 90.0 + 3.0 * s.place.w);
+    // A mark is under the feet of whoever stands in it; a wide one a little higher, for no ground is quite even.
+    let over_ground = select(90.0, 8.0 + 0.06 * rect.z, (s.flags & 2u) != 0u);
+    var deep = how_deep(s.place.xy + spot, s.place.z + over_ground + 3.0 * s.place.w);
     // Upright, and no part of it before its foot under the ground.
     if (!lies) { deep = how_deep(s.place.xy, s.place.z - spot.y + 3.0 * s.place.w + 4.0 * max(rect.y + rect.w, 0.0)); }
     // What stands before somebody who must be seen is seen through, and lies behind them for whatever is drawn later.
