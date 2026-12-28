@@ -251,7 +251,7 @@ A part uses what your shader declares, and has no others in it: take those it ne
 | `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
 | `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
 | `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps and the leaves |
-| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone` | the clock and the zoom of the door |
+| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` | the clock and the zoom of the door, and `numbers.how` of a land |
 
 Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last two.
 
