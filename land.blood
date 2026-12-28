@@ -180,7 +180,7 @@ priv fn sum_of(h: u64, s: life.Sprite) -> u64 {
     let bits: u64 = 0
     for on in [s.flat, s.glows, s.sways, s.shadow, s.late, s.about_middle, s.dusty, c.mirrored] { bits = bits * 2u64 + (if on { 1u64 } else { 0u64 }) }
     let kinds = (match s.afar { .Stays => 0u64, .Goes => 1u64, _ => 2u64 }) * 1000u64 + (match s.moves { .Not => 0u64, .Together => 1u64, .Apart => 2u64, .Down => 3u64 }) * 100u64
-    let (answer, ax, ay) = match s.answers { .Still => (0u64, 0.0f32, 0.0f32), .Gives => (1u64, 0.0f32, 0.0f32), .Pops => (2u64, 0.0f32, 0.0f32), .Shakes => (3u64, 0.0f32, 0.0f32), .Comes(x, y) => (4u64, x, y) }
+    let (answer, ax, ay) = match s.answers { .Still => (0u64, 0.0f32, 0.0f32), .Gives => (1u64, 0.0f32, 0.0f32), .Pops => (2u64, 0.0f32, 0.0f32), .Shakes => (3u64, 0.0f32, 0.0f32), .Comes(x, y) => (4u64, x, y), .Falls(x, y) => (5u64, x, y) }
     let mark = match s.mark { .Not => 0u64, .Ring => 1u64, .Lot => 2u64, .Goal => 3u64, .Arrow => 4u64, .Over => 5u64, .Wave => 6u64, .Foot => 7u64, .Band => 8u64, .Veiled => 9u64 }
     let sum = h
     for x in [
@@ -279,6 +279,13 @@ priv fn Sight.of(mid: (f32, f32), wide: f32, high: f32, scale: f32, turn: f32) -
 priv fn Sight.has(s: Sight, x: f32, y: f32, far: f32) -> bool {
     let (a, b) = s.r.on(x - s.mid.0, y - s.mid.1)
     !(a + far < 0.0 - s.side || a - far > s.side || b + far < 0.0 - s.up - 60.0 || b - far > s.up + 420.0)
+}
+
+/// The same more narrowly, for what grows: there are thousands of them. One reaches a tile about its foot and four up.
+priv fn Sight.shows(s: Sight, x: f32, y: f32, lift: f32, tile: f32) -> bool {
+    let (a, b) = s.r.on(x - s.mid.0, y - s.mid.1)
+    let side = s.side - 130.0 + tile
+    a >= 0.0 - side && a <= side && b >= 0.0 - s.up - tile && b <= s.up + (lift + 3.0 * tile) / life.DEEP
 }
 
 /// Which squares show in what the eye sees, the farthest first, each with whether it does so by a little more turning.
@@ -504,14 +511,16 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     if made_out { for at in both { for i in packed.plots[at].folk { life.put_one(mut crowd, world.sprites[(packed.plots[at].from + i).to_u64()], seen, put) } } }
     let flats: Vec<Vec<u8>> = []
     let moves = show.figures.len() > 0u64
-    let piles = life.Piles.new(packed.shapes)
+    let piles = life.Piles.new(packed.shapes, show.far)
     let hiding = before_spots(world.wide, world.high, show.spots, packed.shapes.tile)
     for plot in packed.plots { for one in plot.built { piles.has[(one.shape & 0xFFFFu32).to_u64()] = true } }
     for at in both {
         for own in packed.plots[at].built {
             let one = Stands { sprite: packed.plots[at].from + own.sprite, ..own }
             let stands = world.sprites[one.sprite.to_u64()]
-            if !sight.has(stands.x, stands.y, BROAD * packed.shapes.tile) { continue }
+            if stands.sways {
+                if afar && stands.afar == .Goes || !sight.shows(stands.x, stands.y, stands.lift, packed.shapes.tile) { continue }
+            } else if !sight.has(stands.x, stands.y, BROAD * packed.shapes.tile) { continue }
             if stands.answers is .Still {} else { moves = true }
             let left = 1.0f32
             for (n, a) in show.faint { if n == one.sprite.to_u64() { left = a } }

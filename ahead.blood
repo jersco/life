@@ -25,7 +25,7 @@ fn ahead(ground: life.Mesh, sheet: life.Sheet, packed: life.Packed, models: Vec<
     let out: Vec<ui.Draw> = []
     if packed.shapes.names.len() > 0u64 {
         for cut in [false, true] {
-            let like = life.shape_draw(packed.shapes, 0u64, false, ui.Kept.of(Vec.filled<u8>(1u64, 0u8).view_of()), numbers, cut)
+            let like = life.shape_draw(packed.shapes, 0u64, 0u64, ui.Kept.of(Vec.filled<u8>(1u64, 0u8).view_of()), numbers, cut, 1.0)
             out.push(life.unseen(like.shader, move like.textures, like.numbers, cut, true))
         }
     }

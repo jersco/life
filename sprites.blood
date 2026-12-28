@@ -136,9 +136,10 @@ pub enum Afar { Stays, Goes, Grows }
 pub enum Pieces { Not, Together, Apart, Down }
 
 /// How a shape answers a hand, each once and in about half a second: it gives under a touch and springs back; it pops up,
-/// done; it shakes, for no; or it comes to where it stands from so far off, across and down, as what is carried does.
+/// done; it shakes, for no; it comes to where it stands from so far off, across and down, as what is carried does; or it
+/// falls over that way, as a felled tree does, and is gone two seconds later.
 @derive(Copy)
-pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32) }
+pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32) }
 
 /// A light on the ground at `x`, `y`: how far it reaches, in the world's points, and how strong it is, about 1.
 @derive(Copy)

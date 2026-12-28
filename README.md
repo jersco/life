@@ -247,9 +247,10 @@ A part uses what your shader declares, and has no others in it: take those it ne
 | `lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
 | `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
 | `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
-| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light and the lamps |
+| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps and the leaves |
+| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone` | the clock and the zoom of the door |
 
-Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last.
+Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last two.
 
 ## A shape's file
 
@@ -262,19 +263,26 @@ sprite has that cut. `scripts/hut.mjs` makes the example's, and is short. A corn
 | u16 | which piece it is of, for a shape put together or taken apart: 128 × how high the piece lies (0 to 255) + any number under 128 |
 | 4 × i8 | the way it faces, times 127, and how open the sky over it is, 0 to 127 |
 | 2 × i16 | its place in its stuff, times 2048 |
-| 4 × u8 | which stuff; how high the sun must stand to reach it, as a tangent times 102; 1 a window, 2 the owner's cloth, 4 fire, 8 metal; 0 |
+| 4 × u8 | which stuff; how high the sun must stand to reach it, as a tangent times 102; 1 a window, 2 the owner's cloth, 4 fire, 8 metal, 16 a leaf; how bright that leaf is, 1 to 255 |
+
+Of what there are thousands of, more files help: `shapes.levels("tree", [2.2, 1.1, 0.6])` draws `tree.0` seen as large as 2.2 or
+larger, and `tree.3` under 0.6.
 
 The `.i` file is its triangles, three u16 each, anticlockwise from outside. The stuffs are squares of one picture, with how high
 each place is in the alpha.
 
 What a shape does is a matter of its sprite: `moves` takes its pieces together or apart, and `answers` is for a hand. It
-`.Gives` when it is touched, `.Pops` when it is done, `.Shakes` for no, and `.Comes(x, y)` from there while it is carried:
+`.Gives` when it is touched, `.Pops` when it is done, `.Shakes` for no, `.Comes(x, y)` from there while it is carried, and `.Falls(x, y)` that way when it is felled:
 
 ```blood
 .Tapped(tap) => if tap.sprite is .Some(i) { s.world.sprites[i].begun = (tap.time % 3600.0).to_f32(); s.world.sprites[i].answers = .Gives }
 ```
 
 Set it back to `.Still` when you like: while one answers, the land is painted 60 times a second.
+
+**Trees.** A sprite that `sways` and has a shape is one that grows: each is turned its own way by where it stands, all of it leans
+with the wind, and its leaves take the sprite's `tint` as their own colour, while trunk and boughs stay as they are. So ten
+shapes and a colour for the season make a wood that is a wood from every side. From afar `Sprite.afar` thins it, as it does pictures.
 
 If your shapes need more than Life's shaders have, crops that sway or glass, give `Shapes.shader` and `Shapes.cut` your own.
 Begin with copies of `shapes.wgsl` and `shapes_cut.wgsl`; who is drawn when, and with what, stays Life's.

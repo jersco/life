@@ -8,6 +8,8 @@ pub struct Shapes {
     /// The file each is in, under `assets/`, without its end: `.0` from near and `.1` from far, each its corners (`.v`) and
     /// its triangles (`.i`).
     names: Vec<str> = []
+    /// From how large on each of its files is drawn but the last: `Shapes.levels`.
+    from: Vec<Vec<f32>> = []
     /// One of a shape's own units is as long as a tile of the ground: that many points of the world from corner to corner.
     pub tile: f32 = 48.0
     /// Shaders of your own for them: one that leaves no pixel out, and one that cuts them open and fades them. They are given
@@ -39,8 +41,21 @@ pub fn Shapes.shape(mut s: Shapes, cut: life.Cut, file: str, red: bool = false) 
     let at: Option<u64> = .None
     for i in 0..s.names.len() { if s.names[i] == file { at = .Some(i) } }
     let n = at ?? s.names.len()
-    if at is .None { s.names.push(file.clone()) }
+    if at is .None { s.names.push(file.clone()); s.from.push([NEAR]) }
     s.cuts.push((life.key_of(cut), n.to_u32() + (if red { RED } else { 0u32 })))
+}
+
+/// The shape in `file` has a file more than `from` has numbers, `.0`, `.1` and so on: each is drawn seen as large as its number
+/// or larger, the last from farther off than all. Of what there are thousands of, a wood, few triangles are enough from afar.
+pub fn Shapes.levels(mut s: Shapes, file: str, from: Vec<f32>) {
+    for i in 0..s.names.len() { if s.names[i] == file { s.from[i] = from.clone() } }
+}
+
+/// Which file of the `i`th shape is drawn at a scale.
+priv fn Shapes.level(s: Shapes, i: u64, scale: f32) -> u64 {
+    let n = 0u64
+    for f in s.from[i] { if scale < f { n += 1u64 } }
+    n
 }
 
 /// The cut is the cloth of the shape given before it; or it is its lit windows.
@@ -66,7 +81,9 @@ pub fn Shapes.of(s: Shapes, cut: life.Cut) -> Option<u32> {
 @derive(Copy)
 struct Stands { shape: u32, sprite: u32, own: ui.Color }
 
-/// From how large on the near shapes are drawn.
+/// Where among the numbers the shader finds how far off the land is made for: `more.x`.
+priv const MADE_FOR: u64 = 184u64
+/// From how large on the first of a shape's two files is drawn, if nothing else is said.
 priv const NEAR: f32 = 0.8
 
 priv fn halved(c: f32) -> f32 { std.num.min<f32>(c * 0.5, 1.0) }
@@ -77,17 +94,19 @@ fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left
     let t = s.tint
     out.push_u32_le(life.bytes_of_color(ui.Color { r: life.halved(t.r), g: life.halved(t.g), b: life.halved(t.b), a: t.a * left }))
     out.push_u32_le(life.bytes_of_color(ui.Color { a: std.num.min<f32>(s.dark / 2.5, 1.0), ..own }))
-    let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y) } }
-    for x in [if red { 1.0f32 } else { 0.0f32 }, answers, across, down] { out.push_u32_le(x.to_bits()) }
+    let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y) } }
+    // What sways is grown, and may be left out from afar: leaves.part.wgsl.
+    let kind: f32 = if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
+    for x in [kind, answers, across, down] { out.push_u32_le(x.to_bits()) }
 }
 
 /// The records of what is to be drawn, by shape: what is whole, what may be cut open or comes apart, and what is faded.
-/// `has` says which stand anywhere on the land.
-struct Piles { whole: Vec<Vec<u8>> = [], cut: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [], has: Vec<bool> = [] }
+/// `has` says which stand anywhere on the land, `far` how far off it is made for (`Show.far`).
+struct Piles { whole: Vec<Vec<u8>> = [], cut: Vec<Vec<u8>> = [], faded: Vec<Vec<u8>> = [], has: Vec<bool> = [], far: f32 = 1.0 }
 
-fn Piles.new(s: Shapes) -> Piles {
+fn Piles.new(s: Shapes, far: f32 = 1.0) -> Piles {
     let n = s.names.len()
-    Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), has: Vec.filled<bool>(n, false) }
+    Piles { whole: life.piles_of(n), cut: life.piles_of(n), faded: life.piles_of(n), has: Vec.filled<bool>(n, false), far }
 }
 
 /// See `life.paired`.
@@ -109,7 +128,7 @@ enum As { Shape(Stands), Cloth, Nothing, Picture }
 
 /// What the `i`th sprite of a world is drawn as.
 fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
-    if sp.sways || sp.shadow { return .Picture }
+    if sp.shadow { return .Picture }
     let .Some(what) = s.of(sp.cut) else { return .Picture }
     if what == CLOTH { return .Cloth }
     if what == WINDOWS { return .Nothing }
@@ -121,27 +140,29 @@ fn stands_for(s: Shapes, sp: life.Sprite, i: u64) -> As {
 /// stand anywhere on the land (`has`) both ways.
 fn shape_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>, cut: bool) {
     for i in 0..s.names.len() {
-        let near = scale >= NEAR && (p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64)
+        let some = p.whole[i].len() > 0u64 || p.cut[i].len() > 0u64 || p.faded[i].len() > 0u64
+        let level = if some || p.has[i] { s.level(i, scale) } else { s.from[i].len() }
         if cut {
             // The first is always there, so that its shader is ready before somebody goes behind a house.
-            if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, near, ui.Kept.of(p.cut[i].view_of()), numbers, true)) }
+            if i == 0u64 || p.cut[i].len() > 0u64 { draws.push(shape_draw(s, i, level, ui.Kept.of(p.cut[i].view_of()), numbers, true, p.far)) }
             continue
         }
         // A file that no draw names is forgotten, and has to come again.
-        if near || p.has[i] { draws.push(shape_draw(s, i, !near, ui.Kept {}, numbers, false)) }
-        draws.push(shape_draw(s, i, near, ui.Kept.of(p.whole[i].view_of()), numbers, false))
+        // All of them stay: what has just turned out of view is back in it a moment later.
+        if some || p.has[i] { for other in 0..s.from[i].len() + 1u64 { if other != level { draws.push(shape_draw(s, i, other, ui.Kept {}, numbers, false, p.far)) } } }
+        draws.push(shape_draw(s, i, level, ui.Kept.of(p.whole[i].view_of()), numbers, false, p.far))
     }
 }
 
 /// The same of what is faded.
 fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, scale: f32, numbers: Vec<f32>) {
-    for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, scale >= NEAR, ui.Kept.of(p.faded[i].view_of()), numbers, true)) } }
+    for i in 0..s.names.len() { if p.faded[i].len() > 0u64 { draws.push(shape_draw(s, i, s.level(i, scale), ui.Kept.of(p.faded[i].view_of()), numbers, true, p.far)) } }
 }
 
-fn shape_draw(s: Shapes, i: u64, near: bool, move records: ui.Kept, numbers: Vec<f32>, cut: bool) -> ui.Draw {
+fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, far: f32) -> ui.Draw {
     let own = life.own_numbers(numbers, ui.Kept.len(records) > 0u64)
-    if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile }
-    let file = "${s.names[i]}.${if near { 0u64 } else { 1u64 }}"
+    if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile; own[MADE_FOR] = far }
+    let file = "${s.names[i]}.$level"
     ui.Draw {
         shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
         textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: true, blend: cut

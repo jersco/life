@@ -241,6 +241,16 @@ test "a shape is drawn first when it is whole, and after the ground when it is f
     assert p.whole[0u64].len() == 56u64 && p.faded[0u64].len() == 56u64 && p.cut[0u64].len() == 112u64
 }
 
+test "what sways and has a shape is told how it is seen from afar" {
+    for (afar, kind) in [(life.Afar.Grows, 2.0f32), (life.Afar.Goes, 3.0f32), (life.Afar.Stays, 4.0f32)] {
+        let out: Vec<u8> = []
+        life.shape_record(mut out, life.Sprite { cut: tree(), x: 1.0, y: 2.0, sways: true, afar }, ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, false, 1.0)
+        assert out.len() == 56u64
+        let bits = kind.to_bits()
+        for i in 0..4u64 { assert out[40u64 + i].to_u32() == (bits >> (i.to_u32() * 8u32)) & 255u32 }
+    }
+}
+
 priv const PAINTED: u64 = 48u64
 
 /// The draws of one turn for a crowd with a shadow of its own and one without.
