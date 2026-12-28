@@ -55,3 +55,9 @@ fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
     }
     ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), numbers: light.numbers(), sheer: true }
 }
+
+/// A box that shows `flares` in a world `wide` by `high` under `camera`, for what flies over a picture. It takes no taps.
+/// `tilted` says that `camera` is a land's (`life.eye`).
+pub fn flares<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, list: Vec<life.Flare>, wide: f32, high: f32, camera: ui.Zoom, light: life.Sky = life.Sky {}, tilted: bool = false) {
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [life.flares_draw(list, light)], camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false })
+}
