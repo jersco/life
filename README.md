@@ -10,7 +10,7 @@ It is young. Today it has these things:
 - `life.Sky`: the light of an hour, for all of it at once: sun or moon, the open sky, haze, snow, lit windows, lamps, and how
   bleak the land is (what `how[3]` has over 1): greens and seas turn to ash and lead, red and strong blue stay.
 - `life.Shapes`: buildings in three dimensions in place of their pictures. They can be put together piece by piece, come
-  apart or sink.
+  apart, sink or break.
 - `life.Crowd` and `life.Figure`: people, herds and heroes, bent by shaders of your own. Life says where they are, how
   far through a step, and which are in view.
 - `life.Gait`: a game may decide what happens ten or twenty times a second; this makes smooth steps, blows and turns of it.
@@ -19,8 +19,10 @@ It is young. Today it has these things:
 - `life.Ground`: ground too large to make at once, in pieces made where the eye goes and let go behind it, coarser from afar.
 - `life.clouds`: clouds over what nobody has seen, a few that drift over the rest, and mist.
 - `life.veil`: a veil over a land that is lifted where it is told, over time: dark mist where nothing is known, a cold dim wash where it is known but not watched now, and clear where it is watched.
-- `life.Flame`: fires, from a torch to a house, with their smoke and sparks, worked out and not painted (`Show.flames`).
-- `life.Flare`: light that is thrown, laid and raised: bolts that burst, domes, circles and wisps, the way of an edge (`Flare.sweep`), a shock over the ground, drops, fury and the embers of a fire, once or again and again by the clock (`Show.flares`; `life.flares` over a picture).
+- `life.Flame`: fires, from a torch to a house: real fire leafed through from a picture book, each at a pace of its own,
+  with smoke and sparks worked out about it (`Show.flames`; `life.fires` over a picture).
+- `life.Flare`: what is thrown, laid and raised, once or again and again by the clock: fire, arrows, blood and dust, spells
+  and life bars (`Show.flares`; `life.flares` over a picture).
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.ways`: the easiest way round water, cliffs and buildings, in few straight legs: a package of its own that needs
   neither Vein nor a screen, so that a server may have it too.
@@ -268,6 +270,46 @@ A part uses what your shader declares, and has no others in it: take those it ne
 
 Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last three.
 
+## Flares
+
+A `life.Flare` is one thing at a place for a while, and `life.Glare` says of what. `from` is when it begins by the door's clock,
+`every` how often it comes again, `secs` how long it lasts; `size`, `tint` and `spread` say how large, what colour, and one thing
+that differs from kind to kind (`flares.blood` has all of them).
+
+```blood
+show.flares = [life.Flare { glare: .Blaze, x, y, size: 90.0, from: now, secs: 2.9, seed: 3.0 }]
+```
+
+- **Light:** `Bolt`, `Dome`, `Circle`, `Wisps`, `Sweep` (the way of an edge), `Shock`, `Fury`, `Orb`, `Stroke` (lightning), `Flash`.
+- **Fire:** `Blaze`, a burst that climbs into black smoke; `Burn`, a fire that is left behind, burns for `secs` and goes out;
+  `Embers`; `Comet`, something on fire that comes from its other place.
+- **What flies and falls:** `Arrow`, which flies high and sticks; `Shaft`, one whose head is where you say; `Spray` and `Drop`,
+  drops and splinters; `Puff`, dust or smoke; `Pool`, which spreads on the ground.
+- **Spells:** `Wraith`, a spirit that goes to its other place; `Mark`, frost or a burn that grows on the ground; `Ice`, spikes that
+  shoot up.
+- **`Gauge`:** how much is left of somebody, as a bar.
+
+A `Shaft`, a `Comet` and a `Drop` are said anew for each picture (`life.Live`), for whoever throws them knows where they are.
+
+Fire and spells are leafed through from picture books that come with the package, `assets/{flame,burst,arcana,ice}.webp`. They
+are worked out with [Bloodshot](https://github.com/jersco/bloodshot), real gas burnt in a box for the fire, and are made again
+with `node scripts/burn.mjs` and `node scripts/arcana.mjs` (their first lines say what they need). A leaf of fire keeps no colours
+but how hot, how lit and how thick it is, so that the light of the hour lies on it.
+
+## What breaks
+
+A sprite with a shape whose `answers` is `.Breaks(was, is, high)` is broken: `was` of it was gone and `is` is gone `spread` seconds
+after `begun`, `high` tiles tall. From 0 to 1 it loses blocks from the top down and one looks into its insides; from 1 to 2 what is
+left falls in. With `glows` what is of wood smoulders along its edges. What flies off it is yours to throw.
+
+```blood
+s.world.sprites[i].answers = .Breaks(0.3, 0.6, 2.0)
+s.world.sprites[i].begun = (now % 3600.0).to_f32()
+shapes.blocks = [3u32, 4u32]   // which of the stuffs are laid of stone: those break in blocks, the others splinter
+```
+
+A wall of stone, under 2.2 tiles high, is masonry all through, and its crest is ragged: nothing hangs in the air.
+
 ## A shape's file
 
 `shapes.shape(cut, "hut")` draws `assets/hut.0.v` and `hut.0.i` from near, and `hut.1.v`, `hut.1.i` from far, wherever a
@@ -288,7 +330,8 @@ The `.i` file is its triangles, three u16 each, anticlockwise from outside. The 
 each place is in the alpha.
 
 What a shape does is a matter of its sprite: `moves` takes its pieces together or apart, and `answers` is for a hand. It
-`.Gives` when it is touched, `.Pops` when it is done, `.Shakes` for no, `.Comes(x, y)` from there while it is carried, and `.Falls(x, y)` that way when it is felled:
+`.Gives` when it is touched, `.Pops` when it is done, `.Shakes` for no, `.Comes(x, y)` from there while it is carried, `.Falls(x, y)` that way when it is felled, and `.Breaks(…)`
+(below):
 
 ```blood
 .Tapped(tap) => if tap.sprite is .Some(i) { s.world.sprites[i].begun = (tap.time % 3600.0).to_f32(); s.world.sprites[i].answers = .Gives }
@@ -340,7 +383,17 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
   land with `Show.live`, and in `fn frame` call `life.frame_live(mut f, put, more)`: `more` is given a `life.Live` and adds
   records to `people`, flares to `flares`, and to `figures` where those of `Show.figures` with the same `tag` are now. What
   stands need not be drawn anew for it. `life.go_on(mut bodies, wants, secs, blocks)` moves such a crowd: each `life.Body`
-  gathers pace toward where it wants to go, pushes past the others and slides along the squares of `life.Blocks`.
+  gathers pace toward where it wants to go, pushes past the others (the lighter by `weight` gives more) and slides along the
+  squares of `life.Blocks` and round its `posts`, round things such as trunks.
+- **The way round** for such a one: `blocks.ways(x, y)` finds all the ways from a place at once, for as many places as they are
+  asked of after.
+
+```blood
+let ways = blocks.ways(x, y)
+if ways.long(blocks, foe_x, foe_y) is .Some(far) { … }          // how far it is, or none when no way leads there
+let (ax, ay) = ways.first(blocks, foe_x, foe_y, body.wide)     // where to head now: as far along as one can go straight
+if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether somebody so wide can go straight
+```
 
 A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
 lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
