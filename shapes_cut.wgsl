@@ -39,6 +39,35 @@ fn in_blocks(what: u32) -> bool {
     return ((u32(numbers.blocks[what / 24u] + 0.5) >> (what % 24u)) & 1u) != 0u;
 }
 
+// Whether it is a wall of stone, which fills its tile and is masonry all through: no higher than this, in tiles.
+const WALL_HIGH: f32 = 2.2;
+const WALL_HALF: f32 = 0.46;
+const COURSE: vec3<f32> = vec3<f32>(0.15, 0.15, 0.115);
+fn walled(v: Varying) -> bool { return in_blocks(v.what.x) && f32((v.what.w >> 18u) & 63u) / 8.0 < WALL_HIGH; }
+
+// How high a broken wall still stands over a place of its tile: bitten deepest in the middle, ragged all along. All that
+// is over that has fallen and all that is under it stands, so that nothing hangs in the air.
+fn crest(at: vec2<f32>, gone: f32, which: f32, high: f32, fallen: bool) -> f32 {
+    let p = at * 3.1 + which * 0.37;
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let wave = mix(mix(dice3(vec3<f32>(i, which)), dice3(vec3<f32>(i + vec2<f32>(1.0, 0.0), which)), u.x), mix(dice3(vec3<f32>(i + vec2<f32>(0.0, 1.0), which)), dice3(vec3<f32>(i + vec2<f32>(1.0, 1.0), which)), u.x), u.y);
+    let bite = 1.0 - smoothstep(0.06, 0.60, length(at));
+    let most = min(gone, 1.0);
+    let ruin = select(clamp((gone - 1.0) * 1.6, 0.0, 1.0), 0.0, fallen);
+    return high * (1.05 - pow(most, 0.88) * (0.40 + 0.30 * bite + 0.42 * wave) - 0.16 * ruin * (0.6 + wave));
+}
+
+// The same for one block of it: how much wall is left over that, as a share of its height.
+fn bears(at: vec3<f32>, gone: f32, which: f32, high: f32, fallen: bool) -> f32 {
+    let row = floor(at.z / COURSE.z);
+    let slip = 0.5 * (row - 2.0 * floor(row * 0.5));
+    let cell = floor(at.xy / COURSE.xy + slip);
+    let own_ = dice3(vec3<f32>(cell, row) + which) - 0.5;
+    return (crest((cell + 0.5 - slip) * COURSE.xy, gone, which, high, fallen) + 0.16 * own_ * min(gone * 4.0, 1.0) - (row + 0.5) * COURSE.z) / high;
+}
+
 // How long a place of a breaking shape lasts: less than 0 when it is gone, and how far from what is gone else. It goes in
 // blocks, laid as masons lay them, or in splinters where it is of wood.
 //
@@ -50,6 +79,7 @@ fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
     let high = f32((v.what.w >> 18u) & 63u) / 8.0;
     let fallen = ((v.what.w >> 24u) & 1u) != 0u;
     let stone = in_blocks(v.what.x);
+    if (walled(v)) { return select(bears(at, gone, which, high, fallen), 1.0, gone <= 0.0); }
     let block = select(vec3<f32>(0.075, 0.075, 0.26), vec3<f32>(0.21, 0.21, 0.115), stone);
     var q = at / block;
     let row = floor(q.z);
@@ -58,7 +88,8 @@ fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
     let cell = floor(q);
     let mid = (cell + 0.5) * block;
     let up = clamp(mid.z / high, 0.0, 1.0);
-    let lump = clamp((lumps(mid * 2.3 + which * 0.37) - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    // It differs along the wall far more than up it: what is above goes before what bears it, and nothing hangs in the air.
+    let lump = clamp((lumps(mid * vec3<f32>(2.3, 2.3, 0.55) + which * 0.37) - 0.5) * 1.5 + 0.5, 0.0, 1.0);
     let own_ = dice3(cell + which) - 0.5;
     // Before it falls in at most the greater half goes; then the walls down to their stumps.
     // Deepest in the middle of a section, so that a wall is bitten into and not planed off.
@@ -66,7 +97,7 @@ fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
     let level = pow(min(gone, 1.0), 0.80) * select(0.68, 0.82, stone) * bite + select(select(0.34, 0.22, stone) * clamp((gone - 1.0) * 1.6, 0.0, 1.0), 0.0, fallen);
     // Of the crown nothing is left hanging over what has gone from under it.
     let crown = 0.30 * smoothstep(0.74, 0.90, up) * smoothstep(0.40, 0.80, gone);
-    return 0.50 * (1.0 - up) + 0.50 * lump + 0.13 * own_ + 0.02 - crown - level + deep * select(0.95, 1.35, stone) * (1.0 - 0.72 * smoothstep(0.35, 0.95, up));
+    return 0.62 * (1.0 - up) + 0.40 * lump + 0.10 * own_ + 0.02 - crown - level + deep * select(0.95, 1.35, stone) * (1.0 - 0.72 * smoothstep(0.35, 0.95, up));
 }
 
 // Where the look through a hole comes upon what still stands inside: its place, and how deep that lies, or less than 0.
@@ -74,6 +105,23 @@ const INTO: i32 = 9;
 const PACE_IN: f32 = 0.050;
 fn within(v: Varying) -> vec4<f32> {
     let along = -to_eye();
+    if (walled(v)) {
+        for (var k = 1; k <= 16; k++) {
+            let deep = f32(k) * 0.070;
+            let at = v.world + along * deep;
+            if (max(abs(at.x), abs(at.y)) > WALL_HALF || at.z <= 0.0) { break; }
+            if (lasts(v, at, deep) < 0.0) { continue; }
+            // Back to where it was struck, between this step and the last.
+            var near = deep - 0.070;
+            var far = deep;
+            for (var n = 0; n < 5; n++) {
+                let mid = 0.5 * (near + far);
+                if (lasts(v, v.world + along * mid, mid) >= 0.0) { far = mid; } else { near = mid; }
+            }
+            return vec4<f32>(v.world + along * far, min(far, f32(INTO) * PACE_IN) * 0.5);
+        }
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
     for (var k = 1; k <= INTO; k++) {
         let deep = f32(k) * PACE_IN;
         let at = v.world + along * deep;
@@ -99,7 +147,7 @@ fn cored(seen: Varying, hit: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f
     // Dark in the joints between them.
     let in_ = abs(fract(hit.xyz / size + 0.35 * lumps(hit.xyz * 6.0)) - 0.5);
     let joint = 1.0 - smoothstep(0.36, 0.50, max(in_.z, max(in_.x, in_.y) - 0.04));
-    return vec4<f32>(c.rgb * (0.62 + 0.55 * joint) * (1.05 + 0.6 * some.z) * select(vec3<f32>(0.70, 0.62, 0.55), vec3<f32>(0.72, 0.73, 0.74), stone), c.a);
+    return vec4<f32>(c.rgb * (0.62 + 0.55 * joint) * (1.05 + 0.6 * some.z) * select(1.0, 1.20, walled(v)) * select(vec3<f32>(0.70, 0.62, 0.55), vec3<f32>(0.72, 0.73, 0.74), stone), c.a);
 }
 
 // What is broken is dark along its edges, and what is of wood glows there where much of it is gone; its insides are dark.
@@ -144,9 +192,11 @@ fn fs(seen: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     if (left_ < 0.995 && sieve(v.position.xy) >= left_) { discard; }
     if ((v.what.w & 2u) == 0u) { return painted(v, dx, dy, wx, wy); }
     let left = lasts(v, v.world, 0.0);
+    // A wall is full: one never looks at its skin from within.
+    if (!front && walled(v)) { discard; }
     if (left < 0.0) {
         // Of what is falling in nothing is left between its blocks.
-        if (!front || ((v.what.w >> 24u) & 1u) != 0u) { discard; }
+        if (!front || (((v.what.w >> 24u) & 1u) != 0u && !walled(v))) { discard; }
         let hit = within(v);
         if (hit.w < 0.0) { discard; }
         return cored(v, hit, dx, dy, wx, wy);
