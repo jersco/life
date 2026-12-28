@@ -377,6 +377,19 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         from_ = clamp(from_ + vec2<f32>(x - was, -0.42 * more_ * (was - x * x / wide)) * v.j2.x, v.bounds.xy, v.bounds.zw);
     }
     var small = textureSampleGrad(sheet, door_edge, from_ / numbers.sheet.xy, dpdx(v.uv.xy) / numbers.sheet.xy, dpdy(v.uv.xy) / numbers.sheet.xy);
+    // Smaller than it is painted, a thin line that moves would fall between the pixels: four places of each are read. Not of
+    // trees, which are many and stand still.
+    let x_ = dpdx(v.uv.xy) * 0.25;
+    let y_ = dpdy(v.uv.xy) * 0.25;
+    if (!long_ && v.light.w < 0.9 && v.who.w <= 0.0) {
+        var all = vec4<f32>(0.0);
+        for (var k = 0; k < 4; k++) {
+            let on_ = clamp(from_ + x_ * f32(k % 2 * 2 - 1) + y_ * f32(k / 2 * 2 - 1), v.bounds.xy, v.bounds.zw);
+            let one = textureSampleLevel(sheet, door_edge, on_ / numbers.sheet.xy, 0.0);
+            all += vec4<f32>(one.rgb * one.a, one.a) * 0.25;
+        }
+        small = vec4<f32>(all.rgb / max(all.a, 0.001), all.a);
+    }
     // Half of every tree's square is air: said as soon as its one picture is read, or after a long shadow's others.
     if (!long_) {
         if (small.a <= 0.004) { discard; }
