@@ -265,8 +265,8 @@ A part uses what your shader declares, and has no others in it: take those it ne
 
 | Part | Gives you | Needs |
 | --- | --- | --- |
-| `light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | numbers that begin with `sun, sky, ground, haze, how` (five `vec4<f32>`) |
-| `lamps` | `lamplight(place)`: what they throw there | `numbers.lamps`, and your `lamps_now()`: how dark it is and how many are lit |
+| `light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | numbers that begin with `sun, sky, ground, haze, how, mood` (six `vec4<f32>`) |
+| `lamps` | `lamplight(place)`: what they throw there; under a `Sky.mood`, `lamps_on(place, high, normal, narrow)`: what falls on a side that faces somewhere, and its glint; `lamps_from(place)`: which way somebody's shadow falls | the light, `numbers.lamps`, `numbers.stands`, `numbers.hides`, and your `lamps_now()`: how dark it is and how many are lit |
 | `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
 | `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
 | `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps, the leaves and the crops |
@@ -444,8 +444,8 @@ if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether some
 - **How somebody of such a crowd wants to go:** `life.arrives(from, to, pace, stop)` slows them down at the end of their way, and
   `life.goes_past(bodies, i, want, but, side)` gives them a step to the side in time where another is in the way.
 
-A crowd's shader has these numbers: the five of the light; wide and high of the sheet, how dark it is, how many lamps; 40
-lamps (place, reach, strength); how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
+A crowd's shader has these numbers: the six of the light; wide and high of the sheet, how dark it is, how many lamps; 40
+lamps (place, reach, strength); 24 bulks that hide them and 10 `vec4<f32>` that say which hide which lamp; 4 for lamps that are carried; 1 and 144 for which lamps reach which patch; how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
 
 ## Ways, ranks and turns
 
@@ -489,8 +489,19 @@ seen through: water and soft edges, shadows, whatever is faded, pictures. You ne
 
 A `life.Mesh` whose pieces you number yourself is painted in the order of their numbers, as it always was.
 
+## A mood
+
+`Sky.mood` turns the light of an hour into that of a dark tale: every lamp stands somewhere, so that stones and walls are lit from its
+side and glint where they are wet, houses (`Lamps.bulks`) throw shadows, fog lies on the ground and glows about the lamps,
+shafts (`Show.shafts`) come down, and the picture runs from teal darks to orange lights. `Paint.gleams` says what gleams, and
+the alpha of a texture how high each place of it is. The first eight lamps may be carried (`Lamp.goes_x`), and their light goes along; one that is `thrown` flares up where it lands.
+Its last number is 1 for lamps in every pixel and 0 for a weaker machine, where the corners of the ground ask them.
+
 ## Coming from 0.7
 
+- Shaders of your own that take `light` have one number more after `how`: `mood: vec4<f32>`; those that take `lamps` have
+  `stands: array<vec4<f32>, 24>`, `hides: array<vec4<f32>, 10>`, `carried: array<vec4<f32>, 8>`, `grid: vec4<f32>` and
+  `near: array<vec4<f32>, 144>` (which lamps reach which patch of the land) after `lamps`.
 - The marks `// ---- The light:` … `// ---- End of the light.` with what stands between them become
   `#include "life/light.part.wgsl"`, and so with the other parts; `shapes` no longer has the light and the lamps in it.
   `scripts/parts.mjs` is gone. A part of your own is a file `NAME.part.wgsl` beside your shaders.

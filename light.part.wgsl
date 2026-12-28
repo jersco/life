@@ -4,6 +4,12 @@ const NIGHT_BLUE: f32 = 0.62; // 0..1 how far colour is lost in the dark
 const CONTRAST: f32 = 0.14; // 0.02..0.4 how much light white takes
 const BLEAK_ASH: f32 = 0.62; // 0..1 how much of its colour a bleak land loses
 const BLEAK_DEPTH: f32 = 0.030; // 0..0.1 how black its shadows are
+// What a mood (`Sky.mood`) does to a picture: its darks go to teal and its lights to orange, along a steeper curve.
+const MOOD_DARKS: vec3<f32> = vec3<f32>(0.72, 1.03, 1.08);
+const MOOD_LIGHTS: vec3<f32> = vec3<f32>(1.05, 1.00, 0.90);
+const MOOD_BLUE: vec3<f32> = vec3<f32>(0.66, 1.02, 1.12); // how the dark is seen in it
+const MOOD_CURVE: f32 = 0.42; // 0..1
+const MOOD_LIFT: f32 = 0.9; // 0..3 how much more is seen of what no lamp reaches, so that it can be read on a small screen
 // Toward the sun. x and y run along the tiles, both toward whoever looks; z is up. It comes from the left and from this side.
 fn to_sun() -> vec3<f32> { return normalize(vec3<f32>(-0.28, 0.96, max(numbers.sun.w, 0.02))); }
 
@@ -25,15 +31,21 @@ fn bleak(c: vec3<f32>, much: f32) -> vec3<f32> {
 
 // Amounts of light as a screen shows them: bright things run softly into white, and in the dark the eye loses hue and sees blue.
 fn as_seen(light_: vec3<f32>) -> vec3<f32> {
-    let open = light_ * EYE_OPEN;
+    let least = 1.0 - smoothstep(0.0, 0.14, dot(light_, vec3<f32>(0.25, 0.60, 0.15)));
+    let open = light_ * (EYE_OPEN + numbers.mood.x * MOOD_LIFT * least);
     let much = dot(open, vec3<f32>(0.25, 0.60, 0.15));
     let light = bleak(open, much);
     let blind = NIGHT_BLUE * numbers.sky.w * (1.0 - smoothstep(0.03, 0.30, much));
-    let x = mix(light, much * vec3<f32>(0.66, 0.96, 1.42), blind);
+    let mood = numbers.mood.x;
+    let x = mix(light, much * mix(vec3<f32>(0.66, 0.96, 1.42), MOOD_BLUE, mood), blind);
     let y = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + CONTRAST), vec3<f32>(0.0), vec3<f32>(1.0));
     // y to the power of 1/2.2, to half a step of a screen's 255, with two roots in place of a logarithm.
     let r = sqrt(y);
-    return r * 1.00482314 + sqrt(r) * 0.0712908 - y * 0.07790138;
+    let seen = r * 1.00482314 + sqrt(r) * 0.0712908 - y * 0.07790138;
+    if (mood <= 0.0) { return seen; }
+    let glow = dot(seen, vec3<f32>(0.25, 0.60, 0.15));
+    let toned = clamp(seen * mix(MOOD_DARKS, MOOD_LIGHTS, smoothstep(0.12, 0.62, glow)), vec3<f32>(0.0), vec3<f32>(1.0));
+    return mix(seen, mix(toned, toned * toned * (3.0 - 2.0 * toned), MOOD_CURVE), mood);
 }
 
 // What was painted, as amounts of light: to the power of 2.2, to a fifth of a step of a screen's 255.

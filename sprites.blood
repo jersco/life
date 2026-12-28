@@ -156,19 +156,94 @@ pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32), 
 
 /// A light on the ground at `x`, `y`: how far it reaches, in the world's points, and how strong it is, about 1.
 @derive(Copy)
-pub struct Lamp { pub x: f32, pub y: f32, pub reach: f32, pub strong: f32 = 1.0 }
+pub struct Lamp { pub x: f32, pub y: f32, pub reach: f32, pub strong: f32 = 1.0, pub lift: f32 = 0.0
+    /// Somebody carries it: how far it goes in a second, from when on the engine's clock, and for how long at most. Only
+    /// the first eight lamps of a world are carried. One that is `thrown` flares up when the time is over, and goes out.
+    pub goes_x: f32 = 0.0, pub goes_y: f32 = 0.0, pub from: f64 = 0.0, pub secs: f32 = 0.0, pub thrown: bool = false
+}
+
+/// Something the light of lamps does not go through, a house: its middle, and how far it reaches along the tiles from
+/// there, in the world's points as they lie on the ground, `wide` down to the right and `deep` down to the left.
+@derive(Copy)
+pub struct Bulk { pub x: f32, pub y: f32, pub wide: f32, pub deep: f32 }
 
 /// The lights of a world. The first 40 are lit.
 pub struct Lamps {
     pub all: Vec<life.Lamp> = []
     /// How much they show, 0 by day to 1 by night.
     pub night: f32 = 0.0
+    /// What throws shadows in their light under a `Sky.mood`: the first 24, so give those nearest to the eye.
+    pub bulks: Vec<life.Bulk> = []
 }
 
 /// As many as `sprites.wgsl` and `surface.wgsl` have room for.
 priv const LAMPS: u64 = 40u64
+priv const BULKS: u64 = 24u64
+/// How many of the lamps may be carried.
+priv const CARRIED: u64 = 8u64
+/// The land about the lamps in so many patches each way, and how many lamps are kept for one: `lamps_near` in lamps.part.wgsl.
+priv const PATCHES: u64 = 12u64
+priv const FOR_ONE: u64 = 16u64
+/// How many numbers `lamp_numbers` gives: two, four for each lamp, four for each bulk, one for each lamp again, four for
+/// each that may be carried, where the patches lie, and four for each of them.
+pub const LAMP_NUMBERS: u64 = 2u64 + LAMPS * 5u64 + BULKS * 4u64 + CARRIED * 4u64 + 4u64 + PATCHES * PATCHES * 4u64
 
-/// The lamps as the shaders take them: how dark it is and how many there are, and then each of them.
+/// From where to where a bulk is along the tiles, as `along` in lamps.part.wgsl has it.
+priv fn Bulk.sides(b: Bulk) -> [f32; 4] {
+    let (x, y) = ((b.x + 2.0 * b.y) * 0.70710678, (2.0 * b.y - b.x) * 0.70710678)
+    [x - b.wide, y - b.deep, x + b.wide, y + b.deep]
+}
+
+/// Which of the bulks stand in the light of `l`, a bit for each: those within its reach that it does not stand in itself.
+priv fn hidden_by(l: life.Lamp, sides: Vec<[f32; 4]>) -> u32 {
+    let bits = 0u32
+    let (x, y) = ((l.x + 2.0 * l.y) * 0.70710678, (2.0 * l.y - l.x) * 0.70710678)
+    for k in 0..sides.len() {
+        let s = sides[k]
+        let (dx, dy) = (std.num.max<f32>(std.num.max<f32>(s[0u64] - x, x - s[2u64]), 0.0), std.num.max<f32>(std.num.max<f32>(s[1u64] - y, y - s[3u64]), 0.0))
+        let far = dx * dx + dy * dy
+        if far > 0.0 && far < l.reach * l.reach { bits = bits | (1u32 << k.to_u32()) }
+    }
+    bits
+}
+
+/// How far to both sides, and up and down, a lamp throws any light, wherever it is carried.
+priv fn Lamp.about(l: life.Lamp) -> [f32; 4] {
+    let (dx, dy) = (l.goes_x * l.secs, l.goes_y * l.secs)
+    [l.x - l.reach + std.num.min<f32>(dx, 0.0), l.y - l.reach * 0.5 + std.num.min<f32>(dy, 0.0), l.x + l.reach + std.num.max<f32>(dx, 0.0), l.y + l.reach * 0.5 + std.num.max<f32>(dy, 0.0)]
+}
+
+/// Which patch a place falls in, one way.
+priv fn patch(v: f32, from: f32, per: f32) -> u64 { std.num.min<u64>(std.num.max<f32>((v - from) * per, 0.0).to_u64(), PATCHES - 1u64) }
+
+/// Which lamps reach which patch of the land, so that a pixel asks those alone: where the patches lie and how many there
+/// are to a point, then for each its lamps, counted from 1, four to a number.
+priv fn patches(mut out: Vec<f32>, lamps: Vec<life.Lamp>) {
+    if lamps.len() == 0u64 { for _ in 0..4u64 + PATCHES * PATCHES * 4u64 { out.push(0.0) }; return }
+    let areas: Vec<[f32; 4]> = [l.about() for l in lamps]
+    let all = areas[0u64]
+    for a in areas { all = [std.num.min<f32>(all[0u64], a[0u64]), std.num.min<f32>(all[1u64], a[1u64]), std.num.max<f32>(all[2u64], a[2u64]), std.num.max<f32>(all[3u64], a[3u64])] }
+    let (to_x, to_y) = (PATCHES.to_f32() / std.num.max<f32>(all[2u64] - all[0u64], 1.0), PATCHES.to_f32() / std.num.max<f32>(all[3u64] - all[1u64], 1.0))
+    for x in [all[0u64], all[1u64], to_x, to_y] { out.push(x) }
+    let kept: Vec<u32> = [0u32 for _ in 0..PATCHES * PATCHES * 4u64]
+    let many: Vec<u64> = [0u64 for _ in 0..PATCHES * PATCHES]
+    for i in 0..areas.len() {
+        let a = areas[i]
+        for y in patch(a[1u64], all[1u64], to_y)..=patch(a[3u64], all[1u64], to_y) {
+            for x in patch(a[0u64], all[0u64], to_x)..=patch(a[2u64], all[0u64], to_x) {
+                let at = y * PATCHES + x
+                if many[at] == FOR_ONE { continue }
+                let k = at * 4u64 + many[at] / 4u64
+                kept[k] = kept[k] | ((i + 1u64).to_u32() << (6u64 * (many[at] % 4u64)).to_u32())
+                many[at] += 1u64
+            }
+        }
+    }
+    for x in kept { out.push(x.to_f32()) }
+}
+
+/// The lamps as the shaders take them: how dark it is and how many there are, then each of them, then what stands in
+/// their light, for each lamp which of it, how the first are carried, and which lamps reach where.
 fn lamp_numbers(mut out: Vec<f32>, lamps: life.Lamps) {
     let n = std.num.min<u64>(lamps.all.len(), LAMPS)
     out.push(lamps.night)
@@ -177,6 +252,15 @@ fn lamp_numbers(mut out: Vec<f32>, lamps: life.Lamps) {
         let l = if i < n { lamps.all[i] } else { life.Lamp { x: 0.0, y: 0.0, reach: 1.0, strong: 0.0 } }
         for x in [l.x, l.y, l.reach, l.strong] { out.push(x) }
     }
+    let sides: Vec<[f32; 4]> = [lamps.bulks[k].sides() for k in 0..std.num.min<u64>(lamps.bulks.len(), BULKS)]
+    for k in 0..BULKS { for i in 0..4u64 { out.push(if k < sides.len() { sides[k][i] } else { 0.0f32 }) } }
+    for i in 0..LAMPS { out.push(if i < n { hidden_by(lamps.all[i], sides).to_f32() } else { 0.0f32 }) }
+    for i in 0..CARRIED {
+        let l = if i < n { lamps.all[i] } else { life.Lamp { x: 0.0, y: 0.0, reach: 1.0 } }
+        // The clock of shaders goes round once an hour.
+        for x in [l.goes_x, l.goes_y, (l.from - std.f64.floor(l.from / 3600.0) * 3600.0).to_f32(), if l.thrown { 0.0 - std.num.max<f32>(l.secs, 0.01) } else { l.secs }] { out.push(x) }
+    }
+    patches(mut out, if lamps.night > 0.0 { [lamps.all[i] for i in 0..n] } else { [] })
 }
 
 /// A sprite on its way from where it stands to `to`, flipping through pieces as it goes. `life.frame` moves it, so that
@@ -1142,3 +1226,23 @@ pub fn Round.of(turn: f32) -> Round { Round { c: std.f32.cos(turn * 0.017453293)
 /// A way on the ground as it is on the screen, at the ground's own size; and back.
 pub fn Round.on(r: Round, x: f32, y: f32) -> (f32, f32) { (r.c * x - 2.0 * r.s * y, 0.5 * r.s * x + r.c * y) }
 pub fn Round.back(r: Round, x: f32, y: f32) -> (f32, f32) { (r.c * x + 2.0 * r.s * y, r.c * y - 0.5 * r.s * x) }
+
+test "a house hides from a lamp what is behind it, and not from one that stands in it" {
+    let house = life.Bulk { x: 0.0, y: 0.0, wide: 30.0, deep: 30.0 }
+    let lamps = life.Lamps { night: 1.0, all: [life.Lamp { x: 0.0, y: 40.0, reach: 100.0 }, life.Lamp { x: 2.0, y: 2.0, reach: 100.0 }, life.Lamp { x: 400.0, y: 0.0, reach: 100.0 }], bulks: [life.Bulk { x: 9000.0, y: 0.0, wide: 30.0, deep: 30.0 }, house] }
+    let out: Vec<f32> = []
+    life.lamp_numbers(mut out, lamps)
+    assert out.len() == life.LAMP_NUMBERS
+    let at = life.LAMP_NUMBERS - 4u64 - PATCHES * PATCHES * 4u64 - CARRIED * 4u64 - LAMPS
+    assert out[at] == 2.0 && out[at + 1u64] == 0.0 && out[at + 2u64] == 0.0
+}
+
+test "a patch of land knows the lamps that reach it, and no others" {
+    let lamps = life.Lamps { night: 1.0, all: [life.Lamp { x: 0.0, y: 0.0, reach: 100.0 }, life.Lamp { x: 1000.0, y: 500.0, reach: 100.0 }] }
+    let out: Vec<f32> = []
+    life.lamp_numbers(mut out, lamps)
+    let first = life.LAMP_NUMBERS - PATCHES * PATCHES * 4u64
+    assert out[first] == 1.0
+    assert out[first + PATCHES * 2u64] == 0.0
+    assert out[life.LAMP_NUMBERS - 4u64] == 2.0
+}

@@ -7,8 +7,14 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,
     sheet: vec4<f32>,             // z, w: how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
+    stands: array<vec4<f32>, 24>,
+    hides: array<vec4<f32>, 10>,
+    carried: array<vec4<f32>, 8>,
+    grid: vec4<f32>,
+    near: array<vec4<f32>, 144>,
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 
@@ -133,7 +139,9 @@ fn vs(s: Chunk, @builtin(vertex_index) i: u32) -> Varying {
     if (k == 1u) { out.edge.y = area / max(distance(p[2], p[0]), 0.001); }
     if (k == 2u) { out.edge.z = area / max(distance(p[0], p[1]), 0.001); }
     out.lamp = vec3<f32>(0.0);
-    if (numbers.sheet.w > 0.5) { out.lamp = lamplight(s.at.xy); }
+    if (numbers.sheet.w > 0.5) {
+        out.lamp = lamps_at_corner(s.at.xy, max(s.at.w, 0.0), look);
+    }
     return out;
 }
 

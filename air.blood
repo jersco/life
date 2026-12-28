@@ -1,0 +1,43 @@
+/// The air of a land in a mood (`Sky.mood`): fog on the ground, the bloom about its lamps, shafts of light, and the dark at
+/// the edge of the picture. All of it is one draw over what stands there, tested against its depth.
+namespace life
+
+/// Pale light that comes down on a place from the upper left, as through a window or a gap in the clouds.
+@derive(Copy)
+pub struct Shaft { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub wide: f32 = 26.0, pub tall: f32 = 170.0, pub strong: f32 = 1.0 }
+
+/// Into how many plates the fog of a screen is cut: lamps are asked at their corners.
+priv const FOG_ACROSS: u64 = 16u64
+priv const FOG_DOWN: u64 = 20u64
+/// How high it lies over the ground, in points: to the knee of who walks in it.
+priv const FOG_LIES: f32 = 6.0
+
+/// The records of `air.wgsl`. Fog costs the most, so it is left out where there is none.
+fn air_records(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if light.mood[2u64] > 0.0 {
+        let (wide, high) = (1.0f32 / FOG_ACROSS.to_f32(), 1.0f32 / FOG_DOWN.to_f32())
+        for j in 0..FOG_DOWN { for i in 0..FOG_ACROSS { plate(mut out, [i.to_f32() * wide, j.to_f32() * high, FOG_LIES, 0.0, wide, high, 1.0, 0.0]) } }
+    }
+    for s in shafts {
+        plate(mut out, [s.x, s.y, s.lift, 3.0, s.wide * 1.25, 0.0, s.strong, 0.0])
+        plate(mut out, [s.x, s.y, s.lift, 2.0, s.wide, s.tall, s.strong, std.f32.abs(s.x * 0.013) % 1.0])
+    }
+    if lamps.night > 0.0 { for k in 0..lamps.all.len() { let l = lamps.all[k]; plate(mut out, [l.x, l.y, l.lift + 20.0, 1.0, l.reach * 0.50, 0.0, l.strong, k.to_f32()]) } }
+    plate(mut out, [0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 1.0, 0.0])
+    out
+}
+
+priv fn plate(mut out: Vec<u8>, of: [f32; 8]) { for x in of { out.push_u32_le(x.to_bits()) } }
+
+/// Its draw, with the `numbers` that sprites are given.
+fn air_draw(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>, numbers: Vec<f32>) -> ui.Draw {
+    ui.Draw { shader: life.air_shader(), records: ui.Kept.of(life.air_records(light, lamps, shafts).view_of()), textures: [life.grain()], numbers: numbers.clone(), sheer: true }
+}
+
+test "a land in no fog has only the bloom of its lamps, its shafts and the dark edge" {
+    let clear = life.Sky { mood: [1.0, 1.0, 0.0, 1.0] }
+    let lamps = life.Lamps { night: 1.0, all: [life.Lamp { x: 1.0, y: 2.0, reach: 90.0 }] }
+    assert life.air_records(clear, lamps, [life.Shaft { x: 0.0, y: 0.0 }]).len() == 4u64 * 32u64
+    assert life.air_records(clear, life.Lamps {}, []).len() == 32u64
+}

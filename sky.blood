@@ -18,6 +18,10 @@ pub struct Sky {
     /// last has over 1, up to 1 more, is how bleak the land is seen: moss and sea turn to ash and shadows sink, while
     /// blood and fire keep their red.
     pub how: [f32; 4] = [99.0, 0.0, 0.0, 0.0]
+    /// A mood, dark and close: how much of it there is, 0 for none, to 1. In it lamps stand where they are, so that what faces them is
+    /// lit and houses throw shadows, and the picture runs from teal darks to orange lights. How wet the ground is, 0 to 1;
+    /// how much fog lies on it, 0 to 1; and 1 for lamps that are worked out in every pixel, 0 for a weaker machine.
+    pub mood: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
 }
 
 /// Whether there is a sky. Without one everything is shown as it was painted.
@@ -26,7 +30,7 @@ fn Sky.is_there(s: life.Sky) -> bool { s.how[3u64] > 0.5 }
 /// Its numbers as every shader takes them, first of all.
 pub fn Sky.numbers(s: life.Sky) -> Vec<f32> {
     let out: Vec<f32> = Vec.with_capacity<f32>(400u64)
-    for part in [s.sun, s.sky, s.ground, s.haze, s.how] { for x in part { out.push(x) } }
+    for part in [s.sun, s.sky, s.ground, s.haze, s.how, s.mood] { for x in part { out.push(x) } }
     out
 }
 
@@ -39,6 +43,7 @@ pub fn Sky.toward(s: life.Sky, to: life.Sky, t: f32) -> life.Sky {
         out.ground[k] += (to.ground[k] - s.ground[k]) * t
         out.haze[k] += (to.haze[k] - s.haze[k]) * t
         out.how[k] += (to.how[k] - s.how[k]) * t
+        out.mood[k] += (to.mood[k] - s.mood[k]) * t
     }
     out
 }

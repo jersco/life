@@ -12,10 +12,16 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     art: vec4<f32>,  // 1 when there are textures; how coarse what is seen now is; how dark it is, how many lamps
     looks: array<Look, 16>,
-    mixes: array<vec4<f32>, 16>,  // of ground whose layers are painted at once: copies of the texture to one of the place given, and the paint of the water that darkens it, or 0
+    mixes: array<vec4<f32>, 16>,  // of ground whose layers are painted at once: copies of the texture to one of the place given, the paint of the water that darkens it, or 0, and how it gleams when it is wet
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
+    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
+    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
+    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
+    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
+    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var art: texture_2d_array<f32>;
@@ -118,6 +124,45 @@ fn sides(world: vec2<f32>, high: f32) -> vec3<f32> {
 // How much higher than the mean of its texture a blade of grass stands here. The mean is its last, smallest copy.
 fn tall(here: vec4<f32>, layer: u32) -> f32 {
     return dot(here.rgb - textureSampleLevel(art, door_round, vec2<f32>(0.5), layer, 16.0).rgb, vec3<f32>(0.30, 0.55, 0.15));
+}
+
+// ---- The ground in a mood (`Sky.mood`). ----
+const RELIEF: f32 = 1.1; // 0..20 how high the highest of a painting stands over its joints, in points
+const WET_DARK: f32 = 0.50; // 0..1 how much of its colour wet ground keeps
+
+// Which way the ground faces by the heights in the alpha of its painting: that of `layer` at `uv`, read again a little to the
+// right and down. Neighbouring pixels would tell it for nothing, but in blocks of two.
+fn relief(n: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: u32, qx: vec2<f32>, qy: vec2<f32>, much: f32) -> vec3<f32> {
+    if (much <= 0.0) { return n; }
+    let far = max(1.0, 0.75 * door.zoom * door.scale);
+    let level = level_of(textureDimensions(art), dx * far, dy * far);
+    let h = textureSampleLevel(art, door_round, uv, layer, level).a;
+    let hx = (textureSampleLevel(art, door_round, uv + dx * far, layer, level).a - h) / far;
+    let hy = (textureSampleLevel(art, door_round, uv + dy * far, layer, level).a - h) / far;
+    let det = qx.x * qy.y - qx.y * qy.x;
+    if (abs(det) < 0.0000001) { return n; }
+    let g = clamp(vec2<f32>(hx * qy.y - hy * qx.y, hy * qx.x - hx * qy.x) / det * RELIEF * much, vec2<f32>(-1.3), vec2<f32>(1.3));
+    return normalize(n - vec3<f32>(g.x + g.y, g.y - g.x, 0.0) * 0.70710678);
+}
+
+// The light on ground of the colour `own` in a mood, the sun's and the sky's (`day`) and that of the lamps (`lamp`, as the
+// corners have it). `wet` is how much it gleams, and water stands where `pool` is 1.
+fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: vec3<f32>, level: vec3<f32>, wet: f32, pool: f32, sun_: f32) -> vec3<f32> {
+    let face = normalize(mix(n, level, pool * 0.85));
+    // What is wet throws a lamp back in a narrow line toward it, and a puddle shows the flame itself.
+    let gleam = 0.02 + 0.13 * wet + 0.75 * pool;
+    let smooth_ = normalize(mix(face, level, 0.20 * wet));
+    var on = lamp;
+    var glint = vec3<f32>(0.0);
+    if (numbers.mood.w > 0.5 && lamp.r > 0.0) {
+        let g = lamps_on(flat_, 0.0, face, smooth_, mix(mix(12.0, 44.0, wet), 160.0, pool));
+        on = g.on;
+        glint = g.glint;
+    }
+    let eye = to_eye();
+    let moon = pow(max(dot(face, normalize(to_sun() + eye)), 0.0), 48.0) * sun_;
+    let away = 1.0 - max(dot(face, eye), 0.0);
+    return own * mix(mix(1.0, WET_DARK, wet), 0.30, pool) * (day + on) + glint * gleam + (numbers.sun.rgb * moon * 0.9 + numbers.sky.rgb * (0.10 + away * away)) * (0.04 + 0.36 * wet + 0.6 * pool);
 }
 
 // The colour of a wall, painted as it faces the eye, or its texture would run down it in streaks: from both ways along the

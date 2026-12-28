@@ -15,6 +15,7 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 @group(0) @binding(4) var drift_block: texture_2d_array<f32>;

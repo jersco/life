@@ -58,7 +58,10 @@ fn vs(piece: Piece, shape: Corner) -> Varying {
     let q = world * vec2<f32>(1.0, 2.0);
     out.wide = vec3<f32>(grain_of_corner(R1 * q * 0.0052) - 0.5, grain_of_corner(R1 * q * 0.011) - 0.5, grain_of_corner(q * 0.00095 + vec2<f32>(3.7, 1.3)));
     out.lamp = vec3<f32>(0.0);
-    if (numbers.art.w > 0.5) { out.lamp = lamplight(flat_); }
+    if (numbers.art.w > 0.5) {
+        // Where pixels do not ask the lamps, corners do.
+        if (numbers.mood.w > 0.5) { out.lamp = lamplight(flat_); } else { out.lamp = lamps_at_corner(flat_, 0.0, vec3<f32>(0.0, 0.0, 1.0)); }
+    }
     out.low = shape.low;
     out.top = shape.top;
     out.mean = textureSampleLevel(art, door_round, vec2<f32>(0.5), u32(numbers.looks[0].how.x + 0.5), 16.0).rgb;
@@ -102,6 +105,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     var rough = 0.0;
     var stony = 0.0;
     var bump = 0.0;
+    var wet = 0.0;
+    // The layer that shows most, and how much of it there is.
+    var top = vec2<f32>(0.0);
     for (var i = 8u; i > 0u; i--) {
         let covers = of_paint(i, v.low, v.top);
         let change = of_paint(i, low_change, top_change);
@@ -140,6 +146,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let shows = a * left;
         own += one * shows;
         rough += c.a * shows;
+        wet += numbers.mixes[i].z * shows;
+        if (shows > top.y) { top = vec2<f32>(f32(i), shows); }
         if (rock) { stony += shows; bump += lum * shows; }
         left *= 1.0 - a;
         if (left < 0.01) { break; }
@@ -151,6 +159,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         if (floor(look.more.w * 0.5) == 3.0) { one *= meadow_tint(one, h, hx_, hy_, n, lies.g, high); }
         own += one * left;
         rough += c.a * left;
+        wet += numbers.mixes[0].z * left;
+        if (left > top.y) { top.x = 0.0; }
     }
 
     let tone = (v.color.y - 0.50196) * 2.0;
@@ -177,6 +187,16 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let bright = numbers.sun.rgb * sun_ * (face * 0.94 + 0.06);
     let round = numbers.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
     var light = own * (bright + round + v.lamp);
+    if (numbers.mood.x > 0.0) {
+        // From afar the relief is finer than a pixel.
+        let which = u32(top.x + 0.5);
+        let copies = numbers.mixes[which].x;
+        let m = relief(n, v.uv * copies, dx * copies, dy * copies, u32(numbers.looks[which].how.x + 0.5), qx, qy, smoothstep(0.7, 1.6, px) * (1.0 - snow) * mix(0.45, 1.0, wet));
+        let soaked = wet * numbers.mood.y * (1.0 - snow);
+        let pool = soaked * smoothstep(0.54, 0.66, lies.r + v.wide.y * 0.35) * smoothstep(0.9, 0.98, n.z);
+        let flat_ = v.world - vec2<f32>(v.high * 0.40, -v.high * 0.29);
+        light = mix(light, mooded(own, bright * mix(1.0, 0.75 + 0.5 * m.z, soaked) + round, v.lamp, flat_, m, n, soaked, pool, sun_), numbers.mood.x);
+    }
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - max(dot(n, to_eye()), 0.0);
     let turned2 = turned * turned;

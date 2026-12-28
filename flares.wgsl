@@ -15,8 +15,14 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     dark: vec4<f32>,  // z, w: how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
+    lamps: array<vec4<f32>, 40>,
+    stands: array<vec4<f32>, 24>,
+    hides: array<vec4<f32>, 10>,
+    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
+    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
+    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 
@@ -234,7 +240,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     out.how = how;
     out.tint = flare.tint.rgb;
     // Dust is lit by the fires near it.
-    if (kind == 12) { out.more = vec4<f32>(lamplight(spot.xy), more.w); }
+    if (kind == 12) { out.more = vec4<f32>(lamps_at_corner(spot.xy, 0.0, vec3<f32>(0.0, 0.0, 1.0)), more.w); }
     out.on = foot + q * reach * door.zoom;
     out.position = door_place(out.on);
     // What stands about it is in the light, not before it.
@@ -553,6 +559,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         much *= on;
     } else if (kind == 9) {
         // Embers that a fire lets go: they rise, sway, are carried off by the wind and die.
+        let dot_ = clamp(length(dpdx(p)) * 0.9, 0.0055, 0.0145);  // no bigger than need be to be seen
         for (var k = 0; k < 16; k++) {
             let own = f32(k) * 2.39996 + seed * 11.0;
             let pace = 0.16 + 0.10 * dice(vec2<f32>(f32(k), 3.0));
@@ -563,7 +570,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             let s = before_eye(vec3<f32>(over, life_ * (0.85 + 0.45 * turn)), side_, slant).xy;
             let r = length(p - s);
             let glow = 0.6 + 0.4 * sin(clock * 11.0 + own * 3.0);
-            much += (smoothstep(0.0145, 0.005, r) * 2.4 + 0.20 * smoothstep(0.05, 0.0, r)) * (1.0 - life_ * life_) * smoothstep(0.0, 0.08, life_) * glow;
+            much += (smoothstep(dot_, dot_ * 0.35, r) * 2.0 + 0.20 * smoothstep(dot_ * 3.4, 0.0, r)) * (1.0 - life_ * life_) * smoothstep(0.0, 0.08, life_) * glow;
         }
     } else if (kind == 19) {
         // A spirit: it comes up out of the ground, leans the way it flies and goes out like breath.

@@ -121,8 +121,10 @@ pub fn Shapes.of(s: Shapes, cut: life.Cut) -> Option<u32> {
 @derive(Copy)
 struct Stands { shape: u32, sprite: u32, own: ui.Color }
 
-/// Where among the numbers the shader finds how far off the land is made for: `more.x`.
-priv const MADE_FOR: u64 = 184u64
+/// Where among the numbers `sheet` begins, after the six fours of the light: how many stuffs there are, and how long a tile is.
+priv const SHEET: u64 = 24u64
+/// Where among the numbers the shader finds how far off the land is made for: `more.x`, after the light, the sheet and the lamps.
+priv const MADE_FOR: u64 = SHEET + 2u64 + life.LAMP_NUMBERS
 /// From how large on the first of a shape's two files is drawn, if nothing else is said.
 priv const NEAR: f32 = 0.8
 
@@ -236,10 +238,21 @@ fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>) 
 
 fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, far: f32, open: bool = false) -> ui.Draw {
     let own = life.own_numbers(numbers, ui.Kept.len(records) > 0u64)
-    if own.len() > 20u64 { own[20u64] = s.stuffs.to_f32(); own[21u64] = s.tile; own[MADE_FOR] = far; for x in s.block_bits() { own.push(x) } }
+    if own.len() > SHEET { own[SHEET] = s.stuffs.to_f32(); own[SHEET + 1u64] = s.tile; own[MADE_FOR] = far; for x in s.block_bits() { own.push(x) } }
     let file = "${s.names[i]}.$level"
     ui.Draw {
         shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
         textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: !open, blend: cut
     }
+}
+
+test "what a shape is told of its stuffs and its tile leaves the light as it is" {
+    let sky = life.Sky { mood: [1.0, 0.5, 0.25, 1.0] }
+    let s = life.Shapes.new("asset:x.webp", 256u32, 8u32, 9u32, 62u32)
+    s.shape(life.Cut { x: 0u16, y: 0u16, w: 8u16, h: 8u16, foot_x: 0i16, foot_y: 0i16 }, "one")
+    let none: Vec<u8> = [1u8]
+    let sheet = life.Sheet { source: "asset:x.png", wide: 8u32, high: 8u32, px: 1.0 }
+    let own = life.shape_draw(s, 0u64, 0u64, ui.Kept.of(none.view_of()), life.sprite_numbers(sheet, sky, life.Lamps {}, [], 1.0), false, 1.0).numbers
+    assert SHEET == sky.numbers().len() && own[SHEET] == 62.0 && own[SHEET + 1u64] == s.tile
+    for k in 0..SHEET { assert own[k] == sky.numbers()[k] }
 }

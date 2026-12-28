@@ -9,8 +9,14 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     sheet: vec4<f32>,  // how many stuffs come after the last, how long a tile is, how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
+    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
+    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
+    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
+    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
+    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
     more: vec4<f32>,  // how far off the land is made for, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire, or less than 0 how wide a crowd is
     grows: vec4<f32>,
@@ -44,6 +50,7 @@ struct Varying {
     @location(6) @interpolate(flat) tint: vec4<f32>,
     @location(7) @interpolate(flat) own: vec4<f32>,
     @location(8) @interpolate(flat) what: vec4<u32>,  // of what, what else (Corner.b), which piece; 1 when it is chosen, and how broken it is (`undone`)
+    @location(9) foot: vec2<f32>,   // the place of the ground it is over
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -238,7 +245,12 @@ fn vs(s_: Solid, shape: Corner) -> Varying {
     // A crop has no room for them: it stands in the open.
     if (quarters > 0u) { out.dark.x = select(quarter_sun(c.b.w, quarters), 0.0, (c.b.z & 240u) != 0u); }
     out.lamp = vec3<f32>(0.0);
-    if (numbers.sheet.w > 0.5) { out.lamp = lamplight(flat_ + vec2<f32>((n.x - n.z) * 10.0, (n.x + n.z) * 5.0)); }
+    out.foot = flat_;
+    if (numbers.sheet.w > 0.5) {
+        // Where pixels do not ask the lamps, corners do.
+        if (numbers.mood.x > 0.0 && numbers.mood.w <= 0.5) { out.lamp = lamps_at_corner(flat_, p.y * 0.612375 * tile, normalize(vec3<f32>(n.x, n.z, n.y))); }
+        else { out.lamp = lamplight(flat_ + vec2<f32>((n.x - n.z) * 10.0, (n.x + n.z) * 5.0)); }
+    }
     // The colour of what grows is that of its leaves.
     out.tint = vec4<f32>(select(lit(s.tint.rgb) * 4.0, vec3<f32>(1.0), grows && !leaf), s.tint.a);
     out.own = vec4<f32>(lit(s.own.rgb), over_ridge(s.own.a));
@@ -248,6 +260,17 @@ fn vs(s_: Solid, shape: Corner) -> Varying {
     let chosen = numbers.more.z > 0.0 && abs(s.place.x - numbers.more.z) < 0.6 && abs(s.place.y - numbers.more.w) < 0.6;
     out.what = vec4<u32>(of_, c.b.z | (c.b.w << 8u), piece, select(0u, 1u, chosen) | marks);
     return out;
+}
+
+// The leads of a window in a mood, 0 where one runs: small panes, set on their points.
+fn leaded(at: vec3<f32>, px: f32) -> f32 {
+    let q = vec2<f32>(at.x + at.y + at.z, at.x + at.y - at.z) / 0.052;
+    let d = abs(fract(q) - 0.5);
+    let bar = smoothstep(0.30, 0.42, max(d.x, d.y));
+    // Each pane is of another glass; from afar they run together.
+    let pane = floor(q);
+    let glass = 0.55 + 0.75 * fract(sin(pane.x * 12.9 + pane.y * 78.2) * 437.5);
+    return mix(0.62, glass * (1.0 - 0.92 * bar), smoothstep(1.4, 3.2, px));
 }
 
 // The colour of a place on it, without what cuts it. `dx` and `dy` are how its place in its stuff changes over a pixel, `wx` and `wy` how that in the world does.
@@ -292,9 +315,15 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     let bright = numbers.sun.rgb * sun_ * (face * 0.97 + 0.03);
     let ambient = open * open * 0.35 + open * 0.65;
     let around = numbers.sky.rgb * (0.50 + 0.50 * n.z) * ambient * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open);
-    var light = own * (bright + around);
+    // In a mood little of the sky is left for roofs, which are seen the most.
+    var light = own * (bright + around * mix(1.0, mix(0.90, 0.42, clamp(n.z, 0.0, 1.0)), numbers.mood.x));
     if (max(v.lamp.r, max(v.lamp.g, v.lamp.b)) > 0.0) {
-        light += own * v.lamp * (0.40 + 0.60 * open) * exp(-max(v.at.z, 0.0) * 0.55);
+        let from_corners = own * v.lamp * (0.40 + 0.60 * open) * exp(-max(v.at.z, 0.0) * 0.55);
+        if (numbers.mood.x > 0.0 && numbers.mood.w > 0.5) {
+            let shiny = (v.what.y & 9u) != 0u;
+            let g = lamps_on(v.foot, max(v.at.z, 0.0) * 0.612375 * numbers.sheet.y, n, n, select(16.0, 60.0, shiny));
+            light += mix(from_corners, own * g.on * (0.35 + 0.65 * open) + g.glint * select(0.07, 0.6, shiny) * open, numbers.mood.x);
+        } else { light += from_corners; }
     }
     // The sky on whatever is turned away from the eye, more of it on metal and glass.
     let eye = to_eye();
@@ -311,9 +340,14 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     if ((v.what.y & 1u) != 0u) {
         let some = fract(f32(v.what.z) * 0.6180339 + v.own.r * 7.0);
         let burns = smoothstep(0.42, 0.95, numbers.ground.w) * step(0.22, some);
-        light += vec3<f32>(1.0, 0.50, 0.15) * burns * (1.5 + 0.8 * some) * (0.93 + 0.07 * sin(door.time * (3.0 + some * 4.0) + some * 40.0));
+        let through = mix(vec3<f32>(1.0, 0.50, 0.15) * (1.5 + 0.8 * some), vec3<f32>(1.0, 0.43, 0.12) * (0.35 + 0.75 * some * some) * leaded(v.world, px), numbers.mood.x);
+        light = mix(light, light * 0.4, burns * numbers.mood.x) + through * burns * (0.93 + 0.07 * sin(door.time * (3.0 + some * 4.0) + some * 40.0));
     }
-    if ((v.what.y & 4u) != 0u) { light = raw * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0)); }
+    if ((v.what.y & 4u) != 0u) {
+        light = raw * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0));
+        // Pale and violet fire stays behind its panes; what is warm burns on.
+        if (numbers.mood.x > 0.0) { light = mix(light, light * vec3<f32>(0.80, 0.50, 0.26) * mix(0.42, 1.0, smoothstep(0.9, 1.6, raw.r / max(raw.b, 0.001))) * leaded(v.world, px) * 1.3, numbers.mood.x); }
+    }
     if ((v.what.w & 1u) != 0u) {
         // Chosen: a thin warm rim where it turns away, that does not stir. Its stone keeps its colour.
         light += vec3<f32>(1.0, 0.74, 0.34) * 0.45 * smoothstep(0.62, 0.95, away);

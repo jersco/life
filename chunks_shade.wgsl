@@ -5,6 +5,7 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 

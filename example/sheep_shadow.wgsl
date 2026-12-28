@@ -6,8 +6,14 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     sheet: vec4<f32>,  // wide, high, how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,
+    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
+    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
+    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
+    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
+    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
     more: vec4<f32>,  // how dark shadows are, and how many of `spots` there are
     spots: array<vec4<f32>, 8>,
 }

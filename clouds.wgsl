@@ -12,6 +12,7 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     drift: vec4<f32>,  // what drifts: how much of it is drawn, how few, how small and how thick
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;

@@ -16,8 +16,14 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     sheet: vec4<f32>,  // wide, high, how dark it is 0 to 1, how many lamps
     lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
+    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
+    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
+    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
+    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
+    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
     more: vec4<f32>,  // how dark shadows are, how many of `spots` there are, and where the one that is chosen stands
     spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire that clears its place
     forest: vec4<f32>,  // from how far the one tree of a far wood grows and darkens and the small things beside it go: 0 for never
@@ -176,11 +182,13 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
         // Whether the sun is over the ridge from here.
         out.who.y = over_ridge(f32((s.flags >> 8u) & 255u) / 255.0);
         // Without a sky nothing is lit by lamps, so they are not asked for.
-        if (numbers.how.w >= 0.5) { out.light = vec4<f32>(lamplight(here), 1.0); out.who.x = -2.0; }
+        if (numbers.how.w >= 0.5) { out.light = vec4<f32>(lamps_at_corner(here, 0.0, vec3<f32>(0.0, 0.0, 1.0)), 1.0); out.who.x = -2.0; }
         if (shadow) { out.who.x = -3.0; out.who.z = out.who.y; }
     }
     // Lit windows and the light they throw come up with the dark.
     if ((s.flags & 64u) != 0u) { out.tint.a *= numbers.ground.w; }
+    // In a mood the lamps light the ground themselves.
+    if ((s.flags & 192u) == 192u) { out.tint.a *= 1.0 - numbers.mood.x; }
     out.light.w = door.zoom * door.scale * abs(rect.z / max(abs(uv.z - uv.x), 1.0));
     return out;
 }

@@ -126,7 +126,9 @@ fn vs(piece: Piece, shape: Corner) -> Varying {
     let q = world * vec2<f32>(1.0, 2.0);
     out.wide = vec3<f32>(grain_of_corner(R1 * q * 0.0052) - 0.5, grain_of_corner(R1 * q * 0.011) - 0.5, grain_of_corner(q * 0.00095 + vec2<f32>(3.7, 1.3)));
     out.lamp = vec3<f32>(0.0);
-    if (numbers.art.w > 0.5) { out.lamp = lamplight(flat_); }
+    if (numbers.art.w > 0.5) {
+        out.lamp = lamps_at_corner(flat_, 0.0, vec3<f32>(0.0, 0.0, 1.0));
+    }
     return out;
 }
 

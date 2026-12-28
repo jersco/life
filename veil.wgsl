@@ -18,6 +18,7 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
     grid: vec4<f32>,   // x, y of the grid's first corner in the world, and the step across it, x and y
     cross: vec4<f32>,  // the step down it, x and y
     tiles: vec4<f32>,  // the tile of the first corner across and down, and the tiles a quad spans

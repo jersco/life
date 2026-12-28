@@ -404,6 +404,8 @@ pub struct Show {
     pub next: Option<life.Sky> = .None
     pub shine: Option<life.Shine> = .None
     pub lamps: life.Lamps = life.Lamps {}
+    /// Shafts of light, seen under a `Sky.mood`.
+    pub shafts: Vec<life.Shaft> = []
     /// Whom nothing that stands may hide.
     pub spots: Vec<life.Spot> = []
     /// What burns there.
@@ -639,6 +641,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let cast: Vec<u8> = []
     for over in [false, true] {
         // Before figures, under what is shown over heads.
+        if over && show.light.mood[0u64] > 0.0 { draws.push(life.air_draw(show.light, show.lamps, show.shafts, plain)) }
         if over && show.flames.len() > 0u64 { draws.push(life.flames_draw(show.flames, show.light)) }
         if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, show.light, show.lamps)) }
         if over && show.live {
