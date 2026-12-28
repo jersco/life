@@ -25,13 +25,13 @@ struct Solid {
     @location(1) when: vec4<f32>,   // on the door's clock when it begins to move, seconds from its first piece to its last, which way (1 comes together, 2 comes apart, 3 sinks), how much nearer it counts
     @location(2) tint: vec4<f32>,   // unorm8, over 2
     @location(3) own: vec4<f32>,    // unorm8: its town's colour; the last how high the sun must stand to be seen from there
-    @location(4) more: vec4<f32>,   // 1 in red stone, 2 to 4 it grows (leaves.part.wgsl); how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
+    @location(4) more: vec4<f32>,   // 1 in red stone, 2 to 4 it grows (leaves.part.wgsl), and 8 for each quarter it is turned; how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
 }
 struct Corner {
     @location(5) p: vec4<i32>,  // i16: in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
     @location(6) n: vec4<f32>,  // snorm8, the last how open the sky is
     @location(7) uv: vec2<i32>, // i16: over 2048
-    @location(8) b: vec4<u32>,  // u8: of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth, 4 fire, 8 metal, 16 a leaf, how bright that is; 32, 64, 128 a crop (crops.part.wgsl)
+    @location(8) b: vec4<u32>,  // u8: of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth, 4 fire, 8 metal, 16 a leaf, how bright that is, or how the sun reaches it at the other quarters (`quarter_sun`); 32, 64, 128 a crop (crops.part.wgsl)
 }
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -95,11 +95,31 @@ fn undone(s: Solid) -> vec2<f32> {
     return vec2<f32>(now, falls);
 }
 
+// Turned so many quarters over the ground: what looks down the land's y looks up its x after one.
+fn turned_quarters(p: vec3<f32>, quarters: u32) -> vec3<f32> {
+    if (quarters == 1u) { return vec3<f32>(p.z, p.y, -p.x); }
+    if (quarters == 2u) { return vec3<f32>(-p.x, p.y, -p.z); }
+    if (quarters == 3u) { return vec3<f32>(-p.z, p.y, p.x); }
+    return p;
+}
+
+// How high the sun must stand to reach a corner of a turned shape, over 2.5: one of six steps for each quarter, all in one byte.
+fn quarter_sun(three: u32, quarters: u32) -> f32 {
+    var k = three;
+    if (quarters == 2u) { k = k / 6u; }
+    if (quarters == 3u) { k = k / 36u; }
+    k = k % 6u;
+    return select(select(0.144, 0.26, k > 1u), select(select(0.44, 0.72, k > 3u), 1.0, k > 4u), k > 2u) * f32(min(k, 1u));
+}
+
 @vertex
-fn vs(s: Solid, shape: Corner) -> Varying {
+fn vs(s_: Solid, shape: Corner) -> Varying {
     let c = shape;
-    var p = vec3<f32>(c.p.xyz) / 4096.0 * s.place.w;
-    var n = c.n.xyz;
+    var s = s_;
+    let quarters = u32(s.more.x / 8.0 + 0.01);
+    s.more.x -= 8.0 * f32(quarters);
+    var p = turned_quarters(vec3<f32>(c.p.xyz) / 4096.0 * s.place.w, quarters);
+    var n = turned_quarters(c.n.xyz, quarters);
     let grows = s.more.x > 1.5;
     let leaf = (c.b.z & 240u) == 16u;
     if (grows) {
@@ -232,6 +252,8 @@ fn vs(s: Solid, shape: Corner) -> Varying {
     out.n = vec4<f32>(n.x, n.z, n.y, c.n.w);
     out.world = select(vec3<f32>(p.x, p.z, p.y), vec3<f32>(whole.x, whole.z, whole.y), marks > 0u);
     out.dark = vec2<f32>(f32(c.b.y), f32(c.b.w)) / 255.0;
+    // A crop has no room for them: it stands in the open.
+    if (quarters > 0u) { out.dark.x = select(quarter_sun(c.b.w, quarters), 0.0, (c.b.z & 240u) != 0u); }
     out.lamp = vec3<f32>(0.0);
     if (numbers.sheet.w > 0.5) { out.lamp = lamplight(flat_ + vec2<f32>((n.x - n.z) * 10.0, (n.x + n.z) * 5.0)); }
     // The colour of what grows is that of its leaves.

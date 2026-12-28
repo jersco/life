@@ -326,13 +326,15 @@ sprite has that cut. `scripts/hut.mjs` makes the example's, and is short. A corn
 | u16 | which piece it is of, for a shape put together or taken apart: 128 × how high the piece lies (0 to 255) + any number under 128 |
 | 4 × i8 | the way it faces, times 127, and how open the sky over it is, 0 to 127 |
 | 2 × i16 | its place in its stuff, times 2048 |
-| 4 × u8 | which stuff; how high the sun must stand to reach it, as a tangent times 102; 1 a window, 2 the owner's cloth, 4 fire, 8 metal, 16 a leaf; how bright that leaf is, 1 to 255 |
+| 4 × u8 | which stuff; how high the sun must stand to reach it, as a tangent times 102; 1 a window, 2 the owner's cloth, 4 fire, 8 metal, 16 a leaf; how bright that leaf is, 1 to 255, or, of what is built, how the sun reaches it turned one, two and three quarters: the first of the steps 0, 0.36, 0.65, 1.1, 1.8, 2.5 plus 6 times the second plus 36 times the third |
 
 Of what there are thousands of, more files help: `shapes.levels("tree", [2.2, 1.1, 0.6])` draws `tree.0` seen as large as 2.2 or
 larger, and `tree.3` under 0.6.
 
 The `.i` file is its triangles, three u16 each, anticlockwise from outside. The stuffs are squares of one picture, with how high
 each place is in the alpha.
+
+`Sprite.turn` turns what is built by whole quarters: 0.25 has it look to the right of where it looked.
 
 What a shape does is a matter of its sprite: `moves` takes its pieces together or apart, and `answers` is for a hand. It
 `.Gives` when it is touched, `.Pops` when it is done, `.Shakes` for no, `.Comes(x, y)` from there while it is carried, `.Falls(x, y)` that way when it is felled, and `.Breaks(…)`

@@ -109,8 +109,9 @@ fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left
     let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
         // How much was gone and is to be, both in one number.
         .Breaks(was, is, high) => (if s.glows { 7.0f32 } else { 6.0f32 }, life.hundredths(was) + 256.0 * life.hundredths(is), high) } }
-    // What sways is grown, and may be left out from afar: leaves.part.wgsl.
-    let kind: f32 = if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
+    // What is built is turned by quarters. What sways is grown, and may be left out from afar: leaves.part.wgsl.
+    let quarters = if s.sways { 0.0f32 } else { std.f32.floor(s.turn * 4.0 + 0.5) - 4.0 * std.f32.floor((std.f32.floor(s.turn * 4.0 + 0.5)) / 4.0) }
+    let kind: f32 = 8.0 * quarters + if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
     for x in [kind, answers, across, down] { out.push_u32_le(x.to_bits()) }
 }
 
