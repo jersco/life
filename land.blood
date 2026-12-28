@@ -401,6 +401,8 @@ pub struct Show {
     pub spots: Vec<life.Spot> = []
     /// What burns there.
     pub flames: Vec<life.Flame> = []
+    /// What is thrown and raised there: bolts, domes, circles, wisps.
+    pub flares: Vec<life.Flare> = []
     /// How dark shadows are, 0 to 1.
     pub shade: f32 = 1.0
     /// Whatever stands at this place glows: the one that is chosen. `life.mark` is for the ring under it.
@@ -602,6 +604,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for over in [false, true] {
         // Before figures, under what is shown over heads.
         if over && show.flames.len() > 0u64 { draws.push(life.flames_draw(show.flames, show.light)) }
+        if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, show.light)) }
         if over && show.figures.len() > 0u64 {
             people = draws.len().to_u32()
             cast = life.note_of_figures(show.figures, models.len())

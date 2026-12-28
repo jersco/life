@@ -1,0 +1,48 @@
+/// Light that is thrown, laid and raised on a land: bolts that burst where they strike, domes, circles on the ground and
+/// wisps. Each is said once and goes by the clock from then on, again and again if it has an `every`, so that a hundred
+/// cost nothing between two draws. Worked out for every pixel, as `life.Flame` is.
+namespace life
+
+/// What a flare is: a `Bolt` flies from its place to the other and bursts there; a `Dome` stands over a place; a `Circle`
+/// lies on the ground about it, with motes going up; `Wisps` wind up out of the ground, or down into it with `sinks`.
+@derive(Copy, Eq)
+pub enum Glare { Bolt, Dome, Circle, Wisps }
+
+@derive(Copy)
+pub struct Flare {
+    pub glare: life.Glare
+    pub x: f32
+    pub y: f32
+    pub lift: f32 = 0.0
+    /// Where a bolt strikes.
+    pub to_x: f32 = 0.0
+    pub to_y: f32 = 0.0
+    pub to_lift: f32 = 0.0
+    /// How far a dome or a circle reaches, how large a bolt is and how high wisps go, in the world's points.
+    pub size: f32 = 24.0
+    /// When it begins, on the engine's clock; and after how many seconds again. One without `every` is there once.
+    pub from: f64 = 0.0
+    pub every: f32 = 0.0
+    /// How long it is there; a bolt, how long it flies.
+    pub secs: f32 = 1.0
+    /// A bolt strikes each time elsewhere, so far off at most.
+    pub spread: f32 = 0.0
+    /// Which it is: two with the same number are alike.
+    pub seed: f32 = 0.0
+    pub tint: ui.Color = ui.Color { r: 1.0, g: 0.45, b: 0.12, a: 1.0 }
+}
+
+/// The clock of shaders goes round once an hour. What comes again does so smoothly over that when its `every` is a part
+/// of an hour.
+priv const HOUR: f64 = 3600.0
+
+/// The draw of the flares of a land: light upon what is there, that hides nothing.
+fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
+    let out: Vec<u8> = Vec.with_capacity<u8>(flares.len() * 64u64)
+    for f in flares {
+        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0 }
+        let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
+        for x in [f.x, f.y, f.lift, kind, f.to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
+    }
+    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), numbers: light.numbers(), sheer: true }
+}
