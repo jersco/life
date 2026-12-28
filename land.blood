@@ -636,10 +636,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for over in [false, true] {
         // Before figures, under what is shown over heads.
         if over && show.flames.len() > 0u64 { draws.push(life.flames_draw(show.flames, show.light)) }
-        if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, show.light)) }
+        if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, show.light, show.lamps)) }
         if over && show.live {
             glares = draws.len().to_u32()
-            draws.push(ui.Draw { written: true, ..life.flares_draw([], show.light) })
+            draws.push(ui.Draw { written: true, ..life.flares_draw([], show.light, show.lamps) })
         }
         if over && show.figures.len() > 0u64 {
             people = draws.len().to_u32()

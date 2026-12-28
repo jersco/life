@@ -15,10 +15,14 @@ struct Numbers {
     ground: vec4<f32>,
     haze: vec4<f32>,
     how: vec4<f32>,
+    dark: vec4<f32>,  // z, w: how dark it is 0 to 1, how many lamps
+    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
 }
 @group(0) @binding(3) var<uniform> numbers: Numbers;
 
 #include "light.part.wgsl"
+fn lamps_now() -> vec2<f32> { return numbers.dark.zw; }
+#include "lamps.part.wgsl"
 @group(0) @binding(4) var drift_block: texture_2d_array<f32>;
 @group(0) @binding(5) var signs: texture_2d_array<f32>; // eight squares of what is drawn on the ground (scripts/signs.mjs), each point's root
 #include "drift.part.wgsl"
@@ -229,6 +233,8 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     out.at = p;
     out.how = how;
     out.tint = flare.tint.rgb;
+    // Dust is lit by the fires near it.
+    if (kind == 12) { out.more = vec4<f32>(lamplight(spot.xy), more.w); }
     out.on = foot + q * reach * door.zoom;
     out.position = door_place(out.on);
     // What stands about it is in the light, not before it.
@@ -484,7 +490,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let much_ = on * mix(0.62, 0.90, deep) * select(1.0, 0.62, max(v.tint.r, max(v.tint.g, v.tint.b)) < 0.04);
         return vec4<f32>(c * much_, much_) * door_cover(v.on);
     } else if (kind == 12) {
-        let c = through_puff(p, t, seed, v.more.w, first, side_, slant, v.tint * mix(1.0, 0.36, night));
+        let c = through_puff(p, t, seed, v.more.w, first, side_, slant, as_light(v.tint), v.more.xyz);
         return c * smoothstep(0.0, 0.08, t) * pow(1.0 - t, 1.4) * 0.80 * door_cover(v.on);
     } else if (kind == 14) {
         let s = t * 2.9;

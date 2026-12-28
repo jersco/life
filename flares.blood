@@ -76,10 +76,18 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
     out
 }
 
+/// What the shader of flares knows of the hour: the sky, and the lamps that light dust.
+fn flare_numbers(light: life.Sky, lamps: life.Lamps) -> Vec<f32> {
+    let out = light.numbers()
+    for _ in 0..2u64 { out.push(0.0) }
+    life.lamp_numbers(mut out, lamps)
+    out
+}
+
 /// The draw of the flares of a land: light upon what is there, that hides nothing.
-fn flares_draw(flares: Vec<life.Flare>, light: life.Sky) -> ui.Draw {
+fn flares_draw(flares: Vec<life.Flare>, light: life.Sky, lamps: life.Lamps = life.Lamps {}) -> ui.Draw {
     let out = life.flare_records(flares)
-    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: light.numbers(), sheer: true }
+    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: life.flare_numbers(light, lamps), sheer: true }
 }
 
 /// A box that shows `flares` in a world `wide` by `high` under `camera`, for what flies over a picture. It takes no taps.

@@ -100,7 +100,7 @@ fn through_comet(p: vec2<f32>, t: f32, seed: f32, long: f32, n: f32, first: f32,
 }
 
 // A heap of dust or smoke, round and torn, that turns over as it swells. `t` 0 to 1 is how far through its time.
-fn through_puff(p: vec2<f32>, t: f32, seed: f32, n: f32, first: f32, side: vec2<f32>, slant: f32, tint: vec3<f32>) -> vec4<f32> {
+fn through_puff(p: vec2<f32>, t: f32, seed: f32, n: f32, first: f32, side: vec2<f32>, slant: f32, dust: vec3<f32>, lamps: vec3<f32>) -> vec4<f32> {
     let h2 = 1.0 - dot(p, p);
     if (h2 <= 0.0) { return vec4<f32>(0.0); }
     let up = sqrt(1.0 - slant * slant);
@@ -121,7 +121,9 @@ fn through_puff(p: vec2<f32>, t: f32, seed: f32, n: f32, first: f32, side: vec2<
         if (thick <= 0.0) { continue; }
         let hides = 1.0 - exp(-thick * step_ * 3.4);
         let look = clamp(dot(q.xy, sun) * 0.45 + q.z * 0.45 + torn * 0.9, -1.0, 1.0);
-        out += vec4<f32>(tint * (0.92 + 0.42 * look), 1.0) * hides * through;
+        // The light of the hour, from the sun's side and out of the sky, and that of fires from below.
+        let lit = numbers.sun.rgb * (0.55 + 0.45 * look) + numbers.sky.rgb * (0.90 + 0.25 * look) + lamps * (1.20 - 0.35 * look);
+        out += vec4<f32>(as_seen(dust * lit), 1.0) * hides * through;
         through *= 1.0 - hides;
     }
     return out;
