@@ -14,6 +14,9 @@ pub struct Body {
     pub wide: f32 = 0.2
     /// How hard it is to push: of two that are in each other's way the lighter gives more.
     pub weight: f32 = 1.0
+    /// How quickly it comes to a halt or off a push, a share of the rest in a second: feet that hold the ground stop
+    /// within a step, a horse at the gallop does not.
+    pub stops: f32 = GRIP
     /// It stays where it is, and others go round it.
     pub firm: bool = false
     /// Nobody minds it any more.
@@ -36,10 +39,13 @@ priv const GRIP: f32 = 7.0
 
 /// Moves them all on by `secs`, a tenth of a second at most. `wants` is how fast each would go if it were alone.
 pub fn go_on(mut all: Vec<life.Body>, wants: Vec<(f32, f32)>, secs: f32, blocks: life.Blocks) {
-    let grip = std.num.min<f32>(GRIP * secs, 1.0)
     for i in 0..all.len() {
         if all[i].firm || all[i].out { continue }
         let (wx, wy) = wants[i]
+        // Faster than they want to go, or another way: that is lost by bracing, not by running.
+        let (vx, vy) = (all[i].vx, all[i].vy)
+        let braced = vx * vx + vy * vy > wx * wx + wy * wy
+        let grip = std.num.min<f32>((if braced { all[i].stops } else { GRIP }) * secs, 1.0)
         all[i].vx += (wx - all[i].vx) * grip
         all[i].vy += (wy - all[i].vy) * grip
         all[i].x += all[i].vx * secs
