@@ -283,6 +283,16 @@ fn marked(v: Varying) -> vec4<f32> {
         let dart_ = max(line_of(q.x, 5.0) * step(abs(q.y - far), half * 0.13), line_of(q.y, 5.0) * step(abs(q.x - far), half * 0.13)) * exp(-4.0 * age);
         return inked(v.tint.rgb, max(max(ring.x, dot_.x), max(snap.x, dart_.x)), max(max(ring.y, dot_.y), max(snap.y, dart_.y))) * a;
     }
+    if (kind > 9.5) {
+        // A slim bar over the head: dark-edged (gold for a hero), filled from the left by the share in the tint's alpha, in within a breath without overshoot.
+        let by = abs(p.y + 0.80) * half;
+        let inside = 1.0 - smoothstep(0.7, 1.5, by);
+        let border = 1.0 - smoothstep(1.7, 2.5, by);
+        let fill = step(p.x, v.tint.a * 2.0 - 1.0);
+        let edge_col = select(vec3<f32>(0.04, 0.04, 0.045), vec3<f32>(0.82, 0.64, 0.20), kind > 10.5);
+        let col_ = mix(edge_col, v.tint.rgb, fill * inside);
+        return vec4<f32>(col_, border * smoothstep(0.0, 0.12, age));
+    }
     if (kind > 8.5) {
         // Somebody behind a house or a tree: head and coat as a thin edge of light, nothing inside: what stands before them stays solid.
         let head = length((p - vec2<f32>(0.0, -0.64)) * vec2<f32>(1.0, 0.86)) - 0.17;
