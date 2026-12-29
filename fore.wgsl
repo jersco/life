@@ -7,8 +7,8 @@ struct Fore {
     @location(3) place: vec4<f32>, // the picture's place on the ground, and where that is in the sheet, in its pixels
     @location(4) tint: vec4<f32>,  // unorm8
 }
-struct Numbers { sheet: vec4<f32> }  // wide, high, pixels to a point
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: ForeNumbers;
 @group(0) @binding(4) var sheet: texture_2d<f32>;
 
 #include "crisp.part.wgsl"

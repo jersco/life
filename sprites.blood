@@ -184,9 +184,6 @@ priv const CARRIED: u64 = 8u64
 /// The land about the lamps in so many patches each way, and how many lamps are kept for one: `lamps_near` in lamps.part.wgsl.
 priv const PATCHES: u64 = 12u64
 priv const FOR_ONE: u64 = 16u64
-/// How many numbers `lamp_numbers` gives: two, four for each lamp, four for each bulk, one for each lamp again, four for
-/// each that may be carried, where the patches lie, and four for each of them.
-pub const LAMP_NUMBERS: u64 = 2u64 + LAMPS * 5u64 + BULKS * 4u64 + CARRIED * 4u64 + 4u64 + PATCHES * PATCHES * 4u64
 
 /// From where to where a bulk is along the tiles, as `along` in lamps.part.wgsl has it.
 priv fn Bulk.sides(b: Bulk) -> [f32; 4] {
@@ -218,13 +215,13 @@ priv fn patch(v: f32, from: f32, per: f32) -> u64 { std.num.min<u64>(std.num.max
 
 /// Which lamps reach which patch of the land, so that a pixel asks those alone: where the patches lie and how many there
 /// are to a point, then for each its lamps, counted from 1, four to a number.
-priv fn patches(mut out: Vec<f32>, lamps: Vec<life.Lamp>) {
-    if lamps.len() == 0u64 { for _ in 0..4u64 + PATCHES * PATCHES * 4u64 { out.push(0.0) }; return }
+priv fn patches(mut out: life.Lit, lamps: Vec<life.Lamp>) {
+    if lamps.len() == 0u64 { return }
     let areas: Vec<[f32; 4]> = [l.about() for l in lamps]
     let all = areas[0u64]
     for a in areas { all = [std.num.min<f32>(all[0u64], a[0u64]), std.num.min<f32>(all[1u64], a[1u64]), std.num.max<f32>(all[2u64], a[2u64]), std.num.max<f32>(all[3u64], a[3u64])] }
     let (to_x, to_y) = (PATCHES.to_f32() / std.num.max<f32>(all[2u64] - all[0u64], 1.0), PATCHES.to_f32() / std.num.max<f32>(all[3u64] - all[1u64], 1.0))
-    for x in [all[0u64], all[1u64], to_x, to_y] { out.push(x) }
+    out.grid = life.four(all[0u64], all[1u64], to_x, to_y)
     let kept: Vec<u32> = [0u32 for _ in 0..PATCHES * PATCHES * 4u64]
     let many: Vec<u64> = [0u64 for _ in 0..PATCHES * PATCHES]
     for i in 0..areas.len() {
@@ -239,28 +236,29 @@ priv fn patches(mut out: Vec<f32>, lamps: Vec<life.Lamp>) {
             }
         }
     }
-    for x in kept { out.push(x.to_f32()) }
+    for k in 0..PATCHES * PATCHES { out.near[k] = life.four(kept[4u64 * k].to_f32(), kept[4u64 * k + 1u64].to_f32(), kept[4u64 * k + 2u64].to_f32(), kept[4u64 * k + 3u64].to_f32()) }
 }
 
-/// The lamps as the shaders take them: how dark it is and how many there are, then each of them, then what stands in
-/// their light, for each lamp which of it, how the first are carried, and which lamps reach where.
-fn lamp_numbers(mut out: Vec<f32>, lamps: life.Lamps) {
+/// How many of the lamps are lit.
+fn Lamps.many(lamps: life.Lamps) -> f32 { if lamps.night > 0.0 { std.num.min<u64>(lamps.all.len(), LAMPS).to_f32() } else { 0.0 } }
+
+/// The lamps as the shaders take them, with what stands in their light.
+fn Lamps.lit(lamps: life.Lamps) -> life.Lit {
+    let none = life.four(0.0, 0.0, 0.0, 0.0)
     let n = std.num.min<u64>(lamps.all.len(), LAMPS)
-    out.push(lamps.night)
-    out.push(if lamps.night > 0.0 { n.to_f32() } else { 0.0 })
-    for i in 0..LAMPS {
-        let l = if i < n { lamps.all[i] } else { life.Lamp { x: 0.0, y: 0.0, reach: 1.0, strong: 0.0 } }
-        for x in [l.x, l.y, l.reach, l.strong] { out.push(x) }
-    }
     let sides: Vec<[f32; 4]> = [lamps.bulks[k].sides() for k in 0..std.num.min<u64>(lamps.bulks.len(), BULKS)]
-    for k in 0..BULKS { for i in 0..4u64 { out.push(if k < sides.len() { sides[k][i] } else { 0.0f32 }) } }
-    for i in 0..LAMPS { out.push(if i < n { hidden_by(lamps.all[i], sides).to_f32() } else { 0.0f32 }) }
-    for i in 0..CARRIED {
-        let l = if i < n { lamps.all[i] } else { life.Lamp { x: 0.0, y: 0.0, reach: 1.0 } }
+    let hidden: Vec<f32> = [if i < n { hidden_by(lamps.all[i], sides).to_f32() } else { 0.0f32 } for i in 0..LAMPS]
+    let out = life.Lit { lamps: [life.four(0.0, 0.0, 1.0, 0.0); 40], stands: [none; 24], hides: [none; 10], carried: [none; 8], grid: none, near: [none; 144] }
+    for i in 0..n { let l = lamps.all[i]; out.lamps[i] = life.four(l.x, l.y, l.reach, l.strong) }
+    for k in 0..sides.len() { out.stands[k] = std.simd.f32x4.from_array(sides[k]) }
+    for k in 0..LAMPS / 4u64 { out.hides[k] = life.four(hidden[4u64 * k], hidden[4u64 * k + 1u64], hidden[4u64 * k + 2u64], hidden[4u64 * k + 3u64]) }
+    for i in 0..std.num.min<u64>(n, CARRIED) {
+        let l = lamps.all[i]
         // The clock of shaders goes round once an hour.
-        for x in [l.goes_x, l.goes_y, (l.from - std.f64.floor(l.from / 3600.0) * 3600.0).to_f32(), if l.thrown { 0.0 - std.num.max<f32>(l.secs, 0.01) } else { l.secs }] { out.push(x) }
+        out.carried[i] = life.four(l.goes_x, l.goes_y, (l.from - std.f64.floor(l.from / 3600.0) * 3600.0).to_f32(), if l.thrown { 0.0 - std.num.max<f32>(l.secs, 0.01) } else { l.secs })
     }
-    patches(mut out, if lamps.night > 0.0 { [lamps.all[i] for i in 0..n] } else { [] })
+    if lamps.night > 0.0 { patches(mut out, [lamps.all[i] for i in 0..n]) }
+    out
 }
 
 /// A sprite on its way from where it stands to `to`, flipping through pieces as it goes. `life.frame` moves it, so that
@@ -398,7 +396,7 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
     let (ground, standing, up, down) = life.records_of(sheet, world)
     let walks = world.walks.len() > 0u64
     let grain = light.is_there()
-    let numbers = life.sprite_numbers(sheet, light, lamps, [], 1.0)
+    let numbers = life.told(life.land_numbers(sheet, light, lamps, [], 1.0))
     let flats = life.sprite_draw(sheet, ui.Kept.of(ground.view_of()), numbers, grain)
     let upright = ui.Draw { written: walks, ..life.sprite_draw(sheet, ui.Kept.of(standing.view_of()), numbers, grain) }
     let note: Vec<u8> = if walks { life.note_of(world, sheet.px, up, down, sheet.strides) } else { [] }
@@ -422,22 +420,22 @@ pub struct Spot { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub cleared: bool
 /// As many as `sprites.wgsl` has room for.
 priv const SPOTS: u64 = 8u64
 
-/// What `sprites.wgsl` is given: the light, the sheet, the lamps, how dark shadows are and whom nothing may hide.
-fn sprite_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: Vec<life.Spot>, shade: f32, chosen: Option<(f32, f32)> = .None) -> Vec<f32> {
-    let numbers = light.numbers()
-    for x in [sheet.wide.to_f32(), sheet.high.to_f32()] { numbers.push(x) }
-    life.lamp_numbers(mut numbers, lamps)
+/// What the shaders of a land are given: the light, the sheet, the lamps, how dark shadows are and whom nothing may hide.
+fn land_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: Vec<life.Spot>, shade: f32, chosen: Option<(f32, f32)> = .None) -> life.LandNumbers {
+    let none = life.four(0.0, 0.0, 0.0, 0.0)
     let n = std.num.min<u64>(spots.len(), SPOTS)
     let (cx, cy) = chosen ?? (0.0f32, 0.0f32)
-    for x in [shade, n.to_f32(), cx, cy] { numbers.push(x) }
-    for i in 0..SPOTS {
-        let s = if i < n { spots[i] } else { life.Spot { x: 0.0, y: 0.0 } }
-        for x in [s.x, s.y, s.lift, if s.wide > 0.0 { 0.0 - s.wide } else if s.cleared { 1.0f32 } else { 0.0f32 }] { numbers.push(x) }
+    let out = life.LandNumbers {
+        hour: light.hour(), sheet: life.four(sheet.wide.to_f32(), sheet.high.to_f32(), lamps.night, lamps.many()), lit: lamps.lit()
+        more: life.four(shade, n.to_f32(), cx, cy), spots: [none; 8], grows: none, turns: [none; 2], blocks: none
     }
-    // From how far what stands grows and goes: 0 for never (`land.blood`).
-    for _ in 0..4u64 { numbers.push(0.0) }
-    for i in 0..SPOTS { numbers.push(if i < n { spots[i].turns } else { 0.0f32 }) }
-    numbers
+    for i in 0..n {
+        let s = spots[i]
+        out.spots[i] = life.four(s.x, s.y, s.lift, if s.wide > 0.0 { 0.0 - s.wide } else if s.cleared { 1.0f32 } else { 0.0f32 })
+    }
+    let turns: Vec<f32> = [if i < n { spots[i].turns } else { 0.0f32 } for i in 0..SPOTS]
+    for k in 0..2u64 { out.turns[k] = life.four(turns[4u64 * k], turns[4u64 * k + 1u64], turns[4u64 * k + 2u64], turns[4u64 * k + 3u64]) }
+    out
 }
 
 /// The picture of chance that the shaders read under a sky.
@@ -1235,19 +1233,12 @@ pub fn Round.back(r: Round, x: f32, y: f32) -> (f32, f32) { (r.c * x + 2.0 * r.s
 test "a house hides from a lamp what is behind it, and not from one that stands in it" {
     let house = life.Bulk { x: 0.0, y: 0.0, wide: 30.0, deep: 30.0 }
     let lamps = life.Lamps { night: 1.0, all: [life.Lamp { x: 0.0, y: 40.0, reach: 100.0 }, life.Lamp { x: 2.0, y: 2.0, reach: 100.0 }, life.Lamp { x: 400.0, y: 0.0, reach: 100.0 }], bulks: [life.Bulk { x: 9000.0, y: 0.0, wide: 30.0, deep: 30.0 }, house] }
-    let out: Vec<f32> = []
-    life.lamp_numbers(mut out, lamps)
-    assert out.len() == life.LAMP_NUMBERS
-    let at = life.LAMP_NUMBERS - 4u64 - PATCHES * PATCHES * 4u64 - CARRIED * 4u64 - LAMPS
-    assert out[at] == 2.0 && out[at + 1u64] == 0.0 && out[at + 2u64] == 0.0
+    assert std.simd.f32x4.to_array(lamps.lit().hides[0u64]) == [2.0, 0.0, 0.0, 0.0]
 }
 
 test "a patch of land knows the lamps that reach it, and no others" {
     let lamps = life.Lamps { night: 1.0, all: [life.Lamp { x: 0.0, y: 0.0, reach: 100.0 }, life.Lamp { x: 1000.0, y: 500.0, reach: 100.0 }] }
-    let out: Vec<f32> = []
-    life.lamp_numbers(mut out, lamps)
-    let first = life.LAMP_NUMBERS - PATCHES * PATCHES * 4u64
-    assert out[first] == 1.0
-    assert out[first + PATCHES * 2u64] == 0.0
-    assert out[life.LAMP_NUMBERS - 4u64] == 2.0
+    let near = lamps.lit().near
+    assert std.simd.f32x4.lane(near[0u64], 0u64) == 1.0 && std.simd.f32x4.lane(near[PATCHES * PATCHES / 2u64], 0u64) == 0.0
+    assert std.simd.f32x4.lane(near[PATCHES * PATCHES - 1u64], 0u64) == 2.0
 }

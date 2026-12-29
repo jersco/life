@@ -6,22 +6,8 @@ struct Plate {
     @location(1) size: vec4<f32>,  // fog: how much of the screen; others: how far to each side, how tall, how strong, which it is
 }
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,
-    sheet: vec4<f32>,  // wide, high, how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,
-    stands: array<vec4<f32>, 24>,
-    hides: array<vec4<f32>, 10>,
-    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
-    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
-    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 @group(0) @binding(4) var chance: texture_2d_array<f32>;
 
 #include "light.part.wgsl"
@@ -99,7 +85,7 @@ fn some(p: vec2<f32>) -> f32 { return textureSampleLevel(chance, door_round, p /
 
 @fragment
 fn fs(v: Varying) -> @location(0) vec4<f32> {
-    let cover = door_cover(v.on) * numbers.mood.x;
+    let cover = door_cover(v.on) * numbers.hour.mood.x;
     let night = lamps_lit();
     if (v.what.x < 0.5) {
         // It drifts in two sizes that slide over each other.
@@ -108,8 +94,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let thick = some(q * 0.021 + drift) * 0.62 + some(q.yx * 0.052 - drift * 1.7) * 0.38;
         // A lamp eats it about itself, and lights what is left.
         let lit = dot(v.light, vec3<f32>(0.4, 0.5, 0.1));
-        let a = smoothstep(0.34, 0.74, thick) / (1.0 + 1.6 * lit) * numbers.mood.z * v.what.y * FOG_MOST * cover;
-        let light = FOG_COLD * mix(1.0, 0.75, night) + numbers.sky.rgb * 0.45 + numbers.sun.rgb * 0.06 + v.light * vec3<f32>(1.0, 1.35, 2.2) * FOG_LAMP;
+        let a = smoothstep(0.34, 0.74, thick) / (1.0 + 1.6 * lit) * numbers.hour.mood.z * v.what.y * FOG_MOST * cover;
+        let light = FOG_COLD * mix(1.0, 0.75, night) + numbers.hour.sky.rgb * 0.45 + numbers.hour.sun.rgb * 0.06 + v.light * vec3<f32>(1.0, 1.35, 2.2) * FOG_LAMP;
         return vec4<f32>(as_seen(light) * a, a);
     }
     if (v.what.x > 3.5) {

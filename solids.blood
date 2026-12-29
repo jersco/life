@@ -78,7 +78,7 @@ priv const EYE_UP: f32 = 0.5
 priv const SLACK: f32 = 0.015
 
 priv fn stage_numbers(s: life.Stage, light: ui.Color) -> Vec<f32> {
-    [light.r, light.g, light.b, light.a, s.x, s.y, s.meter, 0.0, SUN_X, SUN_Y, SUN_Z, CELL]
+    life.told(life.StageNumbers { light: life.four(light.r, light.g, light.b, light.a), place: life.four(s.x, s.y, s.meter, 0.0), sun: life.four(SUN_X, SUN_Y, SUN_Z, CELL) })
 }
 
 /// A direction or a place, in meters.

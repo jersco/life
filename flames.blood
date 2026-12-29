@@ -39,7 +39,7 @@ fn flames_draw(flames: Vec<life.Flame>, light: life.Sky) -> ui.Draw {
             for x in [f.x, f.y, f.lift, f.high, f.seed, f.broad, f.smoke, f.strong, part.to_f32(), share, f.run_x, f.run_y * life.DEEP] { out.push_u32_le(x.to_bits()) }
         }
     }
-    ui.Draw { shader: life.flames_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block()], numbers: light.numbers(), sheer: true }
+    ui.Draw { shader: life.flames_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block()], numbers: life.told(life.HourNumbers { hour: light.hour() }), sheer: true }
 }
 
 /// A box that shows `flames` in a world `wide` by `high` under `camera`, for fires over a picture. It takes no taps.

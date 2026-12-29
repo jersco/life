@@ -235,25 +235,22 @@ priv fn under_of(p: life.Paint, last: u32, lit: bool) -> f32 {
 
 /// What the shader is given of the light and the paints: see `surface.wgsl`.
 priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.Lamps, coarse: u32) -> Vec<f32> {
-    let numbers = light.numbers()
-    for x in [if textured { 1.0f32 } else { 0.0f32 }, coarse.to_f32()] { numbers.push(x) }
-    let lit: Vec<f32> = []
-    life.lamp_numbers(mut lit, lamps)
-    numbers.push(lit[0u64])
-    numbers.push(lit[1u64])
     let last = std.num.max<u32>(m.textures.across, 1u32) * std.num.max<u32>(m.textures.down, 1u32) - 1u32
-    for i in 0..PAINTS {
-        let p = if i < m.paints.len() { m.paints[i] } else { life.Paint {} }
-        for x in [p.tint.r, p.tint.g, p.tint.b, p.tint.a,
-            std.num.min<u32>(p.texture, last).to_f32(), std.num.max<f32>(p.soft, 0.0), std.num.max<f32>(p.ragged, 0.0), p.cover,
-            p.drift_x, p.drift_y, under_of(p, last, light.is_there()), std.num.clamp<f32>(p.vary, 0.0, 1.0) + (if p.rock { 4.0 } else if p.water { 2.0 } else if p.meadow { 6.0 } else if p.tufts is .Some(_) { 8.0 } else { 0.0 })] { numbers.push(x) }
+    let none = life.four(0.0, 0.0, 0.0, 0.0)
+    let out = life.GroundNumbers {
+        hour: light.hour(), art: life.four(if textured { 1.0f32 } else { 0.0f32 }, coarse.to_f32(), lamps.night, lamps.many())
+        looks: [life.Look { tint: none, how: none, more: none }; 16], mixes: [none; 16], lit: lamps.lit()
     }
     for i in 0..PAINTS {
         let p = if i < m.paints.len() { m.paints[i] } else { life.Paint {} }
-        for x in [p.copies, if p.wets is .Some(w) { std.num.min<u32>(w, 8u32).to_f32() } else { 0.0 }, p.gleams, 0.0] { numbers.push(x) }
+        out.looks[i] = life.Look {
+            tint: life.four(p.tint.r, p.tint.g, p.tint.b, p.tint.a)
+            how: life.four(std.num.min<u32>(p.texture, last).to_f32(), std.num.max<f32>(p.soft, 0.0), std.num.max<f32>(p.ragged, 0.0), p.cover)
+            more: life.four(p.drift_x, p.drift_y, under_of(p, last, light.is_there()), std.num.clamp<f32>(p.vary, 0.0, 1.0) + (if p.rock { 4.0 } else if p.water { 2.0 } else if p.meadow { 6.0 } else if p.tufts is .Some(_) { 8.0 } else { 0.0 }))
+        }
+        out.mixes[i] = life.four(p.copies, if p.wets is .Some(w) { std.num.min<u32>(w, 8u32).to_f32() } else { 0.0 }, p.gleams, 0.0)
     }
-    for i in 2..lit.len() { numbers.push(lit[i]) }
-    numbers
+    life.told(out)
 }
 
 /// Where the piece numbered `id` is among `pieces`, or belongs.

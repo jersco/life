@@ -10,25 +10,8 @@ struct Sprite {
     @location(4) flags: u32,
 }
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    sheet: vec4<f32>,  // wide, high, how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
-    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
-    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
-    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
-    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
-    more: vec4<f32>,  // how dark shadows are, how many of `spots` there are, and where the one that is chosen stands
-    spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire that clears its place
-    forest: vec4<f32>,  // from how far the one tree of a far wood grows and darkens and the small things beside it go: 0 for never
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 @group(0) @binding(4) var sheet: texture_2d<f32>;
 @group(0) @binding(5) var chance: texture_2d_array<f32>;
 
@@ -66,7 +49,7 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     let tree = tag == 65535u;
     let minor = tag == 65534u;
     // By the eye of this very frame, so that a zoom takes them along: `LEFT_OUT` in land.blood.
-    let nearby = select(clamp((door.zoom / max(numbers.forest.x, 0.01) - 0.40) / 0.10, 0.0, 1.0), 1.0, numbers.forest.x <= 0.0);
+    let nearby = select(clamp((door.zoom / max(numbers.grows.x, 0.01) - 0.40) / 0.10, 0.0, 1.0), 1.0, numbers.grows.x <= 0.0);
     let grow = select(1.0, 1.25 - 0.25 * nearby, tree);
     let dark = select(1.0, 0.84 + 0.16 * nearby, tree);
     let veil = select(1.0, nearby, minor);
@@ -83,12 +66,12 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     if ((s.flags & 16u) != 0u) {
         spot = rect.xy + rect.zw * vec2<f32>(0.5, 0.5) + (corner - vec2<f32>(0.5, 0.62)) * rect.z * vec2<f32>(1.0, 0.8);
     }
-    let shadow = (s.flags & 32u) != 0u && numbers.how.w > 0.5;
+    let shadow = (s.flags & 32u) != 0u && numbers.hour.how.w > 0.5;
     var thrown_ = vec4<f32>(0.0);
     if (shadow) {
         // A shadow is as long as the light is low. It falls to the right and away; what lies on this side of its foot stays.
         let d = spot;
-        let long = clamp(0.95 / max(numbers.sun.w, 0.05), 0.72, 2.6);
+        let long = clamp(0.95 / max(numbers.hour.sun.w, 0.05), 0.72, 2.6);
         let along = max(d.x, 0.0);
         thrown_ = vec4<f32>(s.place.xy, max(rect.x + rect.z, 1.0), long);
         spot = d + vec2<f32>(1.0, -0.42) * along * (long - 1.0);
@@ -103,7 +86,7 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     let shade = lies && (s.flags & 16u) != 0u;
     if (shade) {
         // The soft shadow of somebody, as wide as `rect` and longer the lower the sun is.
-        let long = rect.w * clamp(0.80 / max(numbers.sun.w, 0.05), 0.45, 1.9);
+        let long = rect.w * clamp(0.80 / max(numbers.hour.sun.w, 0.05), 0.45, 1.9);
         spot = vec2<f32>(0.95, -0.26) * (corner.y * 1.15 - 0.15) * long + vec2<f32>(0.48, 0.44) * (corner.x - 0.5) * rect.z;
     }
     var at = on_screen(s.place.xy) + spot * door.zoom;
@@ -186,13 +169,13 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
         // Whether the sun is over the ridge from here.
         out.who.y = over_ridge(f32((s.flags >> 8u) & 255u) / 255.0);
         // Without a sky nothing is lit by lamps, so they are not asked for.
-        if (numbers.how.w >= 0.5) { out.light = vec4<f32>(lamps_at_corner(here, 0.0, vec3<f32>(0.0, 0.0, 1.0)), 1.0); out.who.x = -2.0; }
+        if (numbers.hour.how.w >= 0.5) { out.light = vec4<f32>(lamps_at_corner(here, 0.0, vec3<f32>(0.0, 0.0, 1.0)), 1.0); out.who.x = -2.0; }
         if (shadow) { out.who.x = -3.0; out.who.z = out.who.y; }
     }
     // Lit windows and the light they throw come up with the dark.
-    if ((s.flags & 64u) != 0u) { out.tint.a *= numbers.ground.w; }
+    if ((s.flags & 64u) != 0u) { out.tint.a *= numbers.hour.ground.w; }
     // In a mood the lamps light the ground themselves.
-    if ((s.flags & 192u) == 192u) { out.tint.a *= 1.0 - numbers.mood.x; }
+    if ((s.flags & 192u) == 192u) { out.tint.a *= 1.0 - numbers.hour.mood.x; }
     out.light.w = door.zoom * door.scale * abs(rect.z / max(abs(uv.z - uv.x), 1.0));
     return out;
 }
@@ -237,7 +220,7 @@ fn dust(v: Varying) -> vec4<f32> {
     let bright = mix(0.42, 1.10, clamp(0.45 - p.y * 0.42 + (n - 0.5) * 1.3, 0.0, 1.0));
     let c = vec3<f32>(0.86, 0.73, 0.57) * bright * v.tint.rgb * a;
     var seen = c;
-    if (numbers.how.w > 0.5) { seen = as_seen(as_light(c / max(a, 0.001)) * (numbers.sun.rgb * 0.7 * v.who.y + numbers.sky.rgb + v.light.rgb)) * a; }
+    if (numbers.hour.how.w > 0.5) { seen = as_seen(as_light(c / max(a, 0.001)) * (numbers.hour.sun.rgb * 0.7 * v.who.y + numbers.hour.sky.rgb + v.light.rgb)) * a; }
     return vec4<f32>(seen, a);
 }
 
@@ -374,8 +357,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let on = v.uv.zw * vec2<f32>(1.0, 0.5) + vec2<f32>(0.0, 0.5);
         let wide = abs(on.x) / mix(0.75, 1.0, on.y);
         let dark = smoothstep(1.0, mix(0.35, 0.0, on.y), wide) * smoothstep(1.0, 0.45, on.y) * smoothstep(0.0, 0.10, on.y);
-        let sunny = smoothstep(0.02, 0.35, dot(numbers.sun.rgb, vec3<f32>(0.4)) + 0.12 * numbers.sky.w);
-        return vec4<f32>(numbers.sky.rgb * 0.05, 1.0) * dark * (0.16 + 0.50 * v.who.y * sunny) * v.tint.a * door_cover(v.at.xy);
+        let sunny = smoothstep(0.02, 0.35, dot(numbers.hour.sun.rgb, vec3<f32>(0.4)) + 0.12 * numbers.hour.sky.w);
+        return vec4<f32>(numbers.hour.sky.rgb * 0.05, 1.0) * dark * (0.16 + 0.50 * v.who.y * sunny) * v.tint.a * door_cover(v.at.xy);
     }
     if (v.j0.x > 0.0) { return dust(v) * door_cover(v.at.xy); }
     var from_ = v.uv.xy;
@@ -431,7 +414,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         // And the grain that the painting was too small to hold: only where its weight is not yet nothing.
         let grain_w = clamp((grown - 1.4) * 0.6, 0.0, 1.0);
         var gain = 1.0;
-        if (grain_w > 0.0 && numbers.how.w >= 0.5) {
+        if (grain_w > 0.0 && numbers.hour.how.w >= 0.5) {
             let g = speck(v.at.zw * 3.1) * 0.6 + speck(v.at.zw * 7.3 + 90.0) * 0.4 - 0.5;
             gain = 1.0 + g * 0.34 * grain_w;
         }
@@ -447,7 +430,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     c *= vec4<f32>(dye * v.tint.a, v.tint.a);
     if (v.who.x < -2.5) {
         // The sky still falls into a shadow, and where no sun comes there is none.
-        return vec4<f32>(numbers.sky.rgb * 0.05, 1.0) * c.a * mix(0.86, 0.62, numbers.sky.w) * v.who.z * smoothstep(0.02, 0.35, dot(numbers.sun.rgb, vec3<f32>(0.4))+ 0.12 * numbers.sky.w) * door_cover(v.at.xy);
+        return vec4<f32>(numbers.hour.sky.rgb * 0.05, 1.0) * c.a * mix(0.86, 0.62, numbers.hour.sky.w) * v.who.z * smoothstep(0.02, 0.35, dot(numbers.hour.sun.rgb, vec3<f32>(0.4))+ 0.12 * numbers.hour.sky.w) * door_cover(v.at.xy);
     }
     if (v.who.x > -1.5 || c.a <= 0.002) { return c * door_cover(v.at.xy); }
 
@@ -458,19 +441,19 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     var own = as_light(own_);
     let size = max(v.bounds.zw - v.bounds.xy, vec2<f32>(1.0));
     let on = (v.uv.xy - v.bounds.xy) / size;
-    let low = 1.0 - smoothstep(0.15, 1.1, numbers.sun.w);
-    if (numbers.how.y > 0.0) {
+    let low = 1.0 - smoothstep(0.15, 1.1, numbers.hour.sun.w);
+    if (numbers.hour.how.y > 0.0) {
         // Snow lies on what faces up: the painting has that bright, and high.
         let flake = speck(v.at.zw * 0.31) * 0.6 + speck(v.at.zw * 1.3 + 40.0) * 0.4;
-        let held = smoothstep(0.13, 0.42, much + (flake - 0.5) * 0.30) * smoothstep(1.02, 0.35, on.y) * smoothstep(0.1, 0.8, numbers.how.y) * mix(0.55, 0.86, v.who.w);
+        let held = smoothstep(0.13, 0.42, much + (flake - 0.5) * 0.30) * smoothstep(1.02, 0.35, on.y) * smoothstep(0.1, 0.8, numbers.hour.how.y) * mix(0.55, 0.86, v.who.w);
         own = mix(own, vec3<f32>(0.50, 0.545, 0.62), held);
     }
     let reached = smoothstep(0.05, 0.42, much);
     // A low sun lights the side it comes from, and the tops longest.
     let sun_ = sun_side();
     let side = mix(1.0, 1.0 + 1.31 * sun_.x * (on.x - 0.5) + 0.35 * (0.5 - on.y), low) * (1.0 + 0.28 * (sun_.y - 0.481));
-    let bright = numbers.sun.rgb * v.who.y * mix(0.42, 1.0, reached) * side * 0.88;
-    let round = numbers.sky.rgb * (1.12 - 0.42 * on.y) + numbers.ground.rgb * 0.45 * on.y;
+    let bright = numbers.hour.sun.rgb * v.who.y * mix(0.42, 1.0, reached) * side * 0.88;
+    let round = numbers.hour.sky.rgb * (1.12 - 0.42 * on.y) + numbers.hour.ground.rgb * 0.45 * on.y;
     // Under a crown it is dark, and its top stands in the open.
     let under = mix(1.0, mix(1.16, 0.34, smoothstep(0.25, 0.95, on.y)), v.who.w);
     var light = own * ((bright + round) * under + v.light.rgb * (0.35 + 1.10 * on.y));
@@ -478,7 +461,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let step_ = vec2<f32>(1.48 * sun_.x, -0.9) * max(1.0 / max(grown, 0.3), 1.0);
     let beyond = textureSampleLevel(sheet, door_edge, clamp(v.uv.xy + step_, v.bounds.xy, v.bounds.zw) / numbers.sheet.xy, 0.0).a;
     let rim = clamp(small.a - beyond, 0.0, 1.0);
-    light += numbers.sun.rgb * v.who.y * rim * (0.05 + own * 1.4) * mix(0.35, 1.25, max(low, numbers.sky.w));
+    light += numbers.hour.sun.rgb * v.who.y * rim * (0.05 + own * 1.4) * mix(0.35, 1.25, max(low, numbers.hour.sky.w));
     if (v.j0.y > 0.5) { light += CHOSEN * 0.6 * rim; }
     return vec4<f32>(as_seen(light), 1.0) * c.a * door_cover(v.at.xy);
 }

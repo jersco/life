@@ -19,6 +19,7 @@ struct Corner {
 
 #include "light.part.wgsl"
 #include "lamps.part.wgsl"
+#include "numbers.part.wgsl"
 #include "earth.part.wgsl"
 
 struct Varying {
@@ -61,7 +62,7 @@ fn water(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, v: Varying, bed: vec3<f32>,
     let broad = sheen_.g - 0.5;
     let streak = (sheen_.r - 0.5) * 1.15 * smoothstep(0.08, 0.45, px);
     let lit_ = over_ridge(v.lie.z);
-    let day = numbers.sun.rgb * lit_ * 0.62 + numbers.sky.rgb;
+    let day = numbers.hour.sun.rgb * lit_ * 0.62 + numbers.hour.sky.rgb;
     // How much water is over the bed, in no measure but that of its look.
     let deep = smoothstep(0.42, 0.95, v.color.a) * 0.55 + out * WATER_DEEP + broad * 0.5 * min(out, 1.0);
     let through = exp(vec3<f32>(-2.30, -0.92, -0.72) * deep);
@@ -70,9 +71,9 @@ fn water(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, v: Varying, bed: vec3<f32>,
     var c = (bed * through * ripple + body * (1.0 - through)) * day;
     // The sky on it: more of it on the far side of each wave.
     let face = clamp(WATER_FACE + slope.y * 0.95 - slope.x * 0.55 + (broad + streak) * 0.075, 0.015, 0.75);
-    c += (numbers.sky.rgb * 1.15 + numbers.haze.rgb * numbers.haze.w * 0.35) * face;
+    c += (numbers.hour.sky.rgb * 1.15 + numbers.hour.haze.rgb * numbers.hour.haze.w * 0.35) * face;
     // The path of light: a sun behind the land, as painters set it, breaks on whatever wave leans toward it.
-    let low = 1.0 - smoothstep(0.25, 1.3, numbers.sun.w);
+    let low = 1.0 - smoothstep(0.25, 1.3, numbers.hour.sun.w);
     var glint = 0.0;
     if (close > 0.0) {
         glint = smoothstep(0.66, 1.0, 0.44 + slope.y * 2.8 - slope.x * 3.2 + streak * 1.15 + broad * 0.6) * smoothstep(0.50, 0.74, spark) * close;
@@ -80,7 +81,7 @@ fn water(q: vec2<f32>, qx: vec2<f32>, qy: vec2<f32>, v: Varying, bed: vec3<f32>,
     let face_sh = clamp(0.42 + broad + streak * 0.8, 0.0, 1.0);
     let face_sh2 = face_sh * face_sh;
     let sheen = face_sh2 * face_sh2 * (0.30 + 0.70 * low);
-    c += numbers.sun.rgb * lit_ * (glint * (WATER_GLINT + 1.5 * low + 0.5 * numbers.sky.w) + sheen * (0.03 + 0.09 * low)) * smoothstep(0.3, 1.2, out + 0.25);
+    c += numbers.hour.sun.rgb * lit_ * (glint * (WATER_GLINT + 1.5 * low + 0.5 * numbers.hour.sky.w) + sheen * (0.03 + 0.09 * low)) * smoothstep(0.3, 1.2, out + 0.25);
     // Lamps by the water lie on it as long broken lights.
     c += v.lamp * (0.05 + face * 1.3 + glint * 1.5);
     // Foam: a thin line that comes and goes on every shore, and rows of breakers where the sea runs in.
@@ -185,7 +186,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let steep = smoothstep(0.80, 0.52, n.z);
     // Where a layer ends: `cover` over nought is inside. The texture, the borders' wandering and the blades of what it lies
     // over push it to and fro, each only so far, so that most of what will not show is known before anything is read.
-    let edged = numbers.how.w >= 0.5 && (v.how.y != 0.0 || v.how.z != 0.0);
+    let edged = numbers.hour.how.w >= 0.5 && (v.how.y != 0.0 || v.how.z != 0.0);
     let cover = v.color.a + v.how.w - 0.5;
     let soft = max(max(v.how.y, change * 0.7), 0.000001);
     let free = smoothstep(0.0, 0.22, v.color.a) * (1.0 - smoothstep(0.80, 1.0, v.color.a)) * (1.0 - under);
@@ -211,7 +212,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
             c = mix(c, wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary), steep);
         }
     }
-    if (numbers.how.w < 0.5) { return as_painted(v, c, change); }
+    if (numbers.hour.how.w < 0.5) { return as_painted(v, c, change); }
     var meadow_ = vec4<f32>(1.0, 1.0, 1.0, 0.0);
     if (kind_ >= 3.0 && numbers.art.x > 0.5) { meadow_ = meadow(v, c, base, n, lies.g, kind_ == 4.0); }
     if (edged && cover + (c.a - 0.5) * v.how.z + meadow_.w + strays <= -soft) { return vec4<f32>(0.0); }
@@ -254,8 +255,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let near_ = clamp((px - 2.4) * 0.35, 0.0, 1.0);
     // Snow: on the heights all year, first where it can lie; in winter on the plain, blown thin here and there.
     let drift = (lies.b - 0.5) * (1.0 - under);
-    let up = smoothstep(numbers.how.x - 1.2, numbers.how.x + 2.2, high + (n.z - 0.62) * 9.0 + drift * 6.0 + (c.a - 0.5) * 2.4) * smoothstep(0.34, 0.52, n.z + drift * 0.12);
-    let lying = smoothstep(0.0, 0.16, numbers.how.y * 1.25 - 0.42 + drift * 0.62 + (c.a - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * step(0.01, numbers.how.y);
+    let up = smoothstep(numbers.hour.how.x - 1.2, numbers.hour.how.x + 2.2, high + (n.z - 0.62) * 9.0 + drift * 6.0 + (c.a - 0.5) * 2.4) * smoothstep(0.34, 0.52, n.z + drift * 0.12);
+    let lying = smoothstep(0.0, 0.16, numbers.hour.how.y * 1.25 - 0.42 + drift * 0.62 + (c.a - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * step(0.01, numbers.hour.how.y);
     let snow = clamp(max(up, lying), 0.0, 1.0);
     if (near_ > 0.0) {
         own *= 1.0 + near_ * grit_of(own, q, qx, qy) * (1.0 - snow);
@@ -266,17 +267,17 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let open = v.color.x;
     let sun_ = over_ridge(v.lie.z);
     // Under a low sun level ground would be all but dark; grass stands up into its light, and glows.
-    let low = 1.0 - smoothstep(0.12, 0.90, numbers.sun.w);
+    let low = 1.0 - smoothstep(0.12, 0.90, numbers.hour.sun.w);
     let stands = select(0.40, 0.10, rock) * low;
     let face = clamp((dot(n, to_sun()) + stands) / (1.0 + stands * 0.4) + bump * (1.0 - snow), 0.0, 1.0);
     // Broken ground is lit a little even where it leans away.
-    let bright = numbers.sun.rgb * sun_ * (face * 0.94 + 0.06);
-    let round = numbers.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
+    let bright = numbers.hour.sun.rgb * sun_ * (face * 0.94 + 0.06);
+    let round = numbers.hour.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.hour.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
     var light = own * (bright + round + v.lamp);
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - max(dot(n, to_eye()), 0.0);
     let turned2 = turned * turned;
-    light += numbers.sky.rgb * (turned2 * turned2) * 0.55 * smoothstep(3.5, 7.0, high) * open;
-    if (snow > 0.0 && px > 0.8) { light += numbers.sun.rgb * sun_ * snow * grit(q, qx, qy).b * 0.8 * face; }
+    light += numbers.hour.sky.rgb * (turned2 * turned2) * 0.55 * smoothstep(3.5, 7.0, high) * open;
+    if (snow > 0.0 && px > 0.8) { light += numbers.hour.sun.rgb * sun_ * snow * grit(q, qx, qy).b * 0.8 * face; }
     return vec4<f32>(as_seen(light), 1.0) * a * v.tint.a * door_cover(v.at);
 }

@@ -6,16 +6,8 @@ struct Corner {
     @location(2) low: f32,  // how much mist would gather there: most over water and in hollows, none on heights
 }
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    drift: vec4<f32>,  // what drifts: how much of it is drawn, how few, how small and how thick
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: CloudNumbers;
 @group(0) @binding(4) var noise: texture_2d_array<f32>;
 
 struct Varying {
@@ -81,8 +73,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     // From high up the heads are larger, or they would be gravel.
     let far_ = smoothstep(0.62, 0.22, door.zoom);
     // Sun on their heads, sky in their folds.
-    let sunny = numbers.sun.rgb * (0.35 + 0.65 * smoothstep(0.0, 0.5, numbers.sun.w));
-    let dim_ = numbers.sky.rgb * 0.55 + vec3<f32>(0.006, 0.008, 0.014);
+    let sunny = numbers.hour.sun.rgb * (0.35 + 0.65 * smoothstep(0.0, 0.5, numbers.hour.sun.w));
+    let dim_ = numbers.hour.sky.rgb * 0.55 + vec3<f32>(0.006, 0.008, 0.014);
     var out = vec4<f32>(0.0);
     // Over open land there is no head to look for, and most of the screen is that: nothing of the cloud is read.
     if (v.cover > 0.0) {
@@ -97,7 +89,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         // Light comes through where it is thin.
         let bright = clamp(h.r + (1.0 - a) * 0.30, 0.0, 1.0);
         // Over a bleak land the bank is of the same lead as all else, and by night the moon does not set it aglow.
-        let heavy = (1.0 - 0.55 * clamp(numbers.how.w - 1.0, 0.0, 1.0)) * (1.0 - 0.45 * numbers.sky.w);
+        let heavy = (1.0 - 0.55 * clamp(numbers.hour.how.w - 1.0, 0.0, 1.0)) * (1.0 - 0.45 * numbers.hour.sky.w);
         let c = as_seen((dim_ * mix(0.35, 1.0, smoothstep(0.0, 0.52, bright)) + sunny * 0.62 * smoothstep(0.34, 1.0, bright)) * heavy);
         // The bank's shadow on the land in front of it; who walks under it still sees.
         let shade = smoothstep(0.02, 0.55, v.cover) * mix(0.38, 0.06, smoothstep(1.8, 3.0, door.zoom));
@@ -109,7 +101,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     if (numbers.drift.x > 0.0 && open > 0.0) {
         // A few go over the open land: their shadows always, faint from close by, where one would lie over all there is to see; and themselves for who looks from high up.
         let go = vec2<f32>(door.time, door.time * 0.4) * 0.006;
-        let s = drifting(q + vec2<f32>(-260.0, -330.0), go, dx, dy).y * mix(0.30, 0.10, smoothstep(1.6, 3.4, door.zoom)) * numbers.drift.x * open * (1.0 - numbers.sky.w * 0.5);
+        let s = drifting(q + vec2<f32>(-260.0, -330.0), go, dx, dy).y * mix(0.30, 0.10, smoothstep(1.6, 3.4, door.zoom)) * numbers.drift.x * open * (1.0 - numbers.hour.sky.w * 0.5);
         out = vec4<f32>(out.rgb, 1.0 - (1.0 - out.a) * (1.0 - s * (1.0 - out.a)));
         let up = smoothstep(0.42, 0.14, door.zoom) * numbers.drift.x * open;
         if (up > 0.0) {
@@ -121,7 +113,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     }
     // What hangs in the air. Mist lies on water and in hollows and creeps with the wind, thin near by and in banks from
     // afar; the light of the hour is in it.
-    if (open > 0.0 && numbers.haze.w > 0.01) {
+    if (open > 0.0 && numbers.hour.haze.w > 0.01) {
         let t = door.time;
         let near_ = smoothstep(0.35, 2.2, door.zoom);
         let creep = swell(q * vec2<f32>(0.0042, 0.0085) + vec2<f32>(t * 0.030, -t * 0.012)) * 0.5 + 0.5;
@@ -129,22 +121,22 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let veil = textureSampleBias(noise, door_round, q * vec2<f32>(0.50, 1.15) / 1500.0 + vec2<f32>(t * 0.0022, t * 0.0007), 0, 2.5).g;
         let wisp = textureSampleBias(noise, door_round, q * vec2<f32>(0.62, 1.55) / 1500.0 + vec2<f32>(-t * 0.0013, t * 0.0011) + 0.37, 0, 2.0).g;
         let lies = v.low * (0.80 + 0.40 * creep) + (veil + wisp - 1.0) * MIST_TORN;
-        let thick = smoothstep(MIST_FROM, MIST_FROM + 1.15, lies) * numbers.haze.w * mix(MIST_FAR, 0.38, near_) * open;
+        let thick = smoothstep(MIST_FROM, MIST_FROM + 1.15, lies) * numbers.hour.haze.w * mix(MIST_FAR, 0.38, near_) * open;
         // Shafts: where the light is low it comes in beams between what stands in its way. Without shafts none is worked out.
         var beam = 0.0;
         var shaft = 0.0;
-        if (numbers.how.z > 0.0) {
+        if (numbers.hour.how.z > 0.0) {
             let ray = q.y * 0.5 + q.x * 0.36;
             beam = smoothstep(0.12, 0.95, sin(ray * 0.0105 + 1.3 * sin(ray * 0.0037 + t * 0.021)) * 0.5 + 0.35 * sin(ray * 0.027 - t * 0.03 + 0.8) + 0.20);
-            shaft = beam * (0.55 + 0.45 * swell(q * 0.0031 + vec2<f32>(t * 0.02, 0.0))) * numbers.how.z * open;
+            shaft = beam * (0.55 + 0.45 * swell(q * 0.0031 + vec2<f32>(t * 0.02, 0.0))) * numbers.hour.how.z * open;
         }
         if (thick > 0.0) {
-            let air = numbers.haze.rgb * (0.80 + 0.35 * creep) + numbers.sun.rgb * beam * numbers.how.z * 0.22;
+            let air = numbers.hour.haze.rgb * (0.80 + 0.35 * creep) + numbers.hour.sun.rgb * beam * numbers.hour.how.z * 0.22;
             out = vec4<f32>(as_seen(air) * thick + out.rgb * (1.0 - thick), thick + out.a * (1.0 - thick));
         }
         // A beam is light added, not a cloth hung before the land.
         if (shaft > 0.0) {
-            out = vec4<f32>(out.rgb + pow(max(numbers.sun.rgb, vec3<f32>(0.0)), vec3<f32>(0.6)) * shaft * 0.115 * (1.0 - out.a * 0.5), out.a);
+            out = vec4<f32>(out.rgb + pow(max(numbers.hour.sun.rgb, vec3<f32>(0.0)), vec3<f32>(0.6)) * shaft * 0.115 * (1.0 - out.a * 0.5), out.a);
         }
     }
     return out * door_cover(v.at);

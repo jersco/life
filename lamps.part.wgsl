@@ -1,5 +1,5 @@
 // The lamps of a land.
-// The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lamps` are lit.
+// The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lit.lamps` are lit.
 const LAMP_HANGS: f32 = 22.0; // points over the ground that a flame burns
 const LAMP_CORE: f32 = 700.0; // square points: how far the hot middle of its light goes
 const LAMP_GAIN: f32 = 26.0; // how strong it is in that middle
@@ -12,9 +12,9 @@ const LAMP_GLINT: f32 = 1.0; // how strongly what is wet or of metal throws it b
 
 // A lamp where it is now: the first few may be carried.
 fn lamp_at(i: i32) -> vec4<f32> {
-    let l = numbers.lamps[i];
+    let l = numbers.lit.lamps[i];
     if (i >= 8) { return l; }
-    let c = numbers.carried[i];
+    let c = numbers.lit.carried[i];
     let gone = door.time - c.z;
     let there = abs(c.w);
     // Fire that is thrown (below 0) flares up where it comes down, and goes out within a second.
@@ -25,9 +25,9 @@ fn lamp_at(i: i32) -> vec4<f32> {
 
 // The lamps that reach the patch of land at `p`, and the one that is numbered `k` among them: below 0 after the last.
 fn lamps_near(p: vec2<f32>) -> vec4<f32> {
-    let c = floor((p - numbers.grid.xy) * numbers.grid.zw);
+    let c = floor((p - numbers.lit.grid.xy) * numbers.lit.grid.zw);
     if (c.x < 0.0 || c.y < 0.0 || c.x > 11.0 || c.y > 11.0) { return vec4<f32>(0.0); }
-    return numbers.near[i32(c.y) * 12 + i32(c.x)];
+    return numbers.lit.near[i32(c.y) * 12 + i32(c.x)];
 }
 fn lamp_near(near: vec4<f32>, k: i32) -> i32 {
     let four = u32(near[k / 4]);
@@ -64,13 +64,13 @@ fn along(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x + 2.0 * p.y, 2.0 * p.
 // How dark it is for lamps: they are seen to burn from early dusk on.
 fn lamps_lit() -> f32 { return sqrt(lamps_now().x); }
 
-// How much of the lamp numbered `i` at `there` reaches `here`, past what stands about it (`numbers.stands`, `numbers.hides`):
+// How much of the lamp numbered `i` at `there` reaches `here`, past what stands about it (`numbers.lit.stands`, `numbers.lit.hides`):
 // a shadow is sharp at the foot of what throws it and softer the farther it falls. High up walls stand over it.
 fn unhidden(i: i32, here: vec2<f32>, there: vec2<f32>, high: f32) -> f32 {
-    let four = numbers.hides[i / 4];
+    let four = numbers.lit.hides[i / 4];
     let bits = u32(four[i % 4] + 0.5);
     // The cheap way asks at corners, which are too far apart for the edge of a shadow.
-    if (bits == 0u || numbers.mood.w <= 0.5) { return 1.0; }
+    if (bits == 0u || numbers.hour.mood.w <= 0.5) { return 1.0; }
     let way = there - here;
     let long = length(way);
     let by = select(way, vec2<f32>(0.01), abs(way) < vec2<f32>(0.01));
@@ -79,7 +79,7 @@ fn unhidden(i: i32, here: vec2<f32>, there: vec2<f32>, high: f32) -> f32 {
         let left = bits >> k;
         if (left == 0u) { break; }
         if ((left & 1u) == 0u) { continue; }
-        let b = numbers.stands[k];
+        let b = numbers.lit.stands[k];
         let one = (b.xy - here) / by;
         let two = (b.zw - here) / by;
         let comes = max(max(min(one.x, two.x), min(one.y, two.y)), 0.0);
@@ -156,11 +156,11 @@ fn lamps_lightly(p: vec2<f32>, high: f32, n: vec3<f32>) -> vec3<f32> {
 
 // What the lamps throw on a corner `high` points over the ground at `p` that faces along `n`, by day and in a mood.
 fn lamps_at_corner(p: vec2<f32>, high: f32, n: vec3<f32>) -> vec3<f32> {
-    if (numbers.mood.x <= 0.0) { return lamplight(p); }
-    if (numbers.mood.w > 0.5) { return mix(lamplight(p), lamps_on(p, high, n, n, 1.0).on, numbers.mood.x); }
+    if (numbers.hour.mood.x <= 0.0) { return lamplight(p); }
+    if (numbers.hour.mood.w > 0.5) { return mix(lamplight(p), lamps_on(p, high, n, n, 1.0).on, numbers.hour.mood.x); }
     let own = lamps_lightly(p, high, n);
-    if (numbers.mood.x >= 1.0) { return own; }
-    return mix(lamplight(p), own, numbers.mood.x);
+    if (numbers.hour.mood.x >= 1.0) { return own; }
+    return mix(lamplight(p), own, numbers.hour.mood.x);
 }
 
 // Which way over the ground the light of the lamps goes at `p`, y counted twice, and how strong it is: for the shadow of

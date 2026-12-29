@@ -82,22 +82,15 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
     out
 }
 
-/// What the shader of flares knows of the hour: the sky, and the lamps that light dust.
-fn flare_numbers(light: life.Sky, lamps: life.Lamps) -> Vec<f32> {
-    let out = light.numbers()
-    for _ in 0..2u64 { out.push(0.0) }
-    life.lamp_numbers(mut out, lamps)
-    out
-}
-
-/// The draw of the flares of a land: light upon what is there, that hides nothing.
-fn flares_draw(flares: Vec<life.Flare>, light: life.Sky, lamps: life.Lamps = life.Lamps {}) -> ui.Draw {
+/// The draw of the flares of a land, with the `numbers` that its sprites are given: light upon what is there, that hides nothing.
+fn flares_draw(flares: Vec<life.Flare>, numbers: Vec<f32>) -> ui.Draw {
     let out = life.flare_records(flares)
-    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: life.flare_numbers(light, lamps), sheer: true }
+    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: numbers.clone(), sheer: true }
 }
 
 /// A box that shows `flares` in a world `wide` by `high` under `camera`, for what flies over a picture. It takes no taps.
 /// `tilted` says that `camera` is a land's (`life.eye`).
 pub fn flares<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, list: Vec<life.Flare>, wide: f32, high: f32, camera: ui.Zoom, light: life.Sky = life.Sky {}, tilted: bool = false) {
-    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [life.flares_draw(list, light)], camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false })
+    let numbers = life.told(life.land_numbers(life.Sheet { source: "", wide: 0u32, high: 0u32, px: 1.0 }, light, life.Lamps {}, [], 1.0))
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws: [life.flares_draw(list, numbers)], camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false })
 }

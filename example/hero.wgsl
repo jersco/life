@@ -1,13 +1,8 @@
 // The example's hero: a mesh on fifteen bones, and what he does. Life's part says how bones carry a body and where it
 // stands; which bones there are and how he walks, waits and waves is said here. README.md, "People, herds and heroes".
 
-struct Numbers {
-    light: vec4<f32>,   // what falls on everything
-    key: vec4<f32>,     // the one strong light
-    toward: vec4<f32>,  // where that comes from (x right, y up, z to the viewer)
-    spare: vec4<f32>,
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "life/numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: ShineNumbers;
 @group(0) @binding(4) var weave: texture_2d_array<f32>;
 
 struct Corner {

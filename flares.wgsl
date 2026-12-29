@@ -9,25 +9,11 @@ struct Flare {
     @location(3) tint: vec4<f32>, // its colour; how far off a bolt may strike (a sweep: how its plane is rolled)
 }
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    dark: vec4<f32>,  // z, w: how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,
-    stands: array<vec4<f32>, 24>,
-    hides: array<vec4<f32>, 10>,
-    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
-    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
-    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 
 #include "light.part.wgsl"
-fn lamps_now() -> vec2<f32> { return numbers.dark.zw; }
+fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
 #include "lamps.part.wgsl"
 @group(0) @binding(4) var drift_block: texture_2d_array<f32>;
 @group(0) @binding(5) var signs: texture_2d_array<f32>; // eight squares of what is drawn on the ground (scripts/signs.mjs), each point's root
@@ -298,7 +284,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let seed = v.how.z;
     let clock = door.time;
     // By day light needs more to be seen, and takes a little of what is behind it.
-    let night = numbers.sky.w;
+    let night = numbers.hour.sky.w;
     var much = 0.0;
     var solid_ = 0.0;
     let slant = eye_slant();
@@ -608,7 +594,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         }
         let r = length(g);
         let rime = clamp(c.r * 0.85, 0.0, 0.85) * there * goes + 0.30 * smoothstep(0.75, 0.0, r) * smoothstep(0.0, 0.18, t) * goes;
-        let lit = as_seen(vec3<f32>(0.60, 0.72, 0.84) * (numbers.sun.rgb * 0.55 + numbers.sky.rgb * 0.8)) + v.tint * 0.10;
+        let lit = as_seen(vec3<f32>(0.60, 0.72, 0.84) * (numbers.hour.sun.rgb * 0.55 + numbers.hour.sky.rgb * 0.8)) + v.tint * 0.10;
         let spark = smoothstep(0.93, 1.0, dice(floor(g * 60.0))) * (0.5 + 0.5 * sin(clock * 5.0 + dice(floor(g * 60.0) + 3.0) * 40.0)) * c.r * there * goes;
         return vec4<f32>(lit * rime + vec3<f32>(spark), rime) * door_cover(v.on);
     } else if (kind == 23) {

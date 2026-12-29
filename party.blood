@@ -117,7 +117,7 @@ pub fn party<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Mod
     for f in fronts { for one in f.blocks { one.faces(f, mut faces) } }
     if faces.len() > 0u64 {
         draws.push(ui.Draw { shader: life.fore_shader(), records: ui.Kept.of(faces.view_of()), textures: [ui.Texture { source: sheet.source.clone(), wide: sheet.wide, high: sheet.high }]
-            numbers: [sheet.wide.to_f32(), sheet.high.to_f32(), 1.0 / sheet.px, 0.0] })
+            numbers: life.told(life.ForeNumbers { sheet: life.four(sheet.wide.to_f32(), sheet.high.to_f32(), 1.0 / sheet.px, 0.0) }) })
     }
     let cast = life.note_of_figures(figures, shapes.len())
     for i in 0..shapes.len() { cast.push(if shapes[i].faded is .Some(_) { 1u8 } else { 0u8 }) }
@@ -128,7 +128,7 @@ pub fn party<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Mod
     for g in guests { for x in g.words() { list.push_u32_le(x) } }
     let folk = life.Folk.of(crowds.len())
     folk.whole = life.seated(list.view_of(), 0u64, guests.len(), crowds.len(), 0.0, put)
-    let numbers = life.sprite_numbers(sheet, light, lamps, [], 1.0)
+    let numbers = life.told(life.land_numbers(sheet, light, lamps, [], 1.0))
     let before = draws.len()
     let bodies = life.crowd_draws(mut draws, .First, crowds, folk, false, false, numbers)
     let shadows = life.crowd_draws(mut draws, .Shadows, crowds, folk, false, false, numbers)

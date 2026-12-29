@@ -343,14 +343,10 @@ pub fn Veil.moving(mut v: Veil) -> bool {
 
 /// What the veil's shader is given: the light, and where the grid of tiles lies in the world.
 fn veil_numbers(v: life.Veil, light: life.Sky) -> Vec<f32> {
-    let out = light.numbers()
     let (ox, oy) = v.tiles.place(v.x0.to_f32(), v.y0.to_f32())
     let ax = VEIL_TILES.to_f32() * v.tiles.wide / 2.0
     let ay = VEIL_TILES.to_f32() * v.tiles.wide / 4.0
-    for x in [ox, oy, ax, ay] { out.push(x) }
-    for x in [0.0 - ax, ay, 0.0, 0.0] { out.push(x) }
-    for x in [v.x0.to_f32(), v.y0.to_f32(), VEIL_TILES.to_f32(), 1.0] { out.push(x) }
-    out
+    life.told(life.VeilNumbers { hour: light.hour(), grid: life.four(ox, oy, ax, ay), cross: life.four(0.0 - ax, ay, 0.0, 0.0), tiles: life.four(v.x0.to_f32(), v.y0.to_f32(), VEIL_TILES.to_f32(), 1.0) })
 }
 
 /// The records of the band of rows `b`.

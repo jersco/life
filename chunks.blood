@@ -40,7 +40,7 @@ fn chunk_records(chunks: Vec<life.Chunk>) -> Vec<u8> {
     out
 }
 
-/// The draw of chunks, which `fn frame` fills: solid, before the ground. `numbers` are a land's (`sprite_numbers`).
+/// The draw of chunks, which `fn frame` fills: solid, before the ground. `numbers` are a land's (`land_numbers`).
 fn chunks_draw(numbers: Vec<f32>) -> ui.Draw {
     ui.Draw { shader: life.chunks_shader(), corners: 36u32, numbers: life.own_numbers(numbers, true), written: true, blend: false }
 }

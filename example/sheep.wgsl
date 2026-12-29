@@ -1,24 +1,8 @@
 // The example's sheep. Life's part says where each of a herd is, by the clock alone; how its legs go and how it grazes is
 // said here. README.md, "People, herds and heroes".
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    sheet: vec4<f32>,  // wide, high, how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,
-    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
-    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
-    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
-    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
-    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
-    more: vec4<f32>,  // how dark shadows are, and how many of `spots` there are
-    spots: array<vec4<f32>, 8>,
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "life/numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 
 struct Corner {
     @location(5) p: vec3<f32>,  // metres: across, up, forward
@@ -88,6 +72,6 @@ fn fs(v: Out) -> @location(0) vec4<f32> {
     let curl = sin(v.own.x * 46.0 + sin(v.own.z * 31.0) * 1.6) * sin(v.own.z * 43.0 + sin(v.own.y * 37.0) * 1.6);
     let own = v.c * (1.0 + 0.16 * curl * (1.0 - smoothstep(0.01, 0.05, length(fwidth(v.own)))));
     let face = max(dot(n, to_sun()) * 0.85 + 0.15, 0.0);
-    let light = own * (numbers.sun.rgb * face + numbers.sky.rgb * (0.5 + 0.5 * n.z) * v.n.w * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) + v.lamp * 0.8);
+    let light = own * (numbers.hour.sun.rgb * face + numbers.hour.sky.rgb * (0.5 + 0.5 * n.z) * v.n.w * 1.15 + numbers.hour.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) + v.lamp * 0.8);
     return vec4<f32>(as_seen(light), 1.0) * k;
 }

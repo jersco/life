@@ -26,7 +26,7 @@ fn through_burst(across: f32, foot: f32, s: f32, seed: f32, n: f32, first: f32, 
     let h2 = wide * wide - across * across - low * low;
     var out = vec4<f32>(0.0);
     var through = 1.0;
-    let sky = as_seen(vec3<f32>(0.034, 0.030, 0.027) * (numbers.sun.rgb + numbers.sky.rgb * 1.5));
+    let sky = as_seen(vec3<f32>(0.034, 0.030, 0.027) * (numbers.hour.sun.rgb + numbers.hour.sky.rgb * 1.5));
     let sun = to_sun_over();
     let thin = 1.0 - smoothstep(0.8, 2.6, s);
     if (h2 > 0.0 && thin > 0.0) {
@@ -67,7 +67,7 @@ fn through_burst(across: f32, foot: f32, s: f32, seed: f32, n: f32, first: f32, 
     if (dust > 0.0 && !spell) {
         let torn = drift(vec3<f32>(g0.xy * 1.1 + seed, away * 0.7 - s * 0.6));
         let on = dust * smoothstep(0.22, 0.95, torn) * 0.60;
-        out += vec4<f32>(as_seen(vec3<f32>(0.095, 0.072, 0.050) * (numbers.sun.rgb + numbers.sky.rgb)) * (0.7 + 0.6 * torn) + vec3<f32>(0.9, 0.26, 0.05) * exp(-s * 5.0), 1.0) * on * through;
+        out += vec4<f32>(as_seen(vec3<f32>(0.095, 0.072, 0.050) * (numbers.hour.sun.rgb + numbers.hour.sky.rgb)) * (0.7 + 0.6 * torn) + vec3<f32>(0.9, 0.26, 0.05) * exp(-s * 5.0), 1.0) * on * through;
     }
     return out;
 }
@@ -122,7 +122,7 @@ fn through_puff(p: vec2<f32>, t: f32, seed: f32, n: f32, first: f32, side: vec2<
         let hides = 1.0 - exp(-thick * step_ * 3.4);
         let look = clamp(dot(q.xy, sun) * 0.45 + q.z * 0.45 + torn * 0.9, -1.0, 1.0);
         // The light of the hour, from the sun's side and out of the sky, and that of fires from below.
-        let lit = numbers.sun.rgb * (0.55 + 0.45 * look) + numbers.sky.rgb * (0.90 + 0.25 * look) + lamps * (0.30 - 0.10 * look);
+        let lit = numbers.hour.sun.rgb * (0.55 + 0.45 * look) + numbers.hour.sky.rgb * (0.90 + 0.25 * look) + lamps * (0.30 - 0.10 * look);
         out += vec4<f32>(as_seen(dust * lit), 1.0) * hides * through;
         through *= 1.0 - hides;
     }
@@ -191,18 +191,18 @@ fn through_ice(across: f32, foot: f32, secs: f32, sinks: f32, seed: f32, side: v
         let r = length(g.xy);
         if (r > 0.92) { return vec4<f32>(0.0); }
         let mist = smoothstep(0.92, 0.25, r) * smoothstep(0.30, 0.85, drift(vec3<f32>(g.xy * 0.7 + seed, secs * 0.16 - r * 0.3))) * 0.34 * smoothstep(0.0, 0.3, secs) * (1.0 - sinks);
-        let lit = as_seen(vec3<f32>(0.34, 0.40, 0.46) * (numbers.sun.rgb * 0.7 + numbers.sky.rgb * 1.2)) + tint * (0.05 + 0.5 * flash);
+        let lit = as_seen(vec3<f32>(0.34, 0.40, 0.46) * (numbers.hour.sun.rgb * 0.7 + numbers.hour.sky.rgb * 1.2)) + tint * (0.05 + 0.5 * flash);
         return vec4<f32>(lit, 1.0) * mist;
     }
-    let sun = normalize(vec3<f32>(to_sun_over(), max(numbers.sun.w, 0.2)));
-    let light = numbers.sun.rgb * (0.10 + 0.85 * max(dot(n_in, sun), 0.0)) + numbers.sky.rgb * (0.65 + 0.35 * n_in.z);
+    let sun = normalize(vec3<f32>(to_sun_over(), max(numbers.hour.sun.w, 0.2)));
+    let light = numbers.hour.sun.rgb * (0.10 + 0.85 * max(dot(n_in, sun), 0.0)) + numbers.hour.sky.rgb * (0.65 + 0.35 * n_in.z);
     let through = clamp((last - best) / 0.22, 0.0, 1.0);
     // Pale where it is thin and at its top, deep and blue where one looks far into it; its back sides show through.
     var own = mix(vec3<f32>(0.50, 0.62, 0.70), vec3<f32>(0.055, 0.135, 0.215), through * (0.95 - 0.45 * low));
     own *= 0.72 + 0.56 * abs(dot(n_out, vec3<f32>(0.36, 0.48, 0.80)));
     let edge = pow(1.0 + dot(n_in, d), 3.0);
     let glint = pow(max(dot(reflect(d, n_in), sun), 0.0), 26.0);
-    var c = as_seen(own * light + vec3<f32>(0.55, 0.68, 0.80) * edge * (numbers.sky.rgb + numbers.sun.rgb * 0.25) * 0.8) + (numbers.sun.rgb + numbers.sky.rgb) * glint * 0.45;
+    var c = as_seen(own * light + vec3<f32>(0.55, 0.68, 0.80) * edge * (numbers.hour.sky.rgb + numbers.hour.sun.rgb * 0.25) * 0.8) + (numbers.hour.sun.rgb + numbers.hour.sky.rgb) * glint * 0.45;
     c += tint * (0.05 + 0.16 * (1.0 - through) + 0.40 * flash) * (0.45 + 0.75 * abs(dot(n_in, vec3<f32>(0.62, 0.35, 0.70))) + edge);
     let hides = (0.80 + 0.16 * max(through, behind)) * smoothstep(0.0, 0.06, low + 0.03);
     return vec4<f32>(min(c, vec3<f32>(1.0)), 1.0) * hides;

@@ -257,6 +257,8 @@ mix the numbers of two for what lies between. Under a sky
 What your shaders share with Life's they take from it, each part on a line of its own:
 
 ```wgsl
+#include "life/numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 #include "life/light.part.wgsl"
 #include "life/lamps.part.wgsl"
 ```
@@ -265,12 +267,13 @@ A part uses what your shader declares, and has no others in it: take those it ne
 
 | Part | Gives you | Needs |
 | --- | --- | --- |
-| `light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | numbers that begin with `sun, sky, ground, haze, how, mood` (six `vec4<f32>`) |
-| `lamps` | `lamplight(place)`: what they throw there; under a `Sky.mood`, `lamps_on(place, high, normal, narrow)`: what falls on a side that faces somewhere, and its glint; `lamps_from(place)`: which way somebody's shadow falls | the light, `numbers.lamps`, `numbers.stands`, `numbers.hides`, and your `lamps_now()`: how dark it is and how many are lit |
+| `numbers` | what each shader is given, as a struct: `LandNumbers` for crowds and for shapes, `ShineNumbers` for figures. It is made from `numbers.blood`, which says what each is | nothing |
+| `light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | `numbers.hour` |
+| `lamps` | `lamplight(place)`: what they throw there; under a `Sky.mood`, `lamps_on(place, high, normal, narrow)`: what falls on a side that faces somewhere, and its glint; `lamps_from(place)`: which way somebody's shadow falls | the light, `numbers.lit`, and your `lamps_now()`: how dark it is and how many are lit |
 | `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
 | `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
-| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its numbers, its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps, the leaves and the crops |
-| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` | the clock and the zoom of the door, and `numbers.how` of a land |
+| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps, the leaves, the crops and the numbers |
+| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` | the clock and the zoom of the door, and `numbers.hour` |
 | `crops` | rows of stalks: `is_crop`, `crop_sways`: how far the wind takes them, `crop_tone`: ripe ears and green leaves, each a little different | the light |
 
 Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last three.
@@ -514,6 +517,8 @@ Its last number is 1 for lamps in every pixel and 0 for a weaker machine, where 
 - `Ground.jumped` is new: say it when the eye goes to another place at once.
 - `life.Tap.mods` are the keys held with a tap.
 - `Show.holds` is new, for a land with lists over it. Clouds hold without being asked.
+- A shader has no `struct Numbers` of its own any more: include `life/numbers.part.wgsl` and take `LandNumbers` or `ShineNumbers`.
+  The six of the light are in `numbers.hour`, the lamps and what stands in their light in `numbers.lit`.
 
 ## Coming from 0.6
 
@@ -552,7 +557,8 @@ The types have the same names and fields. In your app:
 ## Shaders
 
 `sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `veil.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl`, `shade.wgsl`, `chunks.wgsl` and `chunks_shade.wgsl` are the shaders; `shaders.gen.blood` is what they
-translate to, and is committed, so that nobody who uses Life needs a tool. After a change:
+translate to, and is committed, so that nobody who uses Life needs a tool. What they are given stands in `numbers.blood`; `blood test life -k numbers` writes `numbers.part.wgsl` from it and
+fails until it is the newest. After a change:
 
 ```sh
 vein shaders "$PWD"

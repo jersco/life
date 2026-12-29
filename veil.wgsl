@@ -12,18 +12,8 @@ struct Cover {
     @location(5) c11: vec4<f32>, // unorm8: the corner across and down
 }
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    grid: vec4<f32>,   // x, y of the grid's first corner in the world, and the step across it, x and y
-    cross: vec4<f32>,  // the step down it, x and y
-    tiles: vec4<f32>,  // the tile of the first corner across and down, and the tiles a quad spans
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: VeilNumbers;
 @group(0) @binding(4) var noise: texture_2d_array<f32>;
 
 struct Varying {
@@ -140,7 +130,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let shade = under * (1.0 - cover) * SHADE;
 
     // The light of the hour.
-    let day_ = numbers.sun.rgb * (0.35 + 0.65 * smoothstep(0.0, 0.5, numbers.sun.w));
+    let day_ = numbers.hour.sun.rgb * (0.35 + 0.65 * smoothstep(0.0, 0.5, numbers.hour.sun.w));
     let daylight = clamp(dot(day_, vec3<f32>(0.25, 0.60, 0.15)) * 1.6, 0.0, 1.0);
     // Two layers: the billows beneath, and over them where they stand high the upper ones, lit in their picture.
     let beneath = mix(MIST_DEEP, MIST_BODY, smoothstep(0.34, 0.80, low.r * 0.55 + low.g * 0.45));

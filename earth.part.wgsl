@@ -1,29 +1,6 @@
 // What every shader of the ground has: its numbers and pictures, the chance they hold, how a texture is read, and all that
 // sets its look, after light.part.wgsl and lamps.part.wgsl. `surface.wgsl` paints layer over layer, `mixed.wgsl` all of them at once.
-struct Look {
-    tint: vec4<f32>,
-    how: vec4<f32>,  // texture, soft, ragged, cover
-    more: vec4<f32>,  // copies of the texture gone by in a second across and down, band (of water the texture of its bed, of what is tufted that of the grass under it), vary: and 2 more if it is water, 4 if rock, 6 if meadow, 8 if tufted
-}
-
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    art: vec4<f32>,  // 1 when there are textures; how coarse what is seen now is; how dark it is, how many lamps
-    looks: array<Look, 16>,
-    mixes: array<vec4<f32>, 16>,  // of ground whose layers are painted at once: copies of the texture to one of the place given, the paint of the water that darkens it, or 0, and how it gleams when it is wet
-    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
-    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
-    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
-    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
-    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+@group(0) @binding(3) var<uniform> numbers: GroundNumbers;
 @group(0) @binding(4) var art: texture_2d_array<f32>;
 @group(0) @binding(5) var chance: texture_2d_array<f32>;
 
@@ -154,7 +131,7 @@ fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: 
     let smooth_ = normalize(mix(face, level, 0.20 * wet));
     var on = lamp;
     var glint = vec3<f32>(0.0);
-    if (numbers.mood.w > 0.5 && lamp.r > 0.0) {
+    if (numbers.hour.mood.w > 0.5 && lamp.r > 0.0) {
         let g = lamps_on(flat_, 0.0, face, smooth_, mix(mix(12.0, 44.0, wet), 160.0, pool));
         on = g.on;
         glint = g.glint;
@@ -162,7 +139,7 @@ fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: 
     let eye = to_eye();
     let moon = pow(max(dot(face, normalize(to_sun() + eye)), 0.0), 48.0) * sun_;
     let away = 1.0 - max(dot(face, eye), 0.0);
-    return own * mix(mix(1.0, WET_DARK, wet), 0.30, pool) * (day + on) + glint * gleam + (numbers.sun.rgb * moon * 0.9 + numbers.sky.rgb * (0.10 + away * away)) * (0.04 + 0.36 * wet + 0.6 * pool);
+    return own * mix(mix(1.0, WET_DARK, wet), 0.30, pool) * (day + on) + glint * gleam + (numbers.hour.sun.rgb * moon * 0.9 + numbers.hour.sky.rgb * (0.10 + away * away)) * (0.04 + 0.36 * wet + 0.6 * pool);
 }
 
 // The colour of a wall, painted as it faces the eye, or its texture would run down it in streaks: from both ways along the

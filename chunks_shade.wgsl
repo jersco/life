@@ -1,13 +1,6 @@
 // The soft shadow of a broken piece on the ground: small and dark under what lies there, wide and faint under what flies.
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: HourNumbers;
 
 #include "light.part.wgsl"
 #include "chunk.part.wgsl"
@@ -45,7 +38,7 @@ fn vs(s: Chunk, @builtin(vertex_index) i: u32) -> Varying {
     out.position = door_place(out.at.xy);
     out.position.z = clamp(how_deep(flat_, s.at.z) - 1.5 / how_far(), 0.001, 0.999);
     let spread = size.x * size.y / max((size.x - soft) * (size.y - soft), 0.0001);
-    out.dark = (0.86 - 0.26 * numbers.sky.w) / sqrt(max(spread, 1.0));
+    out.dark = (0.86 - 0.26 * numbers.hour.sky.w) / sqrt(max(spread, 1.0));
     return out;
 }
 

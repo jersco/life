@@ -494,13 +494,15 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     move show: life.Show, models: Vec<life.Model>, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> life.Seen {
     let grain = show.light.is_there()
     let shine = show.shine ?? show.light.shine()
-    let numbers = life.sprite_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
-    let plain = life.sprite_numbers(sheet, show.light, show.lamps, [], 1.0)
+    let land = life.land_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
+    let numbers = life.told(land)
+    let plain = life.told(life.land_numbers(sheet, show.light, show.lamps, [], 1.0))
     let k = std.num.max<f32>(camera.scale.x, 0.0001)
     // What is left out from afar goes by this.
     let seen = k / show.far
     let afar = seen <= LEFT_OUT
-    let woods = life.afar_numbers(numbers, show.far)
+    // What stands and lies grows or goes when it is seen from so far.
+    let woods = life.told(life.LandNumbers { grows: life.four(std.num.max<f32>(show.far, 0.01), 0.0, 0.0, 0.0), ..land })
     let mid = (world.wide / 2.0 - camera.x.x / k, world.high / 2.0 - camera.y.x / k / life.DEEP)
     let sight = Sight.of(mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x)
     let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
@@ -553,7 +555,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         }
     }
     for i in 0..count {
-        let own = if show.layers[i].lit { life.sprite_numbers(show.layers[i].sheet, show.light, show.lamps, [], 1.0) } else { life.sprite_numbers(show.layers[i].sheet, life.Sky {}, life.Lamps {}, [], 1.0) }
+        let own = life.told(if show.layers[i].lit { life.land_numbers(show.layers[i].sheet, show.light, show.lamps, [], 1.0) } else { life.land_numbers(show.layers[i].sheet, life.Sky {}, life.Lamps {}, [], 1.0) })
         let px = show.layers[i].sheet.px
         // Its still ones, far to near.
         let r = life.Round.of(camera.turn.x)
@@ -613,10 +615,11 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     // First what is solid, and the ground last of it: whatever is hidden by what is there already is not painted.
     let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(ground.pieces.len() + 64u64)
-    life.shape_draws(mut draws, packed.shapes, piles, numbers, false)
-    life.borne_draws(mut draws, packed.shapes, piles, mut borne, numbers, false)
+    let built = packed.shapes.numbers(land, piles.far)
+    life.shape_draws(mut draws, packed.shapes, piles, built, false)
+    life.borne_draws(mut draws, packed.shapes, piles, mut borne, built, false)
     let bodies = folk_draws(mut draws, .First, packed, herds, crowd, walk, fades, numbers)
-    life.shape_draws(mut draws, packed.shapes, piles, numbers, true)
+    life.shape_draws(mut draws, packed.shapes, piles, built, true)
     let (chunks, fallen) = (NONE, NONE)
     if show.live { chunks = draws.len().to_u32(); draws.push(life.chunks_draw(plain)) }
     for solid in [true, false] { life.ground_draws(mut draws, v, ground, show.light, show.lamps, show.from, show.coarse, solid) }
@@ -641,8 +644,8 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     if show.live { fallen = draws.len().to_u32(); draws.push(life.chunks_shade_draw(plain)) }
 
     // Then what is seen through, and what is cut out of a picture.
-    life.faded_draws(mut draws, packed.shapes, piles, numbers)
-    life.borne_draws(mut draws, packed.shapes, piles, mut borne, numbers, true)
+    life.faded_draws(mut draws, packed.shapes, piles, built)
+    life.borne_draws(mut draws, packed.shapes, piles, mut borne, built, true)
     let faded = folk_draws(mut draws, .Faded, packed, herds, crowd, walk, fades, numbers)
     let others = folk_draws(mut draws, .Rest, packed, herds, crowd, walk, fades, numbers)
     for at in both {
@@ -658,10 +661,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         // Before figures, under what is shown over heads.
         if over && show.light.mood[0u64] > 0.0 { draws.push(life.air_draw(show.light, show.lamps, show.shafts, plain)) }
         if over && show.flames.len() > 0u64 { draws.push(life.flames_draw(show.flames, show.light)) }
-        if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, show.light, show.lamps)) }
+        if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, numbers)) }
         if over && show.live {
             glares = draws.len().to_u32()
-            draws.push(ui.Draw { written: true, ..life.flares_draw([], show.light, show.lamps) })
+            draws.push(ui.Draw { written: true, ..life.flares_draw([], numbers) })
         }
         if over && show.figures.len() > 0u64 {
             people = draws.len().to_u32()
@@ -733,13 +736,6 @@ priv fn herd_in(mut out: Vec<u8>, records: Vec<u8>, sight: Sight) -> bool {
         if sight.has(life.read(bytes, at), life.read(bytes, at + 4u64), far) { for b in bytes[at..at + ROAMER] { out.push(b) } }
     }
     out.len() > before
-}
-
-/// The numbers for what stands and lies, which grows or goes when it is seen from afar: from how far (`Show.far`).
-priv fn afar_numbers(numbers: Vec<f32>, far: f32) -> Vec<f32> {
-    let out = numbers.clone()
-    out[out.len() - 4u64] = std.num.max<f32>(far, 0.01)
-    out
 }
 
 /// Whether a walk is somebody's, and not that of a mark or a light.

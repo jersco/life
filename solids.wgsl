@@ -8,12 +8,8 @@ struct Solid {
     @location(4) tint: vec4<f32>,  // unorm8
 }
 
-struct Numbers {
-    light: vec4<f32>,
-    place: vec4<f32>,  // where 0, 0 of the meters is in the world, and the world's points to a meter
-    sun: vec4<f32>,  // where the sun stands
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: StageNumbers;
 
 struct Varying {
     @builtin(position) position: vec4<f32>,

@@ -27,11 +27,10 @@ pub struct Sky {
 /// Whether there is a sky. Without one everything is shown as it was painted.
 fn Sky.is_there(s: life.Sky) -> bool { s.how[3u64] > 0.5 }
 
-/// Its numbers as every shader takes them, first of all.
-pub fn Sky.numbers(s: life.Sky) -> Vec<f32> {
-    let out: Vec<f32> = Vec.with_capacity<f32>(400u64)
-    for part in [s.sun, s.sky, s.ground, s.haze, s.how, s.mood] { for x in part { out.push(x) } }
-    out
+/// As every shader takes it, first of all.
+fn Sky.hour(s: life.Sky) -> life.Hour {
+    life.Hour { sun: std.simd.f32x4.from_array(s.sun), sky: std.simd.f32x4.from_array(s.sky), ground: std.simd.f32x4.from_array(s.ground)
+        haze: std.simd.f32x4.from_array(s.haze), how: std.simd.f32x4.from_array(s.how), mood: std.simd.f32x4.from_array(s.mood) }
 }
 
 /// The light a share `t` of the way from `s` to `to`.
@@ -50,7 +49,7 @@ pub fn Sky.toward(s: life.Sky, to: life.Sky, t: f32) -> life.Sky {
 
 /// Has every draw that is lit by `light` go on to `next` within a second (`ui.Draw.drift`).
 fn goes_on(mut draws: Vec<ui.Draw>, light: life.Sky, next: life.Sky) {
-    let (now, then) = (light.numbers(), next.numbers())
+    let (now, then) = (life.told(light.hour()), life.told(next.hour()))
     let n = now.len()
     let by: Vec<f32> = [then[i] - now[i] for i in 0..n]
     if for x in by { if x != 0.0 { break false } } else { true } { return }

@@ -48,8 +48,7 @@ pub struct Drift {
 /// `next` is the light a second from now, as `Show.next`.
 pub fn clouds<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, noise: str, sky: life.Clouds, wide: f32, high: f32, camera: ui.Zoom,
     light: life.Sky, drift: life.Drift = life.Drift {}, side: u32 = 1024u32, next: Option<life.Sky> = .None, rate: u32 = 30u32) {
-    let numbers = light.numbers()
-    for x in [drift.much, drift.few, 1.0f32 / std.num.max<f32>(drift.large, 0.01), drift.thick] { numbers.push(x) }
+    let numbers = life.told(life.CloudNumbers { hour: light.hour(), drift: life.four(drift.much, drift.few, 1.0f32 / std.num.max<f32>(drift.large, 0.01), drift.thick) })
     let draw = ui.Draw {
         shader: life.clouds_shader(), vertices: ui.View.held(v, sky.points), indices: ui.View.held(v, sky.indices)
         textures: [ui.Texture { source: noise.clone(), wide: side, high: side, across: 1u32, down: 1u32 }], numbers

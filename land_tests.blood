@@ -189,13 +189,9 @@ test "a mark is as wide as it is asked to be, lies on the ground, and moves with
 
 test "the place of the one that is chosen is given to the shaders" {
     let spots: Vec<life.Spot> = [life.Spot { x: 3.0, y: 5.0 }]
-    let none = life.sprite_numbers(sheet(), life.Sky {}, life.Lamps {}, spots, 1.0)
-    let numbers = life.sprite_numbers(sheet(), life.Sky {}, life.Lamps {}, spots, 1.0, .Some((7.0, 9.0)))
-    // Where it is: the first number that a choice changes. The spots follow it.
-    let at = 0u64
-    while at + 1u64 < numbers.len() && numbers[at] == none[at] { at += 1u64 }
-    assert numbers.len() == none.len() && numbers[at] == 7.0 && numbers[at + 1u64] == 9.0
-    assert numbers[at + 2u64] == 3.0 && numbers[at + 3u64] == 5.0
+    let numbers = life.land_numbers(sheet(), life.Sky {}, life.Lamps {}, spots, 1.0, .Some((7.0, 9.0)))
+    assert std.simd.f32x4.to_array(numbers.more) == [1.0, 1.0, 7.0, 9.0]
+    assert std.simd.f32x4.to_array(numbers.spots[0u64]) == [3.0, 5.0, 0.0, 0.0]
 }
 
 test "a square is packed when it is looked at, and those beside it soon after" {

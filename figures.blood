@@ -178,12 +178,7 @@ priv fn some_faded(note: [u8], k: u32) -> bool {
 
 /// The light on figures as their shaders read it.
 fn shine_numbers(shine: life.Shine) -> Vec<f32> {
-    let numbers: Vec<f32> = []
-    for x in shine.light { numbers.push(x) }
-    for x in shine.key { numbers.push(x) }
-    for x in shine.toward { numbers.push(x) }
-    for x in [0.0f32, 0.0f32, 0.0f32, 0.0f32] { numbers.push(x) }
-    numbers
+    life.told(life.ShineNumbers { light: std.simd.f32x4.from_array(shine.light), key: std.simd.f32x4.from_array(shine.key), toward: std.simd.f32x4.from_array(shine.toward), mist: life.four(0.0, 0.0, 0.0, 0.0) })
 }
 
 /// The draws of `shapes` that somebody has, one for each. With `shades` each throws its own shadow, on a flat floor: in the

@@ -1,22 +1,8 @@
 // Broken pieces that fly and lie about: a rough block for each record, made from the number of its corner. No two are alike,
 // and none is a box: its corners are knocked in by its own chance, so that its sides are bent and each half of a side takes
 // the light by itself. Solid, lit by the hour, and hidden by what is nearer.
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,
-    sheet: vec4<f32>,             // z, w: how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-    stands: array<vec4<f32>, 24>,
-    hides: array<vec4<f32>, 10>,
-    carried: array<vec4<f32>, 8>,
-    grid: vec4<f32>,
-    near: array<vec4<f32>, 144>,
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 
 #include "light.part.wgsl"
 fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
@@ -195,14 +181,14 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let sun_dir = to_sun();
     let sun_ = over_ridge(0.0);
     let face = max(dot(n, sun_dir), 0.0);
-    var light = c * (numbers.sun.rgb * sun_ * (face * 0.97 + 0.03) + numbers.sky.rgb * (0.50 + 0.50 * n.z) * open * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open));
+    var light = c * (numbers.hour.sun.rgb * sun_ * (face * 0.97 + 0.03) + numbers.hour.sky.rgb * (0.50 + 0.50 * n.z) * open * 1.15 + numbers.hour.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open));
     light += c * v.lamp * (0.40 + 0.60 * open);
     if (shine > 0.0) {
         // Wet, or of ice: the sky and the sun lie on it.
         let eye = to_eye();
         let glint = pow(max(dot(n, normalize(eye + sun_dir)), 0.0), 34.0);
         let away = pow(1.0 - max(dot(n, eye), 0.0), 4.0);
-        light += (numbers.sun.rgb * sun_ * glint * 0.45 + numbers.sky.rgb * (away * 0.5 + 0.05)) * shine;
+        light += (numbers.hour.sun.rgb * sun_ * glint * 0.45 + numbers.hour.sky.rgb * (away * 0.5 + 0.05)) * shine;
     }
     return vec4<f32>(as_seen(light), 1.0) * cover;
 }

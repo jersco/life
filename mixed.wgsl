@@ -21,6 +21,7 @@ struct Corner {
 
 #include "light.part.wgsl"
 #include "lamps.part.wgsl"
+#include "numbers.part.wgsl"
 #include "earth.part.wgsl"
 
 struct Varying {
@@ -60,7 +61,7 @@ fn vs(piece: Piece, shape: Corner) -> Varying {
     out.lamp = vec3<f32>(0.0);
     if (numbers.art.w > 0.5) {
         // Where pixels do not ask the lamps, corners do.
-        if (numbers.mood.w > 0.5) { out.lamp = lamplight(flat_); } else { out.lamp = lamps_at_corner(flat_, 0.0, vec3<f32>(0.0, 0.0, 1.0)); }
+        if (numbers.hour.mood.w > 0.5) { out.lamp = lamplight(flat_); } else { out.lamp = lamps_at_corner(flat_, 0.0, vec3<f32>(0.0, 0.0, 1.0)); }
     }
     out.low = shape.low;
     out.top = shape.top;
@@ -170,8 +171,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     own *= (1.0 + patchy) * (vec3<f32>(1.0) + tone * vec3<f32>(0.30, 0.06, -0.20) + broad * vec3<f32>(0.32, 0.10, -0.10));
     // Snow: on the heights all year, first where it can lie; in winter on the plain, blown thin here and there.
     let drift = (lies.b - 0.5) * (1.0 - under);
-    let up = smoothstep(numbers.how.x - 1.2, numbers.how.x + 2.2, high + (n.z - 0.62) * 9.0 + drift * 6.0 + (rough - 0.5) * 2.4) * smoothstep(0.34, 0.52, n.z + drift * 0.12);
-    let lying = smoothstep(0.0, 0.16, numbers.how.y * 1.25 - 0.42 + drift * 0.62 + (rough - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * step(0.01, numbers.how.y);
+    let up = smoothstep(numbers.hour.how.x - 1.2, numbers.hour.how.x + 2.2, high + (n.z - 0.62) * 9.0 + drift * 6.0 + (rough - 0.5) * 2.4) * smoothstep(0.34, 0.52, n.z + drift * 0.12);
+    let lying = smoothstep(0.0, 0.16, numbers.hour.how.y * 1.25 - 0.42 + drift * 0.62 + (rough - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * step(0.01, numbers.hour.how.y);
     let snow = clamp(max(up, lying), 0.0, 1.0);
     let near_ = clamp((px - 2.4) * 0.35, 0.0, 1.0);
     if (near_ > 0.0) { own *= 1.0 + near_ * grit_of(own, q, qx, qy) * (1.0 - snow); }
@@ -180,29 +181,29 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
 
     let open = v.color.x;
     let sun_ = over_ridge(v.lie.z);
-    let low = 1.0 - smoothstep(0.12, 0.90, numbers.sun.w);
+    let low = 1.0 - smoothstep(0.12, 0.90, numbers.hour.sun.w);
     let stands = mix(0.40, 0.10, stony) * low;
     let face = clamp((dot(n, to_sun()) + stands) / (1.0 + stands * 0.4) + bump * (1.0 - snow), 0.0, 1.0);
     // Broken ground is lit a little even where it leans away.
-    let bright = numbers.sun.rgb * sun_ * (face * 0.94 + 0.06);
-    let round = numbers.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
+    let bright = numbers.hour.sun.rgb * sun_ * (face * 0.94 + 0.06);
+    let round = numbers.hour.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.hour.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
     var light = own * (bright + round + v.lamp);
-    if (numbers.mood.x > 0.0) {
+    if (numbers.hour.mood.x > 0.0) {
         // From afar the relief is finer than a pixel.
         let which = u32(top.x + 0.5);
         let copies = numbers.mixes[which].x;
         // Reading the painting three times more is for a strong machine; another keeps what it has.
-        let deep = select(0.0, smoothstep(0.7, 1.6, px) * (1.0 - snow) * mix(0.45, 1.0, wet), numbers.mood.w > 0.5);
+        let deep = select(0.0, smoothstep(0.7, 1.6, px) * (1.0 - snow) * mix(0.45, 1.0, wet), numbers.hour.mood.w > 0.5);
         let m = relief(n, v.uv * copies, dx * copies, dy * copies, u32(numbers.looks[which].how.x + 0.5), qx, qy, deep);
-        let soaked = wet * numbers.mood.y * (1.0 - snow);
+        let soaked = wet * numbers.hour.mood.y * (1.0 - snow);
         let pool = soaked * smoothstep(0.54, 0.66, lies.r + v.wide.y * 0.35) * smoothstep(0.9, 0.98, n.z);
         let flat_ = v.world - vec2<f32>(v.high * 0.40, -v.high * 0.29);
-        light = mix(light, mooded(own, bright * mix(1.0, 0.75 + 0.5 * m.z, soaked) + round, v.lamp, flat_, m, n, soaked, pool, sun_), numbers.mood.x);
+        light = mix(light, mooded(own, bright * mix(1.0, 0.75 + 0.5 * m.z, soaked) + round, v.lamp, flat_, m, n, soaked, pool, sun_), numbers.hour.mood.x);
     }
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - max(dot(n, to_eye()), 0.0);
     let turned2 = turned * turned;
-    light += numbers.sky.rgb * (turned2 * turned2) * 0.55 * smoothstep(3.5, 7.0, high) * open;
-    if (snow > 0.0 && px > 0.8) { light += numbers.sun.rgb * sun_ * snow * grit(q, qx, qy).b * 0.8 * face; }
+    light += numbers.hour.sky.rgb * (turned2 * turned2) * 0.55 * smoothstep(3.5, 7.0, high) * open;
+    if (snow > 0.0 && px > 0.8) { light += numbers.hour.sun.rgb * sun_ * snow * grit(q, qx, qy).b * 0.8 * face; }
     return vec4<f32>(as_seen(light), 1.0) * door_cover(v.at);
 }

@@ -61,7 +61,7 @@ fn leaf_tone(tint: vec3<f32>, bright: f32, grain: f32) -> vec3<f32> {
 // Snow that lies on what stands, by how much lies on the plain: on whatever looks up under an open sky, thinner where it is
 // steep, and broken by its own roughness (`rough`, 0 to 1). It needs the numbers of a land.
 fn snowed(own: vec3<f32>, up: f32, open: f32, rough: f32) -> vec3<f32> {
-    let much = smoothstep(0.10, 0.70, numbers.how.y);
+    let much = smoothstep(0.10, 0.70, numbers.hour.how.y);
     if (much <= 0.0) { return own; }
     let lies = smoothstep(0.34, 0.66, up + (rough - 0.5) * 0.42) * smoothstep(0.30, 0.75, open) * much;
     return mix(own, vec3<f32>(0.36, 0.39, 0.445) * (0.88 + 0.24 * rough), lies * 0.94);

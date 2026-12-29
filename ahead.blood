@@ -25,7 +25,7 @@ fn ahead(ground: life.Mesh, sheet: life.Sheet, packed: life.Packed, models: Vec<
     let out: Vec<ui.Draw> = []
     if packed.shapes.names.len() > 0u64 {
         for cut in [false, true] {
-            let like = life.shape_draw(packed.shapes, 0u64, 0u64, ui.Kept.of(Vec.filled<u8>(1u64, 0u8).view_of()), numbers, cut, 1.0)
+            let like = life.shape_draw(packed.shapes, 0u64, 0u64, ui.Kept.of(Vec.filled<u8>(1u64, 0u8).view_of()), numbers, cut)
             out.push(life.unseen(like.shader, move like.textures, like.numbers, cut, true))
         }
     }
@@ -38,9 +38,8 @@ fn ahead(ground: life.Mesh, sheet: life.Sheet, packed: life.Packed, models: Vec<
         out.push(life.unseen(m.shader, [ui.Texture { source: m.source.clone(), wide: m.side, high: m.side, across: 1u32, down: 1u32 }], own, true, false))
         if m.faded is .Some(faded) { out.push(life.unseen(faded, [ui.Texture { source: m.source.clone(), wide: m.side, high: m.side, across: 1u32, down: 1u32 }], own, true, false)) }
     }
-    let light = show.light.numbers()
-    out.push(life.unseen(life.flames_shader(), [life.drift_block()], light, true, false, true))
-    out.push(life.unseen(life.flares_shader(), [life.drift_block(), life.signs()], life.flare_numbers(show.light, life.Lamps {}), true, false, true))
+    out.push(life.unseen(life.flames_shader(), [life.drift_block()], life.told(life.HourNumbers { hour: show.light.hour() }), true, false, true))
+    out.push(life.unseen(life.flares_shader(), [life.drift_block(), life.signs()], numbers, true, false, true))
     if show.live {
         out.push(ui.Draw { corners: 36u32, ..life.unseen(life.chunks_shader(), [], numbers, false, false) })
         out.push(life.unseen(life.chunks_shade_shader(), [], numbers, true, false, true))

@@ -1,29 +1,9 @@
-// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light, the lamps, the leaves and the crops beside it.
+// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light, the lamps, the leaves, the crops and the numbers beside it.
 // What is built, as shapes: houses, walls, ruins and rocks. One record is one of them where it stands; its shape is a
 // file of the app's (README.md, "A shape's file"), and each corner knows how open the sky over it is and how high the sun must stand to
 // reach it. It needs a depth buffer.
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-    sheet: vec4<f32>,  // how many stuffs come after the last, how long a tile is, how dark it is 0 to 1, how many lamps
-    lamps: array<vec4<f32>, 40>,  // where, how far they reach, how strong
-    stands: array<vec4<f32>, 24>,  // what lamplight does not go through, along the tiles: from and to
-    hides: array<vec4<f32>, 10>,  // for each lamp which of them are about it, a bit for each
-    carried: array<vec4<f32>, 8>,  // of the first lamps, how they go in a second, from when and for how long
-    grid: vec4<f32>,  // the patches of land that `near` is for: where the first begins, and how many there are to a point
-    near: array<vec4<f32>, 144>,  // for each of 12 by 12 patches the lamps that reach it, four to a number
-    more: vec4<f32>,  // how far off the land is made for, how many of `spots` there are, and where the one that is chosen stands
-    spots: array<vec4<f32>, 8>,  // whom nothing may hide: where they stand, their lift, and 1 for a fire, or less than 0 how wide a crowd is
-    grows: vec4<f32>,
-    turns: array<vec4<f32>, 2>,  // for each of `spots`, when it began to open, or less than 0 to close
-    blocks: vec4<f32>,  // which stuffs break in blocks, a bit for each, 24 to a number
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+@group(0) @binding(3) var<uniform> numbers: LandNumbers;
 @group(0) @binding(4) var stuff: texture_2d_array<f32>;  // how high it is in its alpha
 
 struct Solid {
@@ -248,7 +228,7 @@ fn vs(s_: Solid, shape: Corner) -> Varying {
     out.foot = flat_;
     if (numbers.sheet.w > 0.5) {
         // Where pixels do not ask the lamps, corners do.
-        if (numbers.mood.x > 0.0 && numbers.mood.w <= 0.5) { out.lamp = lamps_at_corner(flat_, p.y * 0.612375 * tile, normalize(vec3<f32>(n.x, n.z, n.y))); }
+        if (numbers.hour.mood.x > 0.0 && numbers.hour.mood.w <= 0.5) { out.lamp = lamps_at_corner(flat_, p.y * 0.612375 * tile, normalize(vec3<f32>(n.x, n.z, n.y))); }
         else { out.lamp = lamplight(flat_ + vec2<f32>((n.x - n.z) * 10.0, (n.x + n.z) * 5.0)); }
     }
     // The colour of what grows is that of its leaves.
@@ -281,7 +261,7 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
 
     let small = level_of(textureDimensions(stuff), dx, dy);
     let c = textureSampleLevel(stuff, door_round, v.uv, v.what.x, small);
-    if (numbers.how.w < 0.5) { return vec4<f32>(c.rgb, 1.0) * a; }
+    if (numbers.hour.how.w < 0.5) { return vec4<f32>(c.rgb, 1.0) * a; }
     let raw = as_light(c.rgb);
     var own = raw;
     var n = normalize(v.n.xyz);
@@ -318,17 +298,17 @@ fn shone(v: Varying, own: vec3<f32>, raw: vec3<f32>, n: vec3<f32>, open: f32, su
     // The sun shines through leaves, so they turn dark slowly.
     let square = dot(n, sun_dir);
     let face = select(max(square, 0.0), max(square * 0.72 + 0.28, 0.0), leaf);
-    let bright = numbers.sun.rgb * sun_ * (face * 0.97 + 0.03);
+    let bright = numbers.hour.sun.rgb * sun_ * (face * 0.97 + 0.03);
     let ambient = open * open * 0.35 + open * 0.65;
-    let around = numbers.sky.rgb * (0.50 + 0.50 * n.z) * ambient * 1.15 + numbers.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open);
+    let around = numbers.hour.sky.rgb * (0.50 + 0.50 * n.z) * ambient * 1.15 + numbers.hour.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open);
     // In a mood little of the sky is left for roofs, which are seen the most.
-    var light = own * (bright + around * mix(1.0, mix(0.90, 0.42, clamp(n.z, 0.0, 1.0)), numbers.mood.x));
+    var light = own * (bright + around * mix(1.0, mix(0.90, 0.42, clamp(n.z, 0.0, 1.0)), numbers.hour.mood.x));
     if (max(v.lamp.r, max(v.lamp.g, v.lamp.b)) > 0.0) {
         let from_corners = own * v.lamp * (0.40 + 0.60 * open) * exp(-max(v.at.z, 0.0) * 0.55);
-        if (numbers.mood.x > 0.0 && numbers.mood.w > 0.5) {
+        if (numbers.hour.mood.x > 0.0 && numbers.hour.mood.w > 0.5) {
             let shiny = (v.what.y & 9u) != 0u;
             let g = lamps_on(v.foot, max(v.at.z, 0.0) * 0.612375 * numbers.sheet.y, n, n, select(16.0, 60.0, shiny));
-            light += mix(from_corners, own * g.on * (0.35 + 0.65 * open) + g.glint * select(0.07, 0.6, shiny) * open, numbers.mood.x);
+            light += mix(from_corners, own * g.on * (0.35 + 0.65 * open) + g.glint * select(0.07, 0.6, shiny) * open, numbers.hour.mood.x);
         } else { light += from_corners; }
     }
     // The sky on whatever is turned away from the eye, more of it on metal and glass.
@@ -337,22 +317,22 @@ fn shone(v: Varying, own: vec3<f32>, raw: vec3<f32>, n: vec3<f32>, open: f32, su
     let away2 = away * away;
     let turned = away2 * away2;
     let metal = select(0.0, 1.0, (v.what.y & 9u) != 0u && (v.what.y & 2u) == 0u && !leaf);
-    light += numbers.sky.rgb * turned * (0.10 + 0.5 * metal) * open;
+    light += numbers.hour.sky.rgb * turned * (0.10 + 0.5 * metal) * open;
     if (sun_ > 0.0 && face >= 0.001) {
         let half_ = normalize(eye + sun_dir);
-        light += numbers.sun.rgb * sun_ * pow(max(dot(n, half_), 0.0), mix(24.0, 60.0, metal)) * mix(0.035, 0.7, metal);
+        light += numbers.hour.sun.rgb * sun_ * pow(max(dot(n, half_), 0.0), mix(24.0, 60.0, metal)) * mix(0.035, 0.7, metal);
     }
     // Lamps are lit behind most windows when it gets dark.
     if ((v.what.y & 1u) != 0u) {
         let some = fract(f32(v.what.z) * 0.6180339 + v.own.r * 7.0);
-        let burns = smoothstep(0.42, 0.95, numbers.ground.w) * step(0.22, some);
-        let through = mix(vec3<f32>(1.0, 0.50, 0.15) * (1.5 + 0.8 * some), vec3<f32>(1.0, 0.43, 0.12) * (0.35 + 0.75 * some * some) * leaded(v.world, px), numbers.mood.x);
-        light = mix(light, light * 0.4, burns * numbers.mood.x) + through * burns * (0.93 + 0.07 * sin(door.time * (3.0 + some * 4.0) + some * 40.0));
+        let burns = smoothstep(0.42, 0.95, numbers.hour.ground.w) * step(0.22, some);
+        let through = mix(vec3<f32>(1.0, 0.50, 0.15) * (1.5 + 0.8 * some), vec3<f32>(1.0, 0.43, 0.12) * (0.35 + 0.75 * some * some) * leaded(v.world, px), numbers.hour.mood.x);
+        light = mix(light, light * 0.4, burns * numbers.hour.mood.x) + through * burns * (0.93 + 0.07 * sin(door.time * (3.0 + some * 4.0) + some * 40.0));
     }
     if ((v.what.y & 4u) != 0u) {
         light = raw * (2.2 + 0.5 * sin(door.time * 9.0 + v.world.z * 30.0));
         // Pale and violet fire stays behind its panes; what is warm burns on.
-        if (numbers.mood.x > 0.0) { light = mix(light, light * vec3<f32>(0.80, 0.50, 0.26) * mix(0.42, 1.0, smoothstep(0.9, 1.6, raw.r / max(raw.b, 0.001))) * leaded(v.world, px) * 1.3, numbers.mood.x); }
+        if (numbers.hour.mood.x > 0.0) { light = mix(light, light * vec3<f32>(0.80, 0.50, 0.26) * mix(0.42, 1.0, smoothstep(0.9, 1.6, raw.r / max(raw.b, 0.001))) * leaded(v.world, px) * 1.3, numbers.hour.mood.x); }
     }
     if ((v.what.w & 1u) != 0u) {
         // Chosen: a thin warm rim where it turns away, that does not stir. Its stone keeps its colour. It asks the wall,

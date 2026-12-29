@@ -5,12 +5,8 @@ struct Shade {
     @location(1) dark: vec4<f32>,  // unorm8: at that corner, the next along x, the next along y, and across from it
 }
 
-struct Numbers {
-    light: vec4<f32>,
-    place: vec4<f32>,  // where 0, 0 of the meters is in the world, and the world's points to a meter
-    sun: vec4<f32>,  // w: how wide a square is, in meters
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: StageNumbers;
 
 struct Varying {
     @builtin(position) position: vec4<f32>,

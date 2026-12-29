@@ -9,15 +9,8 @@ struct Flame {
     @location(4) run: vec2<f32>,  // how far it goes to both sides along a line, over the flat ground
 }
 
-struct Numbers {
-    sun: vec4<f32>,
-    sky: vec4<f32>,
-    ground: vec4<f32>,
-    haze: vec4<f32>,
-    how: vec4<f32>,
-    mood: vec4<f32>,  // how the hour is felt (`Sky.mood`)
-}
-@group(0) @binding(3) var<uniform> numbers: Numbers;
+#include "numbers.part.wgsl"
+@group(0) @binding(3) var<uniform> numbers: HourNumbers;
 @group(0) @binding(4) var drift_block: texture_2d_array<f32>;
 
 #include "light.part.wgsl"
@@ -164,7 +157,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     // The air about it glows, more by night.
     if (part > 1.5) {
         let off = off_bed(vec2<f32>(p.x, p.y - 0.34) * vec2<f32>(1.35, 1.0), vec2<f32>(v.run.z * 1.35, -0.5 * v.run.w));
-        let halo = pow(max(1.0 - off, 0.0), 2.4) * (0.10 + 0.24 * numbers.sky.w) * strong;
+        let halo = pow(max(1.0 - off, 0.0), 2.4) * (0.10 + 0.24 * numbers.hour.sky.w) * strong;
         out += vec4<f32>(vec3<f32>(1.0, 0.40, 0.11) * halo * (1.0 - out.a), 0.0);
     }
     return out * door_cover(v.on);
