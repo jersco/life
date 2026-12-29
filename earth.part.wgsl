@@ -138,7 +138,7 @@ fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: 
     }
     // Snow takes lamp light softly: many lamps over a bright sheet would blow it to white, so what falls
     // on snow is pressed down as it grows, and pools keep their falloff, their colour and their shadows.
-    on = on / (1.0 + snow * dot(on, vec3<f32>(0.25, 0.60, 0.15)) * 1.8);
+    on = on / (1.0 + snow * dot(on, vec3<f32>(0.25, 0.60, 0.15)) * 3.2);
     let eye = to_eye();
     let moon = pow(max(dot(face, normalize(to_sun() + eye)), 0.0), 48.0) * sun_;
     let away = 1.0 - max(dot(face, eye), 0.0);
