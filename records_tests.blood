@@ -1,0 +1,36 @@
+/// What the shaders are told as records is what `records.blood` says.
+namespace life.records_tests
+
+/// It writes the file anew when it is old, and fails that once: then run `vein shaders "$PWD"` and the test again.
+test "records.part.wgsl is the newest" {
+    provide { std.sys.Host } {
+        let now = life.records_part()
+        let kept = std.sys.Fs.read_text("records.part.wgsl") ?? ""
+        if kept != now { std.sys.Fs.write("records.part.wgsl", std.bytes.of_str(now))? }
+        assert kept == now
+    }
+}
+
+test "a record is as long as its shader reads it" {
+    assert life.record_size<life.FlameRec>(.None) == life.flames_shader().record.to_u64()
+    assert life.record_size<life.FlareRec>(.None) == life.flares_shader().record.to_u64()
+    assert life.record_size<life.ChunkRec>(.None) == life.chunks_shader().record.to_u64()
+    assert life.record_size<life.ChunkRec>(.None) == life.chunks_shade_shader().record.to_u64()
+    assert life.record_size<life.PlateRec>(.None) == life.air_shader().record.to_u64()
+    assert life.record_size<life.ForeRec>(.None) == life.fore_shader().record.to_u64()
+    assert life.record_size<life.ShadeRec>(.None) == life.shade_shader().record.to_u64()
+    assert life.record_size<life.SolidRec>(.None) == life.solids_shader().record.to_u64()
+    assert life.record_size<life.SpriteRec>(.None) == life.sprites_shader().record.to_u64()
+    assert life.record_size<life.CoverRec>(.None) == life.veil_shader().record.to_u64()
+}
+
+test "where a herd's home and a veil corner begin is where they are packed" {
+    let roamer: Vec<u8> = []
+    life.Record.put(life.RoamerRec { place: life.four(1.0, 2.0, 3.0, 4.0), home: life.four(5.0, 6.0, 0.5, 8.0), more: life.four(0.25, 0.0, 0.0, 9.0), tint: [0u8, 0u8, 0u8, 0u8], own: [0u8, 0u8, 0u8, 0u8] }, mut roamer)
+    assert life.read(roamer.view_of(), life.ROAMER_HOME + 12u64) == 8.0 && life.read(roamer.view_of(), life.ROAMER_MORE + 12u64) == 9.0
+    let cover: Vec<u8> = []
+    life.Record.put(life.CoverRec { x: 513u16, y: 2u16, c00: [1u8, 2u8, 3u8, 4u8], c10: [5u8, 6u8, 7u8, 8u8], c01: [9u8, 10u8, 11u8, 12u8], c11: [13u8, 14u8, 15u8, 16u8] }, mut cover)
+    assert cover.len() == life.record_size<life.CoverRec>(.None)
+    assert cover[life.COVER_CORNERS + life.COVER_CORNER] == 5u8 && cover[life.COVER_CORNERS + 3u64 * life.COVER_CORNER + 3u64] == 16u8
+    assert std.bytes.load_u16_le(cover.view_of(), 0u64) == 513u16 && std.bytes.load_u16_le(cover.view_of(), 2u64) == 2u16
+}
