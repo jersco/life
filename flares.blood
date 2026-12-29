@@ -69,14 +69,16 @@ priv const EMBERS: u64 = 16u64
 
 /// Flares as their shader reads them.
 fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity<u8>(flares.len() * 64u64)
+    let plates = flares.len()
+    for f in flares { if f.glare == .Embers { plates += EMBERS - 1u64 } }
+    let out: Vec<u8> = Vec.with_capacity<u8>(plates * std.mem.size_of<life.FlareRec>())
     for f in flares {
         let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0, .Pool => 11.0, .Puff => 12.0, .Drop => 13.0, .Blaze => 14.0, .Flash => 15.0, .Burn => 16.0, .Shaft => 17.0, .Comet => 18.0, .Wraith => 19.0, .Orb => 20.0, .Stroke => 21.0, .Mark => 22.0, .Ice => 23.0, .Gauge => 24.0 }
         let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
         // Embers are a plate for each: the air between them costs nothing.
         for k in 0..(if f.glare == .Embers { EMBERS } else { 1u64 }) {
             let to_x = if f.glare == .Embers { k.to_f32() } else { f.to_x }
-            for x in [f.x, f.y, f.lift, kind, to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
+            life.Record.put(life.FlareRec { at: life.four(f.x, f.y, f.lift, kind), to: life.four(to_x, f.to_y, f.to_lift, f.size), when: life.four(from, f.every, f.secs, f.seed), tint: life.four(f.tint.r, f.tint.g, f.tint.b, f.spread) }, mut out)
         }
     }
     out

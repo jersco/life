@@ -1,13 +1,7 @@
 // Light that is thrown, laid and raised. Each is drawn on a plate before the eye, but what is on it is worked out in space
 // (spells.part.wgsl), along the ray that goes through every point of it, so that it is right from every side. One record goes
 // through its whole life by the clock, and begins again if it is to.
-struct Flare {
-    @location(0) at: vec4<f32>,   // where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury, 9 embers, 10 an arrow, 11 a pool, 12 a puff, 13 a drop
-    @location(1) to: vec4<f32>,   // where a bolt strikes or a spray goes, how far lifted (a sweep: the angle it begins at, how far round it goes, how
-                                  // much of the depth of its plane is seen); how large it is in points
-    @location(2) when: vec4<f32>, // from when on, after how long again (0: never), how long it lasts, which it is
-    @location(3) tint: vec4<f32>, // its colour; how far off a bolt may strike (a sweep: how its plane is rolled)
-}
+#include "records.part.wgsl"
 
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: LandNumbers;

@@ -139,7 +139,8 @@ fn derive_record(s: std.meta.Schema) -> std.meta.DerivePlan {
 /// All records in WGSL.
 fn records_part() -> str {
     let flame: Option<life.FlameRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}"
+    let flare: Option<life.FlareRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -155,4 +156,17 @@ struct FlameRec {
     share: f32
     /// how far it goes to both sides along a line, over the flat ground
     run: simd<f32, 2>
+}
+
+/// Light that is thrown, laid and raised, as `flares.wgsl` has it, but for one plate of it.
+@repr(C, nopad) @derive(Copy, life.Record)
+struct FlareRec {
+    /// where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury, 9 embers, 10 an arrow, 11 a pool, 12 a puff, 13 a drop
+    at: simd<f32, 4>
+    /// where a bolt strikes or a spray goes, how far lifted (a sweep: the angle it begins at, how far round it goes, how much of the depth of its plane is seen); how large it is in points
+    to: simd<f32, 4>
+    /// from when on, after how long again (0: never), how long it lasts, which it is
+    when: simd<f32, 4>
+    /// its colour; how far off a bolt may strike (a sweep: how its plane is rolled)
+    tint: simd<f32, 4>
 }
