@@ -238,7 +238,7 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
         c *= select(1.3, 1.0, burning);
         // A side is darkest at its foot, where it meets the next block.
         open = select(mix(0.42, 0.78, smoothstep(0.0, 0.8, f.z)), 0.92, n.z > 0.5);
-        if (!burning) { open = max(open, 0.85); }
+        if (!burning) { open = max(open, 1.0); }
         n = normalize(n + bent * 0.85 + 0.30 * (vec3<f32>(fract(own_ * 13.0), fract(own_ * 29.0), 0.5) - 0.5));
     } else {
         let fibre = lumps(hit * vec3<f32>(60.0, 60.0, 6.0));
@@ -268,7 +268,7 @@ fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
     if (burning) {
         k = 1.0 - (select(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt;
     } else if (stone) {
-        k = 1.0 + (0.16 * edge + 0.08 * (1.0 - grime)) * hurt;
+        k = 1.0 + (0.35 * edge + 0.15 * (1.0 - grime)) * hurt;
     } else {
         k = 1.0 - (0.05 * edge + 0.10 * grime) * hurt;
     }
