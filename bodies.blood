@@ -66,7 +66,21 @@ pub fn go_on(mut all: Vec<life.Body>, wants: Vec<(f32, f32)>, secs: f32, blocks:
             all[k].y += uy * push * theirs
         }
     }
-    for i in 0..all.len() { if !all[i].firm && !all[i].out { life.keep_out(mut all[i], blocks) } }
+    for i in 0..all.len() { if !all[i].firm && !all[i].out { life.steps_out(mut all[i], blocks, secs) } }
+}
+
+/// How fast somebody who finds themselves inside something solid comes out of it, over their own pace.
+priv const STEPS_OUT: f32 = 3.0
+
+/// Keeps a body out of what is solid. Whoever stood in it when it became solid for them, somebody at work in a house
+/// who takes up a weapon, walks out of it and is not thrown.
+priv fn steps_out(mut b: life.Body, blocks: life.Blocks, secs: f32) {
+    let (x, y) = (b.x, b.y)
+    let most = (STEPS_OUT + std.f32.sqrt(b.vx * b.vx + b.vy * b.vy)) * secs
+    life.keep_out(mut b, blocks)
+    let (dx, dy) = (b.x - x, b.y - y)
+    let far = std.f32.sqrt(dx * dx + dy * dy)
+    if far > most { b.x = x + dx / far * most; b.y = y + dy / far * most }
 }
 
 /// Puts a body that has come into a square nobody goes into back over the nearest side of it that is open.
