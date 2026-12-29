@@ -18,7 +18,13 @@ pub struct Packed {
     pub herds: Vec<life.Crowd> = []
     /// Squares beside one just seen, to be packed a few at a time.
     pending: Vec<u64> = []
+    /// Who walks where in it, as it was said last (`Packed.says`).
+    said: Vec<u8> = []
 }
+
+/// Says once who walks where in `world`, for every draw until its walks change: a layer that is `said` takes it from here. Of
+/// some hundred people it is the dearest part of a draw.
+pub fn Packed.says(mut p: Packed, world: life.World, sheet: life.Sheet) { p.said = life.note_of(world, sheet.px, 0.0, 0.0, sheet.strides) }
 
 pub struct Plot {
     /// What the app made it of; and where its sprites begin in the world, by which those below are counted.
@@ -81,6 +87,8 @@ pub struct Layer {
     /// in its state says it: then they walk on however often a draw comes, and a tap finds them where they are seen. 0: they
     /// are so far when they are drawn.
     pub at: f64 = 0.0
+    /// Its walks, cuts and bends are those that `Packed.says` was told last.
+    pub said: bool = false
 }
 
 /// Seconds since the walks of a layer were as far as they say, `at` being its `Layer.at`.
@@ -584,7 +592,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         if show.layers[i].world.walks.len() > 0u64 && (made_out || life.others_walk(show.layers[i].world)) {
             at[1u64] = 0u32
             moves = true
-            notes.push(life.note_of(show.layers[i].world, px, 0.0, 0.0, show.layers[i].sheet.strides))
+            notes.push(if show.layers[i].said && packed.said.len() > 0u64 { packed.said.clone() } else { life.note_of(show.layers[i].world, px, 0.0, 0.0, show.layers[i].sheet.strides) })
         } else { notes.push([]) }
         moved.push(at)
         flats.push(move lying)
