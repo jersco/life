@@ -308,6 +308,11 @@ pub struct Walk {
     pub off_lift: f32 = 0.0
     pub off_since: f64 = 0.0
     pub off_secs: f32 = 0.0
+    /// How fast, in points a second, that changed as it began: whoever was going goes on at their own pace, and nobody jerks.
+    pub off_vx: f32 = 0.0
+    pub off_vy: f32 = 0.0
+    /// So much of a round of steps a person was in when this walk began: their legs go on from there. See `Walk.goes_on`.
+    pub legs: f32 = 0.0
     /// The piece a person goes with who stands otherwise, while they catch up. Without it that is `first`, which may be of
     /// somebody at work and not of legs that go.
     pub haste: u32 = life.NEVER
@@ -728,9 +733,31 @@ fn bends_of(walk: life.Walk, world: life.World) -> u64 {
 
 /// The leg of a walk that a share of the whole way is on: its ends, the share of the leg gone, and its pieces.
 @derive(Copy)
-priv struct Leg { ax: f32, ay: f32, bx: f32, by: f32, al: f32, bl: f32, f: f32, first: u32, back: u32, gone: f32 = 0.0, whole: f32 = 0.0 }
+priv struct Leg { ax: f32, ay: f32, bx: f32, by: f32, al: f32, bl: f32, f: f32, first: u32, back: u32, gone: f32 = 0.0, whole: f32 = 0.0, from: f32 = 0.0, to: f32 = 0.0 }
 
 priv fn Leg.at(l: Leg) -> (f32, f32, f32) { (l.ax + (l.bx - l.ax) * l.f, l.ay + (l.by - l.ay) * l.f, l.al + (l.bl - l.al) * l.f) }
+
+/// The place `far` of the whole way along, on this leg.
+priv fn Leg.on(l: Leg, far: f32) -> (f32, f32, f32) { Leg { f: if l.to > l.from { std.num.clamp<f32>((far - l.from) / (l.to - l.from), 0.0, 1.0) } else { 1.0 }, ..l }.at() }
+
+/// Where a person or what goes along with them is at a share of the way, and where that leads there. A corner is a curve that
+/// begins and ends along the legs it joins, so that neither the place nor the pace nor the way they look ever jumps.
+priv fn course(walk: life.Walk, world: life.World, on: Leg) -> ((f32, f32, f32), (f32, f32)) {
+    let straight = (on.bx - on.ax, on.by - on.ay)
+    let (since, left) = (on.gone - on.from, on.to - on.gone)
+    let at_end = left < since
+    let near = if at_end { left } else { since }
+    if on.whole < 1.0 || near >= CURVE || (if at_end { on.to >= on.whole - 0.01 } else { on.from <= 0.01 }) { return (on.at(), straight) }
+    let corner = if at_end { on.to } else { on.from }
+    let other = life.leg(walk, world, (if at_end { corner + 0.02 } else { corner - 0.02 }) / on.whole)
+    let r = std.num.min<f32>(CURVE, 0.5 * std.num.min<f32>(on.to - on.from, other.to - other.from))
+    if near >= r || r < 0.05 { return (on.at(), straight) }
+    let (a, b) = if at_end { (on, other) } else { (other, on) }
+    let ((px, py, pl), (vx, vy, vl), (qx, qy, ql)) = (a.on(corner - r), if at_end { (on.bx, on.by, on.bl) } else { (on.ax, on.ay, on.al) }, b.on(corner + r))
+    let t = std.num.clamp<f32>((on.gone - corner + r) / (2.0 * r), 0.0, 1.0)
+    let (i, j, k) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t)
+    ((px * i + vx * j + qx * k, py * i + vy * j + qy * k, pl * i + vl * j + ql * k), ((vx - px) * (1.0 - t) + (qx - vx) * t, (vy - py) * (1.0 - t) + (qy - vy) * t))
+}
 
 priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
     let back = walk.back ?? walk.first
@@ -739,6 +766,7 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
     if n == 0u64 {
         whole.whole = life.over_ground(walk.to_x - walk.sprite.x, walk.to_y - walk.sprite.y)
         whole.gone = share * whole.whole
+        whole.to = whole.whole
         return whole
     }
     let from = walk.bend.to_u64()
@@ -764,6 +792,8 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
         on.by = by
         on.bl = if i < n { world.bends[from + i].lift } else { walk.to_lift }
         if left <= long || i == n {
+            on.from = was
+            on.to = was + long
             on.f = if long > 0.0 { std.num.min<f32>(left / long, 1.0) } else { 1.0 }
             break
         }
@@ -809,6 +839,8 @@ priv fn leg_known(walk: life.Walk, world: life.World, share: f32, n: u64, move o
         on.by = b.y
         on.bl = b.lift
     }
+    on.from = was
+    on.to = end
     on.f = if end > was { std.num.clamp<f32>((left - was) / (end - was), 0.0, 1.0) } else { 1.0 }
     on
 }
@@ -821,6 +853,46 @@ pub fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.
     let to = s.cut.x.to_f32() / 65535.0
     let k = ((now - walk.faced_at) / walk.turns.to_f64()).to_f32()
     life.Sprite { cut: life.Cut { x: life.share(walk.faced + life.round_to(walk.faced, to) * k * k * (3.0 - 2.0 * k)), ..s.cut }, ..s }
+}
+
+/// How somebody was last seen: where, how fast they went over the world, where in their steps they were, and the way they looked.
+@derive(Copy)
+pub struct Going { pub x: f32, pub y: f32, pub lift: f32, pub vx: f32, pub vy: f32, pub legs: f32, pub faces: f32 }
+
+/// The most somebody hurries to where a new drawing has them, in points a second beside their own pace.
+priv const RUNS: f32 = 60.0
+/// How far apart the two looks are that tell somebody's pace.
+priv const GLANCE: f64 = 0.02
+
+/// How a walker goes `since` seconds after the draw that said its `done`, at `now` on the engine's clock.
+pub fn Walk.going(walk: life.Walk, world: life.World, since: f64, now: f64) -> Going {
+    let (at, was) = (life.walker(walk, world, since, now), life.walker(walk, world, since - GLANCE, now - GLANCE))
+    let (vx, vy) = ((at.x - was.x) / GLANCE.to_f32(), (at.y - was.y) / GLANCE.to_f32())
+    // Somebody put elsewhere in between has no such pace.
+    if life.over_ground(vx, vy) > 400.0 { vx = 0.0; vy = 0.0 }
+    Going { x: at.x, y: at.y, lift: at.lift, vx, vy, legs: at.cut.y.to_f32() / 65535.0, faces: at.cut.x.to_f32() / 65535.0 }
+}
+
+/// This walk, taken up at `now` by somebody who was seen going so: they are where they were, at the pace they had, in the
+/// same step, and turn and hurry from there to where it has them, but never faster than people run. The one place for that, whoever walks: draw a land anew
+/// as often as you like, and nobody jumps, slides or stumbles. `secs` is how long they may take to catch up; a walk that has
+/// them so already is left as it is.
+pub fn Walk.goes_on(walk: life.Walk, world: life.World, was: Going, now: f64, secs: f32 = 0.5) -> life.Walk {
+    let mine = walk.going(world, 0.0, now)
+    let out = walk
+    let (dx, dy) = (was.x - mine.x, was.y - mine.y)
+    if life.over_ground(dx, dy) > 0.05 || life.over_ground(was.vx - mine.vx, was.vy - mine.vy) > 1.5 {
+        // From the way itself: what it still had to catch up with is part of where they are.
+        let plain = life.Walk { off_secs: 0.0, ..walk }.going(world, 0.0, now)
+        out = life.Walk { off_x: was.x - plain.x, off_y: was.y - plain.y, off_lift: was.lift - plain.lift, off_vx: was.vx - plain.vx, off_vy: was.vy - plain.vy, off_since: now, off_secs: std.num.max<f32>(secs, 1.5 * life.over_ground(was.x - plain.x, was.y - plain.y) / RUNS), ..out }
+    }
+    if std.f32.abs(life.round_to(mine.faces, was.faces)) > 0.004 { out.faced = was.faces; out.faced_at = now }
+    // Whoever only stands there has no step to keep.
+    if life.over_ground(was.vx, was.vy) > 1.0 {
+        let legs = life.walker(out, world, 0.0, now).cut.y.to_f32() / 65535.0
+        out.legs += life.round_to(legs, was.legs)
+    }
+    out
 }
 
 /// The same without the turn from another way.
@@ -872,12 +944,11 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
     let at = life.Sprite { cut, x: on.ax + (on.bx - on.ax) * on.f, y: on.ay + (on.by - on.ay) * on.f, lift: on.al + (on.bl - on.al) * on.f, ..s }
     if (walk.aside != 0.0 || walk.loose != 0.0) && on.whole >= 1.0 {
         // As whom it goes along with does.
-        let near = std.num.min<f32>(CURVE / on.whole, 0.5)
-        let (ax, ay, _) = life.leg(walk, world, std.num.max<f32>(share.to_f32() - near, 0.0)).at()
-        let (bx, by, _) = life.leg(walk, world, std.num.min<f32>(share.to_f32() + near, 1.0)).at()
-        let (ox, oy) = life.strays(walk, on, bx - ax, by - ay, returning)
-        at.x += ox
-        at.y += oy
+        let ((x, y, lift), (dx, dy)) = life.course(walk, world, on)
+        let (ox, oy) = life.strays(walk, on, dx, dy, returning)
+        at.x = x + ox
+        at.y = y + oy
+        at.lift = lift
     }
     life.led(walk, world, life.thrown(walk, at, share.to_f32()), on, !there, now)
 }
@@ -922,14 +993,17 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     if walk.off_secs <= 0.0 { return s }
     let t = std.num.max<f32>(((now - walk.off_since) / walk.off_secs.to_f64()).to_f32(), 0.0)
     if t >= 1.0 { return s }
-    // In step at first, slower the nearer they come.
-    let left = (1.0 - t) * (1.0 - t)
-    let out = life.Sprite { x: s.x + walk.off_x * left, y: s.y + walk.off_y * left, lift: s.lift + walk.off_lift * left, ..s }
+    // At the pace they had at first, at that of their way at the end.
+    let secs = walk.off_secs
+    let left = 1.0 - t * t * (3.0 - 2.0 * t)
+    let (own, closes) = (secs * t * (1.0 - t) * (1.0 - t), 6.0 * t * (1.0 - t) / secs)
+    let out = life.Sprite { x: s.x + walk.off_x * left + walk.off_vx * own, y: s.y + walk.off_y * left + walk.off_vy * own, lift: s.lift + walk.off_lift * left, ..s }
     if s.cut.figure == 0u8 { return out }
     out.yields = walk.yields
     out.goes = std.num.max<f32>(s.goes, std.num.clamp<f32>(std.num.min<f32>(t, 1.0 - t) * walk.off_secs / 0.6, 0.0, 1.0))
-    let pace = 2.0 * (1.0 - t) / walk.off_secs
-    let (vx, vy) = (0.0 - walk.off_x * pace, 0.0 - 2.0 * walk.off_y * pace)
+    let fades = (1.0 - t) * (1.0 - 3.0 * t)
+    let (ex, ey) = (walk.off_vx * fades - walk.off_x * closes, 2.0 * (walk.off_vy * fades - walk.off_y * closes))
+    let (vx, vy) = (ex, ey)
     let going = going && on.whole >= 1.0
     if going {
         let (lx, ly) = (on.bx - on.ax, 2.0 * (on.by - on.ay))
@@ -939,7 +1013,7 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
         vy += ly / long * own
     }
     let legs = (if walk.haste != life.NEVER { walk.haste } else { walk.first }).to_u64()
-    let cut = if (!going || walk.haste != life.NEVER && pace * life.over_ground(walk.off_x, walk.off_y) > HASTES) && legs < world.cuts.len() { world.cuts[legs] } else { s.cut }
+    let cut = if (!going || walk.haste != life.NEVER && std.f32.sqrt(ex * ex + ey * ey) > HASTES) && legs < world.cuts.len() { world.cuts[legs] } else { s.cut }
     let faced = s.cut.x.to_f32() / 65535.0
     // Whoever hardly goes at all looks where they did: else they would spin as one way becomes the other.
     let turn = life.angle(vx + 7.0 * std.f32.cos(faced * 6.28318548), vy + 7.0 * std.f32.sin(faced * 6.28318548)) - faced
@@ -948,7 +1022,7 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     let some = std.num.clamp<f32>(t * walk.off_secs / 0.25, 0.0, 1.0)
     if !going { some = std.num.min<f32>(some, (1.0 - t) * walk.off_secs / 0.5) }
     let step = world.stride(cut) * std.num.max<f32>(s.size, 0.1)
-    let steps = (if going { s.cut.y.to_f32() / 65535.0 } else { 0.0 }) + life.over_ground(walk.off_x, walk.off_y) * (1.0 - left) / step
+    let steps = (if going { s.cut.y.to_f32() / 65535.0 } else { walk.legs }) + life.over_ground(walk.off_x, walk.off_y) * (1.0 - left) / step
     out.cut = life.Cut { x: life.share(faced + turn * some), y: life.share(steps), ..cut }
     out
 }
@@ -1062,7 +1136,6 @@ priv fn strider(walk: life.Walk, world: life.World, on: Leg, share: f32, returni
     let s = walk.sprite
     let at = (if returning { on.back } else { on.first }).to_u64()
     let cut = if there || at >= world.cuts.len() { s.cut } else { world.cuts[at] }
-    let (x, y, lift) = on.at()
     let secs = std.num.max<f32>(walk.secs, 0.001)
     // What is done standing, or so slowly that no step would be seen, goes by the clock.
     let beats = std.num.max<f64>(walk.beat.to_f64() * walk.steps.to_f64(), 0.2)
@@ -1070,11 +1143,9 @@ priv fn strider(walk: life.Walk, world: life.World, on: Leg, share: f32, returni
     let phase = (turn - std.f64.floor(turn)).to_f32()
     // One step of a way that somebody else counts: their legs go on from where the piece has them.
     let counted = walk.steps == 1u32
-    if on.whole < (if counted { 0.02 } else { 1.0 }) || there { return life.Sprite { cut: if there { cut } else { life.Cut { y: life.share(phase), ..cut } }, x, y, lift, ..s } }
-    let near = std.num.min<f32>(CURVE / on.whole, 0.5)
-    let (ax, ay, al) = life.leg(walk, world, std.num.max<f32>(share - near, 0.0)).at()
-    let (bx, by, bl) = life.leg(walk, world, std.num.min<f32>(share + near, 1.0)).at()
-    let way = life.angle(bx - ax, 2.0 * (by - ay))
+    if on.whole < (if counted { 0.02 } else { 1.0 }) || there { let (x, y, lift) = on.at(); return life.Sprite { cut: if there { cut } else { life.Cut { y: life.share(phase), ..cut } }, x, y, lift, ..s } }
+    let ((x, y, lift), (dx, dy)) = life.course(walk, world, on)
+    let way = life.angle(dx, 2.0 * dy)
     if returning { way += 0.5 }
     // Who goes to and fro turns round on their last step and their first.
     if walk.back is .Some(_) && walk.stay + walk.rest <= 0.0 {
@@ -1088,15 +1159,12 @@ priv fn strider(walk: life.Walk, world: life.World, on: Leg, share: f32, returni
     let steps = on.gone / step
     if returning { steps = (on.whole - on.gone) / step }
     if counted { steps += cut.y.to_f32() / 65535.0 } else if on.whole / secs < 5.0 { steps = phase }
-    // Half way between the two, so that a corner is a curve; not at the ends of the way, where there is no such thing.
-    let inner = std.num.clamp<f32>(std.num.min<f32>(on.gone, on.whole - on.gone) / CURVE, 0.0, 1.0)
-    let (mx, my, ml) = ((ax + bx) * 0.5, (ay + by) * 0.5, (al + bl) * 0.5)
-    let (ox, oy): (f32, f32) = if walk.aside != 0.0 || walk.loose != 0.0 { life.strays(walk, on, bx - ax, by - ay, returning) } else { (0.0, 0.0) }
+    let (ox, oy): (f32, f32) = if walk.aside != 0.0 || walk.loose != 0.0 { life.strays(walk, on, dx, dy, returning) } else { (0.0, 0.0) }
     let under_way = std.num.clamp<f32>(std.num.min<f32>(on.gone, on.whole - on.gone) / 16.0, 0.0, 1.0)
     life.Sprite {
         goes: under_way * under_way * (3.0 - 2.0 * under_way), yields: walk.yields
-        cut: life.Cut { x: life.share(way), y: life.share(steps), ..cut }
-        x: x + (mx - x) * 0.5 * inner + ox, y: y + (my - y) * 0.5 * inner + oy, lift: lift + (ml - lift) * 0.5 * inner, ..s
+        cut: life.Cut { x: life.share(way), y: life.share(steps + walk.legs), ..cut }
+        x: x + ox, y: y + oy, lift, ..s
     }
 }
 
