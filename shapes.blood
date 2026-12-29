@@ -133,17 +133,16 @@ priv fn hundredths(share: f32) -> f32 { std.f32.floor(std.num.clamp<f32>(share, 
 
 fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left: f32) {
     let way = match s.moves { .Not => 0.0f32, .Together => 1.0f32, .Apart => 2.0f32, .Down => 3.0f32 }
-    for x in [s.x, s.y, s.lift, s.size, s.begun, s.spread, way, s.ahead] { out.push_u32_le(x.to_bits()) }
     let t = s.tint
-    out.push_u32_le(life.bytes_of_color(ui.Color { r: life.halved(t.r), g: life.halved(t.g), b: life.halved(t.b), a: t.a * left }))
-    out.push_u32_le(life.bytes_of_color(ui.Color { a: std.num.min<f32>(s.dark / 2.5, 1.0), ..own }))
+    let tint = life.color8(ui.Color { r: life.halved(t.r), g: life.halved(t.g), b: life.halved(t.b), a: t.a * left })
+    let own8 = life.color8(ui.Color { a: std.num.min<f32>(s.dark / 2.5, 1.0), ..own })
     let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
         // How much was gone and is to be, both in one number.
         .Breaks(was, is, high) => (if s.glows { 7.0f32 } else { 6.0f32 }, life.hundredths(was) + 256.0 * life.hundredths(is), high) } }
     // What is built is turned by quarters. What sways is grown, and may be left out from afar: leaves.part.wgsl.
     let quarters = if s.sways { 0.0f32 } else { std.f32.floor(s.turn * 4.0 + 0.5) - 4.0 * std.f32.floor((std.f32.floor(s.turn * 4.0 + 0.5)) / 4.0) }
     let kind: f32 = 8.0 * quarters + if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
-    for x in [kind, answers, across, down] { out.push_u32_le(x.to_bits()) }
+    life.Record.put(life.StandingRec { place: life.four(s.x, s.y, s.lift, s.size), when: life.four(s.begun, s.spread, way, s.ahead), tint, own: own8, more: life.four(kind, answers, across, down) }, mut out)
 }
 
 /// The records of what is to be drawn, by shape and by which of its files: what is whole, what may be cut open or comes apart, what
@@ -162,7 +161,7 @@ fn Piles.new(s: Shapes, far: f32 = 1.0, seen: f32 = 1.0) -> Piles {
 priv fn Piles.holds(p: Piles, at: u64) -> bool { p.whole[at].len() + p.cut[at].len() + p.faded[at].len() + p.broken[at].len() > 0u64 }
 
 /// See `life.paired`.
-fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { life.paired(mut p.whole[i], 56u64); life.paired(mut p.cut[i], 56u64); life.paired(mut p.faded[i], 56u64); life.paired(mut p.broken[i], 56u64) } }
+fn Piles.pair(mut p: Piles) { for i in 0..p.whole.len() { let size = life.record_size<life.StandingRec>(.None); life.paired(mut p.whole[i], size); life.paired(mut p.cut[i], size); life.paired(mut p.faded[i], size); life.paired(mut p.broken[i], size) } }
 
 /// `spot` says that somebody whom nothing may hide could stand behind it.
 fn Piles.put(mut p: Piles, shapes: Shapes, w: life.World, one: Stands, left: f32, spot: bool) {
@@ -221,7 +220,7 @@ fn borne_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, mut borne: Vec<Born
         let i = (borne[k].shape & 0xFFFFu32).to_u64()
         if faded { borne[k].faded = draws.len().to_u32() } else { borne[k].whole = draws.len().to_u32() }
         // With one of no size, so that it has the numbers of a draw of somebody.
-        let nobody = Vec.filled<u8>(56u64, 0u8)
+        let nobody = Vec.filled<u8>(life.record_size<life.StandingRec>(.None), 0u8)
         draws.push(ui.Draw { written: true, ..life.shape_draw(s, i, s.level(i, p.seen), ui.Kept.of(nobody.view_of()), numbers, faded) })
     }
 }

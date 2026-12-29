@@ -186,7 +186,8 @@ fn records_part() -> str {
     let chunk: Option<life.ChunkRec> = .None
     let roamer: Option<life.RoamerRec> = .None
     let solid: Option<life.SolidRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}"
+    let standing: Option<life.StandingRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -297,4 +298,20 @@ struct SolidRec {
     shape: u32
     /// unorm8
     tint: [u8; 4]
+}
+
+/// What is built, as shapes: one of them where it stands, as `shapes.part.wgsl` has it (`Standing` there, so that it
+/// is not `Solid` of the solid things).
+@derive(Copy, life.Record)
+struct StandingRec {
+    /// where on the ground its foot is, how far it is lifted, how large it is
+    place: simd<f32, 4>
+    /// on the door's clock when it begins to move, seconds from its first piece to its last, which way (1 comes together, 2 comes apart, 3 sinks), how much nearer it counts
+    when: simd<f32, 4>
+    /// unorm8, over 2
+    tint: [u8; 4]
+    /// unorm8: its town's colour; the last how high the sun must stand to be seen from there
+    own: [u8; 4]
+    /// 1 in red stone, 2 to 4 it grows (leaves.part.wgsl), and 8 for each quarter it is turned; how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
+    more: simd<f32, 4>
 }

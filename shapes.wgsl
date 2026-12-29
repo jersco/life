@@ -5,6 +5,7 @@
 #include "leaves.part.wgsl"
 #include "crops.part.wgsl"
 #include "numbers.part.wgsl"
+#include "records.part.wgsl"
 #include "shapes.part.wgsl"
 
 @fragment

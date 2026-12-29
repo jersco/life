@@ -827,8 +827,9 @@ fn frame_land(mut f: ui.Frame, i: u64, put: |mut Vec<Vec<u8>>, life.Sprite, f32|
         if body != NONE { ui.Frame.write(mut f, i, body.to_u64(), if faded != NONE { crowd.whole[k].view_of() } else { all.view_of() }) }
     }
     for k in 0..borne.len() {
-        life.paired(mut loads[k].0, 56u64)
-        life.paired(mut loads[k].1, 56u64)
+        let size = life.record_size<life.StandingRec>(.None)
+        life.paired(mut loads[k].0, size)
+        life.paired(mut loads[k].1, size)
         if borne[k].whole != NONE { ui.Frame.write(mut f, i, borne[k].whole.to_u64(), loads[k].0.view_of()) }
         if borne[k].faded != NONE { ui.Frame.write(mut f, i, borne[k].faded.to_u64(), loads[k].1.view_of()) }
     }

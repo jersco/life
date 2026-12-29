@@ -5,6 +5,7 @@
 #include "leaves.part.wgsl"
 #include "crops.part.wgsl"
 #include "numbers.part.wgsl"
+#include "records.part.wgsl"
 #include "shapes.part.wgsl"
 
 // A pattern of the screen's pixels, 0 to 1: with it a thing is seen through by leaving some of them out.

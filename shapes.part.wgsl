@@ -1,18 +1,11 @@
-// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light, the lamps, the leaves, the crops and the numbers beside it.
+// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light, the lamps, the leaves, the crops and the numbers beside it, and before it `records.part.wgsl`,
+// which has what is built where it stands (`Standing`).
 // What is built, as shapes: houses, walls, ruins and rocks. One record is one of them where it stands; its shape is a
 // file of the app's (README.md, "A shape's file"), and each corner knows how open the sky over it is and how high the sun must stand to
 // reach it. It needs a depth buffer.
 
 @group(0) @binding(3) var<uniform> numbers: LandNumbers;
 @group(0) @binding(4) var stuff: texture_2d_array<f32>;  // how high it is in its alpha
-
-struct Solid {
-    @location(0) place: vec4<f32>,  // where on the ground its foot is, how far it is lifted, how large it is
-    @location(1) when: vec4<f32>,   // on the door's clock when it begins to move, seconds from its first piece to its last, which way (1 comes together, 2 comes apart, 3 sinks), how much nearer it counts
-    @location(2) tint: vec4<f32>,   // unorm8, over 2
-    @location(3) own: vec4<f32>,    // unorm8: its town's colour; the last how high the sun must stand to be seen from there
-    @location(4) more: vec4<f32>,   // 1 in red stone, 2 to 4 it grows (leaves.part.wgsl), and 8 for each quarter it is turned; how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
-}
 struct Corner {
     @location(5) p: vec4<i32>,  // i16: in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
     @location(6) n: vec4<f32>,  // snorm8, the last how open the sky is
@@ -71,7 +64,7 @@ fn shake_angle(age: f32) -> f32 {
 }
 
 // How much of a breaking shape is gone, 0 to 1, and how much of its height still stands, 1 to 0, when it comes down.
-fn undone(s: Solid) -> vec2<f32> {
+fn undone(s: Standing) -> vec2<f32> {
     let was = s.more.z % 256.0 / 100.0;
     let is_ = floor(s.more.z / 256.0) / 100.0;
     let age = select(1000.0, max(door.time - s.when.x, 0.0), door.time > 0.0);
@@ -98,7 +91,7 @@ fn quarter_sun(three: u32, quarters: u32) -> f32 {
 }
 
 @vertex
-fn vs(s_: Solid, shape: Corner) -> Varying {
+fn vs(s_: Standing, shape: Corner) -> Varying {
     let c = shape;
     var s = s_;
     let quarters = u32(s.more.x / 8.0 + 0.01);

@@ -48,3 +48,10 @@ struct Solid {
     @location(3) shape: u32, // 0 a block, 1 a ball, 2 dust
     @location(4) tint: vec4<f32>, // unorm8
 };
+struct Standing {
+    @location(0) place: vec4<f32>, // where on the ground its foot is, how far it is lifted, how large it is
+    @location(1) when: vec4<f32>, // on the door's clock when it begins to move, seconds from its first piece to its last, which way (1 comes together, 2 comes apart, 3 sinks), how much nearer it counts
+    @location(2) tint: vec4<f32>, // unorm8, over 2
+    @location(3) own: vec4<f32>, // unorm8: its town's colour; the last how high the sun must stand to be seen from there
+    @location(4) more: vec4<f32>, // 1 in red stone, 2 to 4 it grows (leaves.part.wgsl), and 8 for each quarter it is turned; how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
+};
