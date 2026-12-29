@@ -141,6 +141,9 @@ fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: 
     // strong is pressed down with it; pools keep their falloff, their colour and their shadows.
     let lamp_lum = dot(on, vec3<f32>(0.25, 0.60, 0.15));
     on = on / (1.0 + snow * lamp_lum * 3.2) * mix(vec3<f32>(1.0), vec3<f32>(1.25, 0.85, 0.60), snow);
+    // And it falls off faster on snow: full warmth only close about a flame, cold between lamps.
+    let fall = lamp_lum / (lamp_lum + 0.30);
+    on *= mix(1.0, fall * fall, snow);
     let pool_dim = 1.0 / (1.0 + snow * lamp_lum * 0.7);
     let eye = to_eye();
     let moon = pow(max(dot(face, normalize(to_sun() + eye)), 0.0), 48.0) * sun_;

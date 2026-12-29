@@ -277,7 +277,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     // What lamps throw on snow is pressed down softly as it grows (as in `mooded`): pools stay warm and
     // graded, and between them the snow is the cold sky's. Unsnowed ground takes its lamp light as before.
     let lamp_lum = dot(v.lamp, vec3<f32>(0.25, 0.60, 0.15));
-    let lamp_use = v.lamp / (1.0 + snow * lamp_lum * 3.2) * mix(vec3<f32>(1.0), vec3<f32>(1.25, 0.85, 0.60), snow);
+    let fall = lamp_lum / (lamp_lum + 0.30);
+    let lamp_use = v.lamp / (1.0 + snow * lamp_lum * 3.2) * mix(vec3<f32>(1.0), vec3<f32>(1.25, 0.85, 0.60), snow) * mix(1.0, fall * fall, snow);
     var light = own * (bright + round + lamp_use) / (1.0 + snow * lamp_lum * 0.7);
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - max(dot(n, to_eye()), 0.0);

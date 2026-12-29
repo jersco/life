@@ -178,11 +178,11 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let edge = min(v.edge.x, min(v.edge.y, v.edge.z));
     if (what == 0) { c *= 1.0 + 0.34 * (1.0 - smoothstep(0.0, 0.45, edge)) * fine * step(0.35, grain(on * 0.8)); }
     // Little of the sky reaches what lies close to the ground, and nothing its underside.
-    let open = (0.50 + 0.50 * smoothstep(-0.7, 0.6, n.z)) * (0.66 + 0.34 * smoothstep(0.0, 5.0, v.at.z));
+    let open = (0.30 + 0.70 * smoothstep(-0.7, 0.6, n.z)) * (0.66 + 0.34 * smoothstep(0.0, 5.0, v.at.z));
     let sun_dir = to_sun();
     let sun_ = over_ridge(0.0);
     let face = max(dot(n, sun_dir), 0.0);
-    var light = c * (numbers.hour.sun.rgb * sun_ * (face * 0.97 + 0.03) + numbers.hour.sky.rgb * (0.50 + 0.50 * n.z) * open * 1.15 + numbers.hour.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open));
+    var light = c * (numbers.hour.sun.rgb * sun_ * (face * 0.97 + 0.03) + numbers.hour.sky.rgb * (0.34 + 0.66 * (0.50 + 0.50 * n.z)) * open * 1.15 + numbers.hour.ground.rgb * (0.35 + 0.65 * (1.0 - n.z)) * (0.25 + 0.75 * open));
     light += c * v.lamp * (0.40 + 0.60 * open);
     if (shine > 0.0) {
         // Wet, or of ice: the sky and the sun lie on it.

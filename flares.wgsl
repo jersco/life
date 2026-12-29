@@ -473,7 +473,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let torn = soft(vec2<f32>(cos(a), sin(a)) * 2.3 + seed * 19.0) * 0.42 + soft(g * 7.0 + seed * 7.0) * 0.22;
         let rim = (0.46 + torn * 0.62) * v.more.w;
         let fine = max(fwidth(r), 0.0001);
-        var on = 1.0 - smoothstep(rim - fine - 0.03, rim + fine, r);
+        var on = 1.0 - smoothstep(rim - fine - 0.10, rim + fine + 0.05, r);
         let deep = clamp((rim - r) * 3.4, 0.0, 1.0);
         for (var k = 0; k < 6; k++) {
             let own = vec2<f32>(f32(k) * 3.1, seed * 41.0);

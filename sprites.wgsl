@@ -383,7 +383,7 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         // Where the painting left out what the thing itself covers, there is shadow as well: whatever lies between a shadow
         // and the foot of what throws it is in it, but nothing aside of that line.
         let f_ = v.at.zw - v.j1.xy;
-        let within = (1.0 - smoothstep(0.55, 1.0, abs(f_.y + 0.42 * f_.x) / (3.0 + 0.45 * max(f_.x, 0.0)))) * smoothstep(-2.0, 5.0, f_.x);
+        let within = (1.0 - smoothstep(0.30, 1.0, abs(f_.y + 0.42 * f_.x) / (6.0 + 0.45 * max(f_.x, 0.0)))) * smoothstep(-2.0, 5.0, f_.x);
         for (var k = 1; k < 5; k++) {
             let on_ = from_ + vec2<f32>(1.0, -0.42) * v.j1.z * v.j2.x * 0.13 * f32(k);
             if (on_.x < v.bounds.z && on_.y > v.bounds.y) { small = max(small, textureSampleLevel(sheet, door_edge, on_ / numbers.sheet.xy, 0.0) * within); }
