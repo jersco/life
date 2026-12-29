@@ -327,7 +327,7 @@ fn liquid_light(v: Varying, n_in: vec3<f32>, open: f32, sun_: f32) -> vec3<f32> 
     let glow_amt = clamp(v.glow, 0.0, 1.0);
     if (glow_amt > 0.0) {
         let pulse = 0.62 + 0.38 * sin(t * 2.5133 + length(v.world.xy) * 9.0);
-        col += numbers.liquid.glow.rgb * glow_amt * pulse * (1.15 - 0.55 * edge) * 1.5 * (1.0 + 1.8 * numbers.hour.sky.w);
+        col += numbers.liquid.glow.rgb * glow_amt * pulse * (1.15 - 0.55 * edge) * 0.55 * (1.0 + 0.9 * numbers.hour.sky.w);
     }
     return col;
 }
