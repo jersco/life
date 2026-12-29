@@ -227,19 +227,24 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     let high = f32((v.what.w >> 18u) & 63u) / 8.0;
     var c = vec3<f32>(0.0);
     var open = 0.0;
+    let burning = ((v.what.w >> 25u) & 1u) != 0u;
     if (stone) {
         let red = f32(v.what.x) + 0.5 >= numbers.sheet.x;
         // The colour its own pale stone has from afar, warmer and cooler from block to block; old mortar between.
+        // A face broken by blows is fresh pale stone, brighter than the weathered outside.
         c = as_light(textureSampleLevel(stuff, door_round, vec2<f32>(0.5), select(0u, u32(numbers.sheet.x + 0.5), red), 9.0).rgb) * v.tint.rgb;
         c *= mix(vec3<f32>(1.02, 0.96, 0.88), vec3<f32>(0.92, 0.97, 1.02), own_) * (0.62 + 0.50 * fract(own_ * 7.7)) * (0.60 + 0.50 * broad + 0.40 * fine);
-        c *= mix(0.42, 1.0, joint);
+        c *= mix(select(0.42, 0.58, burning), 1.0, joint);
+        c *= select(1.15, 1.0, burning);
         // A side is darkest at its foot, where it meets the next block.
         open = select(mix(0.42, 0.78, smoothstep(0.0, 0.8, f.z)), 0.92, n.z > 0.5);
+        if (!burning) { open = max(open, 0.62); }
         n = normalize(n + bent * 0.85 + 0.30 * (vec3<f32>(fract(own_ * 13.0), fract(own_ * 29.0), 0.5) - 0.5));
     } else {
         let fibre = lumps(hit * vec3<f32>(60.0, 60.0, 6.0));
-        c = vec3<f32>(0.115, 0.078, 0.048) * (0.45 + 1.1 * fibre) * (0.9 + 0.2 * own_);
-        open = 0.55;
+        // Raw timber inside a blow-break is pale; burnt timber is near black.
+        c = select(vec3<f32>(0.52, 0.40, 0.26) * (0.75 + 0.55 * fibre) * (0.9 + 0.2 * own_), vec3<f32>(0.115, 0.078, 0.048) * (0.45 + 1.1 * fibre) * (0.9 + 0.2 * own_), burning);
+        open = select(0.8, 0.55, burning);
         n = normalize(eye * vec3<f32>(1.0, 1.0, 0.4) + vec3<f32>(fibre - 0.5, own_ - 0.5, 0.0) * 1.4);
     }
     let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
