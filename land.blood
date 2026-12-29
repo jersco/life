@@ -20,11 +20,13 @@ pub struct Packed {
     pending: Vec<u64> = []
     /// Who walks where in it, as it was said last (`Packed.says`).
     said: Vec<u8> = []
+    /// And when that was, on the clock of `Layer.at`: what has changed since then is only the time.
+    said_at: Option<f64> = .None
 }
 
 /// Says once who walks where in `world`, for every draw until its walks change: a layer that is `said` takes it from here. Of
 /// some hundred people it is the dearest part of a draw.
-pub fn Packed.says(mut p: Packed, world: life.World, sheet: life.Sheet) { p.said = life.note_of(world, sheet.px, 0.0, 0.0, sheet.strides) }
+pub fn Packed.says(mut p: Packed, world: life.World, sheet: life.Sheet, at: Option<f64> = .None) { p.said_at = at; p.said = life.note_of(world, sheet.px, 0.0, 0.0, sheet.strides) }
 
 pub struct Plot {
     /// What the app made it of; and where its sprites begin in the world, by which those below are counted.
@@ -687,9 +689,11 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     }
 
     if show.ahead { draws.append_move(life.ahead(ground, sheet, packed, models, show, numbers, shine)) }
+    // What was said once goes by the clock it was said at, however often the map has been made since.
+    let begun: Vec<f64> = [if l.said && packed.said.len() > 0u64 { packed.said_at ?? l.at } else { l.at } for l in show.layers]
     let note: Vec<u8> = []
     for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, glares, seen.to_bits(), chunks, fallen, borne.len().to_u32()] { note.push_u32_le(x) }
-    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), if show.layers[i].sheet.source == sheet.source { 1u32 } else { 0u32 }, (show.layers[i].at.to_bits() & 0xFFFFFFFFu64).to_u32(), (show.layers[i].at.to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
+    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), if show.layers[i].sheet.source == sheet.source { 1u32 } else { 0u32 }, (begun[i].to_bits() & 0xFFFFFFFFu64).to_u32(), (begun[i].to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
     if walk { for j in 0..bodies.len() { for x in [if bodies[j] != NONE { bodies[j] } else { others[j] }, under[j], faded[j]] { note.push_u32_le(x) } } }
     for b in borne { for x in [b.cut, b.shape, b.whole, b.faded] { note.push_u32_le(x) } }
     note.append_copy(cast)
