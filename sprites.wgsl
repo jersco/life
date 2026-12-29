@@ -109,8 +109,10 @@ fn vs(s: Sprite, @builtin(vertex_index) i: u32) -> Varying {
     var at = on_screen(s.place.xy) + spot * door.zoom;
     if (lies) { at = on_screen(s.place.xy + spot); }
     at.y -= s.place.z * door.zoom;
-    // A mark is under the feet of whoever stands in it; a wide one a little higher, for no ground is quite even.
-    let over_ground = select(90.0, 8.0 + 0.06 * rect.z, (s.flags & 2u) != 0u);
+    // A mark is under the feet of whoever stands in it; a wide one a little higher, for no ground is quite even. What else lies
+    // there is the higher the farther it reaches from its foot, as the land may rise until there: were it that high all over, the
+    // shadow behind a wall would be seen through the wall.
+    let over_ground = select(min(12.0 + 0.6 * length(spot * vec2<f32>(1.0, 2.0)), 90.0), 8.0 + 0.06 * rect.z, (s.flags & 2u) != 0u);
     var deep = how_deep(s.place.xy + spot, s.place.z + over_ground + 3.0 * s.place.w);
     // Upright, and no part of it before its foot under the ground.
     if (!lies) { deep = how_deep(s.place.xy, s.place.z - spot.y + 3.0 * s.place.w + 4.0 * max(rect.y + rect.w, 0.0)); }
