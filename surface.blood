@@ -343,9 +343,9 @@ fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32, paints: Vec<life.Paint>
             data.push_u32_le((std.num.clamp<f32>(p.lift * 64.0, -32000.0, 32000.0).to_i32() + 65536).to_u32() & 0xFFFFu32)
         }
     }
-    let place: Vec<u8> = []
+    let place: Vec<u8> = Vec.with_capacity<u8>(life.record_size<life.PieceRec>(.None))
     // A texture repeats, so only where in it the first place falls matters.
-    for x in [x0, y0, step, fine, u0 - std.f32.floor(u0), v0 - std.f32.floor(v0), coarser.to_f32(), 0.0f32] { place.push_u32_le(x.to_bits()) }
+    life.Record.put(life.PieceRec { at: life.four(x0, y0, step, fine), first: life.four(u0 - std.f32.floor(u0), v0 - std.f32.floor(v0), coarser.to_f32(), 0.0f32) }, mut place)
     .Some(life.Piece { id, place: ui.Kept.of(place.view_of()), points: ui.Kept.of(data.view_of()), solid: ui.Kept.of(solid.view_of()), rest: ui.Kept.of(rest.view_of()), by })
 }
 
@@ -398,8 +398,8 @@ fn pack_mixed(m: life.Mixed, coarser: u32) -> Option<(ui.Kept, ui.Kept, ui.Kept)
         t += 3u64
     }
     if corners.len() == 0u64 { return .None }
-    let place: Vec<u8> = []
+    let place: Vec<u8> = Vec.with_capacity<u8>(life.record_size<life.PieceRec>(.None))
     // With textures that repeat a different number of times to a place only the whole of it says where one begins.
-    for x in [x0, y0, step, fine, u0, v0, coarser.to_f32(), 0.0f32] { place.push_u32_le(x.to_bits()) }
+    life.Record.put(life.PieceRec { at: life.four(x0, y0, step, fine), first: life.four(u0, v0, coarser.to_f32(), 0.0f32) }, mut place)
     .Some((ui.Kept.of(place.view_of()), ui.Kept.of(data.view_of()), ui.Kept.of(corners.view_of())))
 }

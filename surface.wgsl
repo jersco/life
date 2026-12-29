@@ -1,9 +1,6 @@
 // One piece of a surface: its triangles. `scripts/shaders.mjs` of Vein puts its door prelude in front and writes
 // shaders.gen.blood.
-struct Piece {
-    @location(0) at: vec4<f32>,  // where its points count from in the world, their step, the step of their texture places
-    @location(1) first: vec4<f32>,  // where in the texture its places count from; how coarse it is
-}
+#include "records.part.wgsl"
 
 struct Corner {
     @location(2) place: vec4<u32>,  // u16: x and y, and across and down the texture, in steps

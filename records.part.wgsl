@@ -62,3 +62,7 @@ struct Sprite {
     @location(3) tint: vec4<f32>, // unorm8
     @location(4) flags: u32, // 1 gives its own light, 2 is a mark (`marked`; which one is in the upper half), 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a shadow, 64 shines by night alone, 128 lies on the ground; bits 8 to 15: how high the sun must stand to be seen from there; the upper half: how far it is turned (65535: the one tree of a far wood; 65534: a small thing beside it)
 };
+struct Piece {
+    @location(0) at: vec4<f32>, // where its points count from in the world, their step, the step of their texture places
+    @location(1) first: vec4<f32>, // where in the texture its places count from; how coarse it is
+};

@@ -2,10 +2,7 @@
 // layers on it, light and all; here a pixel asks each layer only how far it covers and what colour it is, from the topmost down
 // until nothing under it shows, and is lit once. The lowest layer covers everything: such a piece is solid, and hides what is
 // under it. `surface.wgsl` paints water and what has no sky.
-struct Piece {
-    @location(0) at: vec4<f32>,  // where its points count from in the world, their step, the step of their texture places
-    @location(1) first: vec4<f32>,  // where in the texture its places count from; how coarse it is
-}
+#include "records.part.wgsl"
 
 struct Corner {
     @location(2) place: vec4<u32>,  // u16: x and y, and across and down the texture, in steps

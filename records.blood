@@ -188,7 +188,8 @@ fn records_part() -> str {
     let solid: Option<life.SolidRec> = .None
     let standing: Option<life.StandingRec> = .None
     let sprite: Option<life.SpriteRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}"
+    let piece: Option<life.PieceRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}${life.Record.decl(piece)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -331,4 +332,13 @@ struct SpriteRec {
     tint: [u8; 4]
     /// 1 gives its own light, 2 is a mark (`marked`; which one is in the upper half), 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a shadow, 64 shines by night alone, 128 lies on the ground; bits 8 to 15: how high the sun must stand to be seen from there; the upper half: how far it is turned (65535: the one tree of a far wood; 65534: a small thing beside it)
     flags: u32
+}
+
+/// One piece of a surface: where its points count from, as `surface.wgsl` and `mixed.wgsl` have it.
+@derive(Copy, life.Record)
+struct PieceRec {
+    /// where its points count from in the world, their step, the step of their texture places
+    at: simd<f32, 4>
+    /// where in the texture its places count from; how coarse it is
+    first: simd<f32, 4>
 }
