@@ -364,7 +364,7 @@ fn Veil.band(v: Veil, b: u64) -> [u8] {
 /// `life.clouds` takes: the veil reads it three times, for what bends the mist, its billows and its wisps. `next` is the
 /// light a second from now, as `Show.next`. It takes no taps.
 pub fn veil<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, veil: life.Veil, wide: f32, high: f32, camera: ui.Zoom,
-    light: life.Sky, noise: str = "asset:clouds.webp", side: u32 = 1024u32, next: Option<life.Sky> = .None) {
+    light: life.Sky, noise: str = "asset:clouds.webp", side: u32 = 1024u32, next: Option<life.Sky> = .None, rate: u32 = 30u32) {
     let numbers = life.veil_numbers(veil, light)
     let draws: Vec<ui.Draw> = []
     for band in 0..veil.fresh.len() {
@@ -374,7 +374,7 @@ pub fn veil<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, veil: life.Veil, wide
         })
     }
     if next is .Some(later) { life.goes_on(mut draws, light, later) }
-    let _ = ui.View.door(mut v, key, b, ui.Door { draws, camera: .Some(camera), wide, high: high * life.DEEP, moving: 30u32, taps: false, coarser: true, dots: 1.0, holds: true })
+    let _ = ui.View.door(mut v, key, b, ui.Door { draws, camera: .Some(camera), wide, high: high * life.DEEP, moving: rate, taps: false, coarser: true, dots: 1.0, holds: true })
 }
 
 /// Called from the app's `fn frame`: eases the veil to `clock` and sends what changed of it to the screen.

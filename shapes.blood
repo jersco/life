@@ -10,6 +10,8 @@ pub struct Shapes {
     names: Vec<str> = []
     /// From how large on each of its files is drawn but the last: `Shapes.levels`.
     from: Vec<Vec<f32>> = []
+    /// What a finger takes for it: `Shapes.outline`.
+    outlines: Vec<Option<life.Outline>> = []
     /// One of a shape's own units is as long as a tile of the ground: that many points of the world from corner to corner.
     pub tile: f32 = 48.0
     /// Shaders of your own for them: one that leaves no pixel out, and one that cuts them open and fades them. They are given

@@ -1,0 +1,90 @@
+/// What a finger or a pointer is on: people by a little more than their body, pictures by their box, and a shape by its own
+/// outline as the eye has it, however the ground or the shape itself is turned.
+namespace life
+
+/// How tall a shape is, square by square over the ground it covers, for a finger on it: `Shapes.outline`. The ground beside
+/// a tower or behind a roof is then the ground's.
+pub struct Outline {
+    /// The ground it covers, in the shape's own units: from its least corner, that far each way.
+    pub x: f32
+    pub z: f32
+    pub wide: f32
+    pub deep: f32
+    /// So many squares each way.
+    pub across: u32
+    /// For each square, along x first, two bytes: from how high on something is there and up to where, in 32nds of a unit; and 0, 0
+    /// where nothing is.
+    pub squares: Vec<u8>
+}
+
+/// How well something is hit. What the pointer is on goes before what it is only beside.
+@derive(Copy, Eq)
+pub enum Under { No, Beside, On }
+
+/// Whether this is meant rather than what was found so far, which stands nearer the eye or not.
+pub fn Under.before(u: Under, found: Under, nearer: bool) -> bool {
+    match u { .No => false, .Beside => found == .No || found == .Beside && nearer, .On => found != .On || nearer }
+}
+
+/// How far beside something small a finger still means it, in points of the land; and up to how many units across it is small.
+priv const BESIDE_IT: f32 = 4.0
+priv const SMALL: f32 = 1.6
+/// How much of a unit of height is one of the screen's across the land (`shapes.part.wgsl`).
+priv const UPRIGHT: f32 = 0.612375
+
+/// The outline of the shape in `file`, which was given before.
+pub fn Shapes.outline(mut s: Shapes, file: str, of: Outline) {
+    while s.outlines.len() < s.names.len() { s.outlines.push(.None) }
+    for i in 0..s.names.len() { if s.names[i] == file { s.outlines[i] = .Some(of.clone()) } }
+}
+
+/// Whether the point `x` to the right of the foot of `s` and `y` below it, as the screen has it, is on it, on ground turned
+/// as `r` says. `px` is the size of the sheet's pixels.
+@budget(max_heap_allocs: 0)
+pub fn Shapes.under(shapes: Shapes, s: life.Sprite, px: f32, r: life.Round, x: f32, y: f32) -> Under {
+    if s.cut.w == 0u16 { return .No }
+    if s.cut.figure == 0u8 && shapes.of(s.cut) is .Some(n) {
+        // Its cloth and its windows are on the shape itself.
+        if n == life.CLOTH || n == life.WINDOWS { return .No }
+        let i = (n % life.RED).to_u64()
+        if i < shapes.outlines.len() && shapes.outlines[i] is .Some(o) { return o.under(s, shapes.tile * s.size, r, x, y) }
+    }
+    if life.holds(s, px, x, y) { .On } else { .No }
+}
+
+priv fn Outline.under(o: Outline, s: life.Sprite, unit: f32, r: life.Round, x: f32, y: f32) -> Under {
+    // Nowhere near it, for nearly all there are.
+    let far = std.num.max<f32>(std.f32.abs(o.x), std.f32.abs(o.x + o.wide)) + std.num.max<f32>(std.f32.abs(o.z), std.f32.abs(o.z + o.deep))
+    if std.f32.abs(x) > far * unit * 0.75 + BESIDE_IT || y > far * unit * 0.5 + BESIDE_IT || y < 0.0 - (far * 0.5 + 8.0 * UPRIGHT) * unit - BESIDE_IT { return .No }
+    let turns = std.f32.floor(s.turn * 4.0 + 0.5)
+    let quarters = if s.sways { 0.0f32 } else { turns - 4.0 * std.f32.floor(turns / 4.0) }
+    if o.meets(quarters, unit, r, x, y) { return .On }
+    if std.num.max<f32>(o.wide, o.deep) > SMALL { return .No }
+    for (a, b) in [(BESIDE_IT, 0.0f32), (0.0 - BESIDE_IT, 0.0), (0.0, BESIDE_IT), (0.0, 0.0 - BESIDE_IT)] { if o.meets(quarters, unit, r, x + a, y + b) { return .Beside } }
+    .No
+}
+
+/// Whether what the eye looks along at that point goes through it: over the ground from where it would meet that, and higher
+/// the nearer it comes.
+priv fn Outline.meets(o: Outline, quarters: f32, unit: f32, r: life.Round, x: f32, y: f32) -> bool {
+    let top = 0u8
+    for k in 0..o.squares.len() / 2u64 { top = std.num.max<u8>(top, o.squares[k * 2u64 + 1u64]) }
+    let n = o.across.to_f32()
+    // No step goes past half a square.
+    let step = std.num.max<f32>(std.num.min<f32>(o.wide, o.deep) / n * 0.28, 0.02)
+    let high = top.to_f32() / 32.0
+    while high >= 0.0 {
+        let (gx, gy) = r.back(x, y + high * UPRIGHT * unit)
+        let (a, b) = ((gx + 2.0 * gy) / unit, (2.0 * gy - gx) / unit)
+        // Turned back as it is built.
+        let (px, pz) = if quarters < 0.5 { (a, b) } else if quarters < 1.5 { (0.0 - b, a) } else if quarters < 2.5 { (0.0 - a, 0.0 - b) } else { (b, 0.0 - a) }
+        let (i, j) = (std.f32.floor((px - o.x) / o.wide * n), std.f32.floor((pz - o.z) / o.deep * n))
+        if i >= 0.0 && j >= 0.0 && i < n && j < n {
+            let k = (j.to_u64() * o.across.to_u64() + i.to_u64()) * 2u64
+            let (from, to) = (o.squares[k].to_f32() / 32.0, o.squares[k + 1u64].to_f32() / 32.0)
+            if to > 0.0 && high <= to && high >= from { return true }
+        }
+        high -= step
+    }
+    false
+}

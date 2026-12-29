@@ -688,11 +688,11 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         back += 1u64
         let i = count - back
         if !show.layers[i].hears { continue }
-        let on = life.tapped(show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, gone(show.layers[i].at, clock, 0.0))
+        let on = life.tapped(packed.shapes, show.layers[i].world, show.layers[i].world, show.layers[i].sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, gone(show.layers[i].at, clock, 0.0))
         if on.sprite is .Some(_) || on.walk is .Some(_) { on.layer = .Some(i); on.view = view; on.mods = t.mods; return life.Seen { view, tap: .Some(on) } }
     }
     let nobody = life.World { wide: world.wide, high: world.high }
-    let tap = if count > 0u64 { life.tapped(world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, gone(show.layers[0u64].at, clock, 0.0)) } else { life.tapped(world, nobody, sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, 0.0) }
+    let tap = if count > 0u64 { life.tapped(packed.shapes, world, show.layers[0u64].world, sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, gone(show.layers[0u64].at, clock, 0.0)) } else { life.tapped(packed.shapes, world, nobody, sheet.px, t.x, t.y / life.DEEP, clock, camera.turn.x, 0.0) }
     tap.view = view
     tap.mods = t.mods
     life.Seen { view, tap: .Some(tap) }

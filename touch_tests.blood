@@ -1,0 +1,29 @@
+namespace life
+
+/// A tower: one square of two by two, four high, on ground of two by two squares.
+priv fn tower() -> life.Shapes {
+    let s = life.Shapes.new("asset:none.webp", 8u32, 1u32, 1u32, 1u32)
+    s.shape(life.Cut { x: 8u16, y: 8u16, w: 100u16, h: 200u16, foot_x: 50i16, foot_y: 180i16 }, "tower")
+    s.outline("tower", life.Outline { x: -1.0, z: -1.0, wide: 2.0, deep: 2.0, across: 2u32, squares: [0u8, 128u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8].to_vec() })
+    s.done()
+    s
+}
+
+test "a finger beside a tower is on the ground, and on it when it turns that way" {
+    let s = tower()
+    let one = life.Sprite { cut: life.Cut { x: 8u16, y: 8u16, w: 100u16, h: 200u16, foot_x: 50i16, foot_y: 180i16 }, x: 0.0, y: 0.0 }
+    let straight = life.Round.of(0.0)
+    // It stands behind its foot; beside its foot, and as far before it, is nothing.
+    assert s.under(one, 1.0, straight, 0.0, -60.0) == .On
+    assert s.under(one, 1.0, straight, 40.0, -60.0) == .No
+    assert s.under(one, 1.0, straight, 0.0, 12.0) == .No
+    assert s.under(one, 1.0, straight, 0.0, -170.0) == .No
+    // By half a turn it stands before it; by a quarter to one side.
+    assert s.under(one, 1.0, life.Round.of(180.0), 0.0, 12.0) == .On
+    assert s.under(life.Sprite { turn: 0.5, ..one }, 1.0, straight, 0.0, 12.0) == .On
+    assert s.under(life.Sprite { turn: 0.25, ..one }, 1.0, straight, 0.0, 12.0) == .No
+}
+
+test "what the finger is on goes before what it is beside, however near that stands" {
+    assert life.Under.On.before(.Beside, false) && !life.Under.Beside.before(.On, true) && life.Under.Beside.before(.No, false)
+}
