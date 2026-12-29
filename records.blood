@@ -111,8 +111,8 @@ fn record_decl_text(s: std.meta.Schema) -> str {
     let text = "struct $name {\n"
     let at = 0u64
     for f in s.fields() {
-        let (wtype, format, _) = life.record_field(s, f.clone())
-        let (said, doc) = life.at_location(life.one_line(f.doc.clone()))
+        let (wtype, format, _) = life.record_field(s, f)
+        let (said, doc) = life.at_location(life.one_line(f.doc))
         let loc = match said { .Some(n) => n, .None => at }
         at = loc + 1u64
         let note = if format != "" && doc.starts_with(format) { " // $doc" } else if format != "" && doc != "" { " // $format: $doc" } else if format != "" { " // $format" } else if doc != "" { " // $doc" } else { "" }
@@ -148,7 +148,7 @@ fn record_elem(s: std.meta.Schema, f: std.meta.Field) -> (u64, u64) {
 fn record_bytes(s: std.meta.Schema) -> u64 {
     let size = 0u64
     for f in s.fields() {
-        let (one, count) = life.record_elem(s, f.clone())
+        let (one, count) = life.record_elem(s, f)
         if one == 0u64 { return 0u64 }
         size = (size + one - 1u64) / one * one + one * count
     }
@@ -163,17 +163,17 @@ fn derive_record(s: std.meta.Schema) -> std.meta.DerivePlan {
         let (v, out) = (std.meta.param(mut b, 0u32), std.meta.param(mut b, 1u32))
         let steps: Vec<std.meta.Expr> = []
         for f in s.fields() {
-            let (_, _, helper) = life.record_field(s, f.clone())
+            let (_, _, helper) = life.record_field(s, f)
             if helper == "" { return std.meta.DerivePlan.Refuse { field: f.name.clone(), reason: "a record's field is ${f.name}, which is not f32, u32, a vec of f32, four u16, four bytes, or two i16" } }
             let put = std.meta.declared_use(s, helper)?
-            let args: Vec<std.meta.CallArg> = [std.meta.read_arg(std.meta.field_expr(mut b, v, f.name.clone())), std.meta.inout_arg(out)]
+            let args: Vec<std.meta.CallArg> = [std.meta.read_arg(std.meta.field_expr(mut b, v, f.name)), std.meta.inout_arg(out)]
             steps.push(std.meta.fn_call(mut b, put, args))
         }
         let body = std.meta.block_stmts(mut b, steps)
         let text = life.record_decl_text(s)
         let decl_body = std.meta.str_lit(mut b, text)
         let size_body = std.meta.uint_lit(mut b, life.record_bytes(s))
-        std.meta.emit(b, [std.meta.ImplFn { name: "put".clone(), overflow: std.meta.OverflowMode.Default, body }, std.meta.ImplFn { name: "decl".clone(), overflow: std.meta.OverflowMode.Default, body: decl_body }, std.meta.ImplFn { name: "size".clone(), overflow: std.meta.OverflowMode.Default, body: size_body }])
+        std.meta.emit(b, [std.meta.ImplFn { name: "put", overflow: std.meta.OverflowMode.Default, body }, std.meta.ImplFn { name: "decl", overflow: std.meta.OverflowMode.Default, body: decl_body }, std.meta.ImplFn { name: "size", overflow: std.meta.OverflowMode.Default, body: size_body }])
     } catch {
         std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
     }
