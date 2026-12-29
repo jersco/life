@@ -20,6 +20,7 @@ struct Out {
     @location(4) there: vec2<f32>,  // how much of him is there; 1 for his shadow
 }
 
+#include "life/records.part.wgsl"
 #include "life/bones.part.wgsl"
 
 const HIP: i32 = 0; const CHEST: i32 = 1; const HEAD: i32 = 2;

@@ -42,6 +42,9 @@ fn color8(c: ui.Color) -> [u8; 4] { [life.byte4(c.r), life.byte4(c.g), life.byte
 
 fn two(a: f32, b: f32) -> simd<f32, 2> { std.simd.f32x2.from_array([a, b]) }
 
+/// A word's four bytes, least first: what a field of `unorm8` is filled with where the bytes already stand in a word.
+fn word8(w: u32) -> [u8; 4] { [(w & 255u32).to_u8(), ((w >> 8u32) & 255u32).to_u8(), ((w >> 16u32) & 255u32).to_u8(), ((w >> 24u32) & 255u32).to_u8()] }
+
 /// The first line of a comment: a WGSL comment is one line.
 fn one_line(doc: str) -> str {
     let i = 0u64
@@ -190,7 +193,8 @@ fn records_part() -> str {
     let sprite: Option<life.SpriteRec> = .None
     let piece: Option<life.PieceRec> = .None
     let cover: Option<life.CoverRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}${life.Record.decl(piece)}${life.Record.decl(cover)}"
+    let figure: Option<life.FigureRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}${life.Record.decl(piece)}${life.Record.decl(cover)}${life.Record.decl(figure)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -365,3 +369,18 @@ struct CoverRec {
 /// corner in place (`veil.blood`) counts from here, and records_tests.blood holds it to the packing.
 const COVER_CORNERS: u64 = 4u64
 const COVER_CORNER: u64 = 4u64
+
+/// A body with bones: one figure, as `bones.part.wgsl` has it. Its shape's corners take locations 3 to 6.
+@derive(Copy, life.Record)
+struct FigureRec {
+    /// the foot's place, points to a metre, which way it looks (0 to the viewer, turning to the right)
+    at: simd<f32, 4>
+    /// what it does, how far through it is, how much its cloth streams, which of many
+    how: simd<f32, 4>
+    /// unorm8: multiplied into it, and how much of it is there; with 0 it is its own shadow
+    tint: [u8; 4]
+    /// @7 what it did before: that, how far, how much; and how much of it is gone (over 1: also in the cloth)
+    from_: simd<f32, 4>
+    /// @8 how far above its place on the ground it stands
+    lift: simd<f32, 2>
+}

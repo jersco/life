@@ -74,3 +74,10 @@ struct Cover {
     @location(4) c01: vec4<f32>, // unorm8: the corner one down
     @location(5) c11: vec4<f32>, // unorm8: the corner across and down
 };
+struct Figure {
+    @location(0) at: vec4<f32>, // the foot's place, points to a metre, which way it looks (0 to the viewer, turning to the right)
+    @location(1) how: vec4<f32>, // what it does, how far through it is, how much its cloth streams, which of many
+    @location(2) tint: vec4<f32>, // unorm8: multiplied into it, and how much of it is there; with 0 it is its own shadow
+    @location(7) from_: vec4<f32>, // what it did before: that, how far, how much; and how much of it is gone (over 1: also in the cloth)
+    @location(8) lift: vec2<f32>, // how far above its place on the ground it stands
+};
