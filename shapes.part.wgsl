@@ -68,7 +68,8 @@ fn shake_angle(age: f32) -> f32 {
 fn undone(s: Standing) -> vec2<f32> {
     let was = s.more.z % 256.0 / 100.0;
     let is_ = floor(s.more.z / 256.0) / 100.0;
-    let age = select(1000.0, max(door.time - s.when.x, 0.0), door.time > 0.0);
+    var age = select(1000.0, max(door.time - s.when.x, 0.0), door.time > 0.0);
+    if (door.time - s.when.x < -1800.0) { age += 3600.0; }
     let t = clamp(age / max(s.when.y, 0.01), 0.0, 1.0);
     if (is_ > 1.0) { return vec2<f32>(min(was, 1.0), 1.0 - t); }
     return vec2<f32>(was + (is_ - was) * t, 1.0);
