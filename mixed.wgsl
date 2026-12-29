@@ -192,8 +192,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let round = numbers.hour.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.hour.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
     // What lamps throw on snow is pressed down softly as it grows (as in `mooded`): pools stay warm and
     // graded, and between them the snow is the cold sky's. Unsnowed ground takes its lamp light as before.
-    let lamp_use = v.lamp / (1.0 + snow * dot(v.lamp, vec3<f32>(0.25, 0.60, 0.15)) * 3.2);
-    var light = own * (bright + round + lamp_use);
+    let lamp_lum = dot(v.lamp, vec3<f32>(0.25, 0.60, 0.15));
+    let lamp_use = v.lamp / (1.0 + snow * lamp_lum * 3.2) * mix(vec3<f32>(1.0), vec3<f32>(1.25, 0.85, 0.60), snow);
+    var light = own * (bright + round + lamp_use) / (1.0 + snow * lamp_lum * 0.7);
     if (numbers.hour.mood.x > 0.0) {
         // From afar the relief is finer than a pixel.
         let which = u32(top.x + 0.5);

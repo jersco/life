@@ -137,12 +137,15 @@ fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: 
         glint = g.glint;
     }
     // Snow takes lamp light softly: many lamps over a bright sheet would blow it to white, so what falls
-    // on snow is pressed down as it grows, and pools keep their falloff, their colour and their shadows.
-    on = on / (1.0 + snow * dot(on, vec3<f32>(0.25, 0.60, 0.15)) * 3.2);
+    // on snow is pressed down as it grows, warmed, and what falls in all on snowy ground where lamps are
+    // strong is pressed down with it; pools keep their falloff, their colour and their shadows.
+    let lamp_lum = dot(on, vec3<f32>(0.25, 0.60, 0.15));
+    on = on / (1.0 + snow * lamp_lum * 3.2) * mix(vec3<f32>(1.0), vec3<f32>(1.25, 0.85, 0.60), snow);
+    let pool_dim = 1.0 / (1.0 + snow * lamp_lum * 0.7);
     let eye = to_eye();
     let moon = pow(max(dot(face, normalize(to_sun() + eye)), 0.0), 48.0) * sun_;
     let away = 1.0 - max(dot(face, eye), 0.0);
-    return own * mix(mix(1.0, WET_DARK, wet), 0.30, pool) * (day + on) + glint * gleam + (numbers.hour.sun.rgb * moon * 0.9 + numbers.hour.sky.rgb * (0.10 + away * away)) * (0.04 + 0.36 * wet + 0.6 * pool);
+    return (own * mix(mix(1.0, WET_DARK, wet), 0.30, pool) * (day + on) + glint * gleam + (numbers.hour.sun.rgb * moon * 0.9 + numbers.hour.sky.rgb * (0.10 + away * away)) * (0.04 + 0.36 * wet + 0.6 * pool)) * pool_dim;
 }
 
 // The colour of a wall, painted as it faces the eye, or its texture would run down it in streaks: from both ways along the
