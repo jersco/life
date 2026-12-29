@@ -3,14 +3,7 @@
 // bent by a third; where it gives way it tears into curling wisps, lit on the side of the light, and casts a little
 // shadow on the ground beneath. Those who walk push it aside. What is known but not watched now is left a little darker,
 // colder and less saturated, with thin wisps creeping back over it.
-struct Cover {
-    @location(0) x: u32,   // u16: the quad's place across the grid
-    @location(1) y: u32,   // u16: its place down it
-    @location(2) c00: vec4<f32>, // unorm8: how known the corner is, how watched, and which way it is pushed, 0.5 for none
-    @location(3) c10: vec4<f32>, // unorm8: the corner one across
-    @location(4) c01: vec4<f32>, // unorm8: the corner one down
-    @location(5) c11: vec4<f32>, // unorm8: the corner across and down
-}
+#include "records.part.wgsl"
 
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: VeilNumbers;

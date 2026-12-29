@@ -66,3 +66,11 @@ struct Piece {
     @location(0) at: vec4<f32>, // where its points count from in the world, their step, the step of their texture places
     @location(1) first: vec4<f32>, // where in the texture its places count from; how coarse it is
 };
+struct Cover {
+    @location(0) x: u32, // u16: the quad's place across the grid
+    @location(1) y: u32, // u16: its place down it
+    @location(2) c00: vec4<f32>, // unorm8: how known the corner is, how watched, and which way it is pushed, 0.5 for none
+    @location(3) c10: vec4<f32>, // unorm8: the corner one across
+    @location(4) c01: vec4<f32>, // unorm8: the corner one down
+    @location(5) c11: vec4<f32>, // unorm8: the corner across and down
+};

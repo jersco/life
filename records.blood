@@ -189,7 +189,8 @@ fn records_part() -> str {
     let standing: Option<life.StandingRec> = .None
     let sprite: Option<life.SpriteRec> = .None
     let piece: Option<life.PieceRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}${life.Record.decl(piece)}"
+    let cover: Option<life.CoverRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}${life.Record.decl(piece)}${life.Record.decl(cover)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -342,3 +343,25 @@ struct PieceRec {
     /// where in the texture its places count from; how coarse it is
     first: simd<f32, 4>
 }
+
+/// One quad of the veil, as `veil.wgsl` has it (`Cover` there).
+@derive(Copy, life.Record)
+struct CoverRec {
+    /// u16: the quad's place across the grid
+    x: u16
+    /// u16: its place down it
+    y: u16
+    /// unorm8: how known the corner is, how watched, and which way it is pushed, 0.5 for none
+    c00: [u8; 4]
+    /// unorm8: the corner one across
+    c10: [u8; 4]
+    /// unorm8: the corner one down
+    c01: [u8; 4]
+    /// unorm8: the corner across and down
+    c11: [u8; 4]
+}
+
+/// In a Cover record: where its corners begin, after `x` and `y`, and how many bytes one corner is. Who patches a
+/// corner in place (`veil.blood`) counts from here, and records_tests.blood holds it to the packing.
+const COVER_CORNERS: u64 = 4u64
+const COVER_CORNER: u64 = 4u64
