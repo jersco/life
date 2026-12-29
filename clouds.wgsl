@@ -85,7 +85,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         let torn = textureSampleBias(noise, door_round, q / 610.0 + wind * 5.0, 0, 0.0).b - 0.5;
         // Heads that stand high come first as the cover closes, and their rims are torn to wisps.
         let full = v.cover * 1.62 - (1.0 - h.g) * 0.80 + torn * 0.30 * (1.0 - v.cover);
-        let a = smoothstep(0.02, 0.42, full) * smoothstep(0.0, 0.12, v.cover);
+        // From high up a tile is a few pixels, and the rim must thin out over many of them.
+        let a = smoothstep(0.02, mix(0.42, 1.05, far_), full) * smoothstep(0.0, mix(0.12, 0.60, far_), v.cover);
         // Light comes through where it is thin.
         let bright = clamp(h.r + (1.0 - a) * 0.30, 0.0, 1.0);
         // Over a bleak land the bank is of the same lead as all else, and by night the moon does not set it aglow.
