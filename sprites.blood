@@ -979,8 +979,10 @@ priv fn thrown(walk: life.Walk, s: life.Sprite, share: f32) -> life.Sprite {
     }
     if walk.topple != 0.0 {
         // Slowly at first, then faster; it strikes the ground half way through its time and jumps a little.
+        // Toppling is so far from where it stood, about its foot: a gate leaf hinged at its side turns from its
+        // own facing, not from none.
         let t = share / 0.45
-        out.turn = if t < 1.0 { walk.topple * t * t * (0.35 * t + 0.65 * t * t) } else {
+        out.turn = s.turn + if t < 1.0 { walk.topple * t * t * (0.35 * t + 0.65 * t * t) } else {
             let u = std.num.min<f32>((share - 0.45) / 0.16, 1.0)
             walk.topple * (1.0 - 0.26 * u * (1.0 - u))
         }
