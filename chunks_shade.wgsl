@@ -39,7 +39,9 @@ fn vs(s: Chunk, @builtin(vertex_index) i: u32) -> Varying {
     out.position = door_place(out.at.xy);
     out.position.z = clamp(how_deep(flat_, s.at.z) - 1.5 / how_far(), 0.001, 0.999);
     let spread = size.x * size.y / max((size.x - soft) * (size.y - soft), 0.0001);
-    out.dark = (0.86 - 0.26 * numbers.hour.sky.w) / sqrt(max(spread, 1.0));
+    // What the ground closes over leaves no shadow on it.
+    let above = smoothstep(-1.0, 0.0, s.at.w / max(min(half.x, min(half.y, half.z)) * 2.0, 0.001));
+    out.dark = above * (0.86 - 0.26 * numbers.hour.sky.w) / sqrt(max(spread, 1.0));
     return out;
 }
 
