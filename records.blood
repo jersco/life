@@ -187,7 +187,8 @@ fn records_part() -> str {
     let roamer: Option<life.RoamerRec> = .None
     let solid: Option<life.SolidRec> = .None
     let standing: Option<life.StandingRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}"
+    let sprite: Option<life.SpriteRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}${life.Record.decl(standing)}${life.Record.decl(sprite)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -314,4 +315,20 @@ struct StandingRec {
     own: [u8; 4]
     /// 1 in red stone, 2 to 4 it grows (leaves.part.wgsl), and 8 for each quarter it is turned; how it answers: 1 gives, 2 pops up, 3 shakes, 4 comes from as far off as the last two say, 5 falls that way, from when it began, 6 breaks (`undone`)
     more: simd<f32, 4>
+}
+
+/// One thing in the world: a picture cut from the sheet, its shadow, a cloud of dust, or somebody's shadow on the
+/// ground, as `sprites.wgsl` has it.
+@derive(Copy, life.Record)
+struct SpriteRec {
+    /// where on the ground it stands, how far it is lifted, and how much nearer it counts
+    place: simd<f32, 4>
+    /// from there, in points: to its left and top, and how large it is
+    rect: simd<f32, 4>
+    /// u16: from and to, in the sheet's pixels
+    uv: [u16; 4]
+    /// unorm8
+    tint: [u8; 4]
+    /// 1 gives its own light, 2 is a mark (`marked`; which one is in the upper half), 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a shadow, 64 shines by night alone, 128 lies on the ground; bits 8 to 15: how high the sun must stand to be seen from there; the upper half: how far it is turned (65535: the one tree of a far wood; 65534: a small thing beside it)
+    flags: u32
 }

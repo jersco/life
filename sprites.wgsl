@@ -1,14 +1,5 @@
 // One thing in the world: a picture cut from the sheet, its shadow, a cloud of dust, or somebody's shadow on the ground.
-struct Sprite {
-    @location(0) place: vec4<f32>,  // where on the ground it stands, how far it is lifted, and how much nearer it counts
-    @location(1) rect: vec4<f32>,  // from there, in points: to its left and top, and how large it is
-    @location(2) uv: vec4<u32>,  // u16: from and to, in the sheet's pixels
-    @location(3) tint: vec4<f32>,  // unorm8
-    // 1 gives its own light, 2 is a mark (`marked`; which one is in the upper half), 4 sways in the wind, 8 turns about its middle, 16 is a cloud of dust, 32 is a
-    // shadow, 64 shines by night alone, 128 lies on the ground; bits 8 to 15: how high the sun must stand to be seen from
-    // there; the upper half: how far it is turned (65535: the one tree of a far wood; 65534: a small thing beside it).
-    @location(4) flags: u32,
-}
+#include "records.part.wgsl"
 
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: LandNumbers;

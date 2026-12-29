@@ -887,8 +887,5 @@ priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now
 
 /// The soft shadow of a figure `size` points of the world to a metre.
 priv fn under_foot(mut out: Vec<u8>, x: f32, y: f32, lift: f32, size: f32, there: f32) {
-    for n in [x, y, lift, 0.0f32, 0.0 - 0.55 * size, 0.0 - 1.9 * size, 1.1 * size, 1.9 * size] { out.push_u32_le(n.to_bits()) }
-    for _ in 0..2u64 { out.push_u32_le(0u32) }
-    out.push_u32_le(life.bytes_of_color(ui.Color { r: 1.0, g: 1.0, b: 1.0, a: there }))
-    out.push_u32_le(DUSTY | LIES)
+    life.Record.put(life.SpriteRec { place: life.four(x, y, lift, 0.0), rect: life.four(0.0 - 0.55 * size, 0.0 - 1.9 * size, 1.1 * size, 1.9 * size), uv: [0u16, 0u16, 0u16, 0u16], tint: life.color8(ui.Color { r: 1.0, g: 1.0, b: 1.0, a: there }), flags: DUSTY | LIES }, mut out)
 }
