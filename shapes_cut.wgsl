@@ -250,20 +250,29 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     return shone(u, c, c, n, open, sun_, a);
 }
 
-// What is broken is dark along its edges, and what is of wood glows there where much of it is gone; its insides are dark.
+// What breaks by blows is fresh where it broke: paler stone and raw timber in the same light, cracked but
+// never black. Only what burns (a glowing break) chars dark along its edges and smoulders; its insides are dark.
 fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
     let gone = f32((v.what.w >> 2u) & 255u) / 100.0;
     let stone = in_blocks(v.what.x);
     let hurt = smoothstep(0.02, 0.45, gone);
     let grime = lumps(v.world * 3.1);
     let edge = 1.0 - smoothstep(0.0, 0.16, left);
-    var k = 1.0 - (select(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt;
+    let burning = ((v.what.w >> 25u) & 1u) != 0u;
+    var k = 1.0;
+    if (burning) {
+        k = 1.0 - (select(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt;
+    } else if (stone) {
+        k = 1.0 + (0.16 * edge + 0.08 * (1.0 - grime)) * hurt;
+    } else {
+        k = 1.0 - (0.05 * edge + 0.10 * grime) * hurt;
+    }
     // Where wood has just split it is pale.
     if (!stone) { k += 0.75 * hurt * (1.0 - smoothstep(0.0, 0.05, left)) * (1.0 - 0.5 * grime); }
-    if (inside) { k *= select(0.42, 0.80, stone); }
+    if (inside) { k *= select(select(0.85, 1.06, stone), select(0.42, 0.80, stone), burning); }
     // Cracks run through what still stands, the more the nearer to where it broke.
     let runs = abs(lumps(v.world * vec3<f32>(3.4, 3.4, 2.1) + 11.0) + 0.22 * lumps(v.world * 13.0) - 0.61);
-    if (stone) { k *= 1.0 - 0.72 * (1.0 - smoothstep(0.006, 0.026, runs)) * smoothstep(0.05, 0.20, gone) * (1.0 - smoothstep(0.25, 0.70, left)); }
+    if (stone) { k *= 1.0 - select(0.38, 0.72, burning) * (1.0 - smoothstep(0.006, 0.026, runs)) * smoothstep(0.05, 0.20, gone) * (1.0 - smoothstep(0.25, 0.70, left)); }
     // The fire eats on in thin lines that creep, not over whole blocks.
     let eats = lumps(v.world * 7.7 + vec3<f32>(0.0, 0.0, -door.time * 0.16));
     let line = 1.0 - smoothstep(0.0, 0.055, abs(eats - 0.5));
