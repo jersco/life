@@ -1,0 +1,158 @@
+/// The bytes given for each thing drawn (vertex attributes), said here and nowhere else. The WGSL of them,
+/// `records.part.wgsl`, is made from these structs (records_tests.blood), and `life.Record.put` pushes the bytes of one
+/// in the order in which its fields are declared: so a shader and what fills its records cannot come apart.
+///
+/// One field is one `@location`, in the order of the bytes. A field that is not at the next location begins its
+/// comment with `@n` (not carried into the WGSL), for the locations the shape beside it takes. A record's name in
+/// WGSL is its Blood name without a trailing `Rec`. The first word of a field's comment may name how its bytes are
+/// packed (`u16`, `unorm8`, `unorm16`, `u8`, `i16`), for what WGSL cannot say in a type; the shader then reads it as
+/// that (see Vein's `shaders`).
+namespace life
+
+/// What can be told to a shader as one record: `derive` has it push its fields one after another, as they are declared,
+/// and write its WGSL struct with `@location`s and those comments.
+@deriver(life.derive_record, uses: [life.put_f32, life.put_f32x2, life.put_f32x4, life.put_u32, life.put_u16, life.put_u8, life.put_f32s3, life.put_u16s, life.put_u8s, life.put_i16s, life.put_u32s])
+trait Record {
+    fn put(v: Self, mut out: Vec<u8>)
+    fn decl(probe: Option<Self>) -> str
+}
+
+fn put_f32(v: f32, mut out: Vec<u8>) { out.push_u32_le(v.to_bits()) }
+fn put_f32x2(v: simd<f32, 2>, mut out: Vec<u8>) { for x in std.simd.f32x2.to_array(v) { out.push_u32_le(x.to_bits()) } }
+fn put_f32x4(v: simd<f32, 4>, mut out: Vec<u8>) { for x in std.simd.f32x4.to_array(v) { out.push_u32_le(x.to_bits()) } }
+fn put_u32(v: u32, mut out: Vec<u8>) { out.push_u32_le(v) }
+fn put_u16(v: u16, mut out: Vec<u8>) { out.push_u16_le(v) }
+fn put_u8(v: u8, mut out: Vec<u8>) { out.push(v) }
+fn put_f32s3(v: [f32; 3], mut out: Vec<u8>) { for x in v { out.push_u32_le(x.to_bits()) } }
+fn put_u16s(v: [u16; 4], mut out: Vec<u8>) { for x in v { out.push_u16_le(x) } }
+fn put_u8s(v: [u8; 4], mut out: Vec<u8>) { for x in v { out.push(x) } }
+fn put_i16s(v: [i16; 2], mut out: Vec<u8>) { for x in v { out.push_u16_le(x.to_u16()) } }
+fn put_u32s(v: [u32; 4], mut out: Vec<u8>) { for x in v { out.push_u32_le(x) } }
+
+/// One byte of a colour, as `life.byte_of` reckons it.
+fn byte4(v: f32) -> u8 { life.byte_of(v, 255.0).to_u8() }
+
+/// A colour as four bytes, red first: what a field of `unorm8` is filled with.
+fn color8(c: ui.Color) -> [u8; 4] { [life.byte4(c.r), life.byte4(c.g), life.byte4(c.b), life.byte4(c.a)] }
+
+fn two(a: f32, b: f32) -> simd<f32, 2> { std.simd.f32x2.from_array([a, b]) }
+
+/// The first line of a comment: a WGSL comment is one line.
+fn one_line(doc: str) -> str {
+    let i = 0u64
+    while i < doc.len() {
+        if doc.byte(i) == 10u8 { return doc[0..i].clone() }
+        i += 1u64
+    }
+    doc.clone()
+}
+
+/// The `@n` a comment begins with, and the comment without it; none and the comment itself otherwise.
+fn at_location(doc: str) -> (Option<u64>, str) {
+    if !doc.starts_with("@") { return (.None, doc.clone()) }
+    let n = 0u64
+    let i = 1u64
+    while i < doc.len() {
+        let b = doc.byte(i)
+        if b < 48u8 || b > 57u8 { break }
+        n = n * 10u64 + (b - 48u8).to_u64()
+        i += 1u64
+    }
+    if i == 1u64 { return (.None, doc.clone()) }
+    while i < doc.len() && doc.byte(i) == 32u8 { i += 1u64 }
+    (.Some(n), doc[i..].clone())
+}
+
+/// A record's name in WGSL: its Blood name without a trailing `Rec`.
+fn wgsl_name(s: std.meta.Schema) -> str {
+    let name = std.meta.def_info(s, s.target).name.clone()
+    if name.len() > 3u64 && name.ends_with("Rec") { name[0..name.len() - 3u64].clone() } else { name }
+}
+
+/// What a field is in WGSL, how its bytes are packed when that is not its type, and the helper that packs it; an empty
+/// type for a kind a record cannot have. `unorm16` (a `vec4<f32>` of four u16s) is told by the comment, as `u16` is.
+fn record_field(s: std.meta.Schema, f: std.meta.Field) -> (str, str, str) {
+    let (_, doc) = life.at_location(life.one_line(f.doc))
+    match s.types[f.ty.id] {
+        std.meta.TyNode.Scalar { kind } => match kind {
+            std.meta.Scalar.F32 => ("f32", "", "life.put_f32"), std.meta.Scalar.U32 => ("u32", "", "life.put_u32")
+            std.meta.Scalar.U16 => ("u32", "u16", "life.put_u16"), std.meta.Scalar.U8 => ("u32", "u8", "life.put_u8"), _ => ("", "", "")
+        },
+        std.meta.TyNode.Simd { lane, width } => {
+            if lane != std.meta.Scalar.F32 { return ("", "", "") }
+            if width == 2u32 { ("vec2<f32>", "", "life.put_f32x2") } else if width == 4u32 { ("vec4<f32>", "", "life.put_f32x4") } else { ("", "", "") }
+        },
+        std.meta.TyNode.Array { len, elem } => match s.types[elem.id] {
+            std.meta.TyNode.Scalar { kind } => {
+                if kind == std.meta.Scalar.F32 && len == 3u32 { ("vec3<f32>", "", "life.put_f32s3") }
+                else if kind == std.meta.Scalar.U16 && len == 4u32 { if doc.starts_with("unorm16") { ("vec4<f32>", "unorm16", "life.put_u16s") } else { ("vec4<u32>", "u16", "life.put_u16s") } }
+                else if kind == std.meta.Scalar.U8 && len == 4u32 { ("vec4<f32>", "unorm8", "life.put_u8s") }
+                else if kind == std.meta.Scalar.I16 && len == 2u32 { ("vec2<i32>", "i16", "life.put_i16s") }
+                else if kind == std.meta.Scalar.U32 && len == 4u32 { ("vec4<u32>", "", "life.put_u32s") }
+                else { ("", "", "") }
+            },
+            _ => ("", "", ""),
+        },
+        _ => ("", "", ""),
+    }
+}
+
+/// The WGSL of the record `s` is for.
+fn record_decl_text(s: std.meta.Schema) -> str {
+    let name = life.wgsl_name(s)
+    let text = "struct $name {\n"
+    let at = 0u64
+    for f in s.fields() {
+        let (wtype, format, _) = life.record_field(s, f.clone())
+        let (said, doc) = life.at_location(life.one_line(f.doc.clone()))
+        let loc = match said { .Some(n) => n, .None => at }
+        at = loc + 1u64
+        let note = if format != "" && doc.starts_with(format) { " // $doc" } else if format != "" && doc != "" { " // $format: $doc" } else if format != "" { " // $format" } else if doc != "" { " // $doc" } else { "" }
+        text = "${text}    @location(${loc}) ${f.name}: ${wtype},${note}\n"
+    }
+    "$text};\n"
+}
+
+/// Writes `Record.put` and `Record.decl` for a struct of the kinds a record has (see `record_field`).
+@budget(max_steps: 200000)
+fn derive_record(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let b = std.meta.builder(s)
+        let (v, out) = (std.meta.param(mut b, 0u32), std.meta.param(mut b, 1u32))
+        let steps: Vec<std.meta.Expr> = []
+        for f in s.fields() {
+            let (_, _, helper) = life.record_field(s, f.clone())
+            if helper == "" { return std.meta.DerivePlan.Refuse { field: f.name.clone(), reason: "a record's field is ${f.name}, which is not f32, u32, a vec of f32, four u16, four bytes, or two i16" } }
+            let put = std.meta.declared_use(s, helper)?
+            let args: Vec<std.meta.CallArg> = [std.meta.read_arg(std.meta.field_expr(mut b, v, f.name.clone())), std.meta.inout_arg(out)]
+            steps.push(std.meta.fn_call(mut b, put, args))
+        }
+        let body = std.meta.block_stmts(mut b, steps)
+        let text = life.record_decl_text(s)
+        let decl_body = std.meta.str_lit(mut b, text)
+        std.meta.emit(b, [std.meta.ImplFn { name: "put".clone(), overflow: std.meta.OverflowMode.Default, body }, std.meta.ImplFn { name: "decl".clone(), overflow: std.meta.OverflowMode.Default, body: decl_body }])
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
+    }
+}
+
+/// All records in WGSL.
+fn records_part() -> str {
+    let flame: Option<life.FlameRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}"
+}
+
+/// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
+@repr(C, nopad) @derive(Copy, life.Record)
+struct FlameRec {
+    /// where in the world, how far lifted, how high its flames are in points
+    at: simd<f32, 4>
+    /// which it is, how broad for its height, how much smoke, how strong it burns
+    how: simd<f32, 4>
+    /// 0 to 2: its back, its middle, its front; from 3 on a spark
+    part: f32
+    /// under 1 where so many burn that each has to be cheaper
+    share: f32
+    /// how far it goes to both sides along a line, over the flat ground
+    run: simd<f32, 2>
+}
