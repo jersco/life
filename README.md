@@ -434,7 +434,7 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
   Between two beats he goes on without a jump; one act passes into the next; whoever starts to run from walking keeps step.
 
 - **Whoever goes by what happens** and not by a way known beforehand, as in a fight, is put there picture by picture. Show the
-  land with `Show.live`, and in `fn frame` call `life.frame_live(mut f, put, more)`: `more` is given a `life.Live` and adds
+  land with `Show.live`, and in `fn frame` call `life.frame_live(mut f, put, more)` (or `life.frame_said(mut f, packed, put, more)` if `fn frame` also calls `Packed.says`: then nobody is missing for a moment who passes from one to the other): `more` is given a `life.Live` and adds
   records to `people`, flares to `flares`, broken pieces to `chunks`, and to `figures` where those of `Show.figures` with the same `tag` are now. What
   stands need not be drawn anew for it. `life.go_on(mut bodies, wants, secs, blocks)` moves such a crowd: each `life.Body`
   gathers pace toward where it wants to go, pushes past the others (the lighter by `weight` gives more) and slides along the

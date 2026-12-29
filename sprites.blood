@@ -487,9 +487,14 @@ pub struct Live {
 }
 
 /// The same for an app with somebody of that kind on a land it shows with `Show.live`: `more` puts them there.
-pub fn frame_live(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|, more: |mut life.Live|) {
+pub fn frame_live(mut f: ui.Frame, put: |mut Vec<Vec<u8>>, life.Sprite, f32|, more: |mut life.Live|) { life.frame_said(mut f, life.Packed {}, put, more) }
+
+/// The same for an app that says who walks where from its `fn frame` too (`Packed.says`): what it says is seen in the same
+/// frame and not only once the land is drawn again, so that somebody can pass from `more` to the walks of the land and back
+/// with nobody missing or there twice in between.
+pub fn frame_said(mut f: ui.Frame, packed: life.Packed, put: |mut Vec<Vec<u8>>, life.Sprite, f32|, more: |mut life.Live|) {
     for i in 0..ui.Frame.len(f) {
-        if life.frame_land(mut f, i, put, more) || life.frame_party(mut f, i, put) { continue }
+        if life.frame_land(mut f, i, packed, put, more) || life.frame_party(mut f, i, put) { continue }
         let .Some(walking) = life.walking(ui.Frame.note(f, i)) else { life.frame_figures(mut f, i); continue }
         let .Some(view) = ui.Frame.view(f, i) else { continue }
         let (records, under_way) = life.moved(ui.Frame.declared(f, i, 1u64), walking, view, ui.Frame.since(f, i), f.time)

@@ -22,6 +22,18 @@ pub fn turned(way: f32, to: f32, quick: f32, most: f32, secs: f32) -> f32 {
     way + std.num.clamp<f32>(life.round_from(way, to) * std.num.min<f32>(quick * secs, 1.0), 0.0 - most * secs, most * secs)
 }
 
+/// As `turned`, for what has weight: it sets off slowly, turns, and comes to rest without going past. `rate` is how fast it
+/// turns already, in radians a second; both are given back as they are a moment later. The larger `stiff` is the sooner it is there.
+pub fn swung(way: f32, rate: f32, to: f32, stiff: f32, most: f32, secs: f32) -> (f32, f32) {
+    let off = life.round_from(way, to)
+    let going = (rate + stiff * (stiff * off - rate) * secs) * std.f32.exp(0.0 - stiff * secs)
+    // It takes the time of its own stiffness to be at full speed; it may brake as hard as it must.
+    let gains = most * stiff * 0.5 * secs
+    let fast = std.num.min<f32>(std.f32.abs(rate) + gains, most)
+    let held = std.num.clamp<f32>(going, 0.0 - fast, fast)
+    (way + held * secs, held)
+}
+
 /// What is left, `secs` after something went over to a new movement, of how far it was `off` that and of the `rate` at which
 /// that changed. Add it to the new movement: nothing jumps, nothing stops short, and it does not swing back and forth. The
 /// larger `stiff` is the sooner it is gone, all but 1 % in about 7 / `stiff` seconds.

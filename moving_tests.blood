@@ -13,6 +13,19 @@ test "what follows never goes past, and what is left over begins as fast as it w
     assert std.f32.abs(life.left_over(0.3, 2.0, 10.0, 0.9)) < 0.01
 }
 
+test "what has weight sets off slowly, turns no faster than it can and comes to rest where it wants to look" {
+    let (way, rate) = (0.0f32, 0.0f32)
+    let first = life.swung(way, rate, 3.0, 11.0, 4.0, 0.016)
+    assert first.0 > 0.0 && first.0 < 0.04
+    for _ in 0..150u64 {
+        let next = life.swung(way, rate, 3.0, 11.0, 4.0, 0.016)
+        way = next.0
+        rate = next.1
+        assert rate <= 4.0 && way < 3.03
+    }
+    assert near(way, 3.0) && near(rate, 0.0)
+}
+
 test "somebody turns the shorter way round, no faster than they can" {
     let way = 3.0f32
     for _ in 0..200u64 {
