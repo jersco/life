@@ -140,7 +140,9 @@ fn derive_record(s: std.meta.Schema) -> std.meta.DerivePlan {
 fn records_part() -> str {
     let flame: Option<life.FlameRec> = .None
     let flare: Option<life.FlareRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}"
+    let plate: Option<life.PlateRec> = .None
+    let shade: Option<life.ShadeRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -169,4 +171,22 @@ struct FlareRec {
     when: simd<f32, 4>
     /// its colour; how far off a bolt may strike (a sweep: how its plane is rolled)
     tint: simd<f32, 4>
+}
+
+/// One plate of the air, as `air.wgsl` has it.
+@repr(C, nopad) @derive(Copy, life.Record)
+struct PlateRec {
+    /// fog: which part of the screen, 0 to 1, and how high it lies; others: where, and how far lifted; what it is: 0 fog, 1 bloom, 2 a shaft, 3 where it ends, 4 the dark edge
+    at: simd<f32, 4>
+    /// fog: how much of the screen; others: how far to each side, how tall, how strong, which it is
+    size: simd<f32, 4>
+}
+
+/// One square of a solid thing's shadow, as `shade.wgsl` has it.
+@repr(C, nopad) @derive(Copy, life.Record)
+struct ShadeRec {
+    /// the corner nearest 0, 0, in meters
+    at: simd<f32, 2>
+    /// unorm8: at that corner, the next along x, the next along y, and across from it
+    dark: [u8; 4]
 }

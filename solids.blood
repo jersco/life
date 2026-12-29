@@ -321,9 +321,7 @@ fn shade_of(solids: [life.Solid]) -> Vec<u8> {
             let at = j * wide + i
             let (a, b, c, d) = (sun[at], sun[at + 1u64], sun[at + wide], sun[at + wide + 1u64])
             if a + b + c + d > 3.98 { continue }
-            out.push_u32_le((x0 + i.to_f32() * CELL).to_bits())
-            out.push_u32_le((y0 + j.to_f32() * CELL).to_bits())
-            out.push_u32_le(life.byte_of(1.0 - a, 255.0) | (life.byte_of(1.0 - b, 255.0) << 8u32) | (life.byte_of(1.0 - c, 255.0) << 16u32) | (life.byte_of(1.0 - d, 255.0) << 24u32))
+            life.Record.put(life.ShadeRec { at: life.two(x0 + i.to_f32() * CELL, y0 + j.to_f32() * CELL), dark: [life.byte4(1.0 - a), life.byte4(1.0 - b), life.byte4(1.0 - c), life.byte4(1.0 - d)] }, mut out)
         }
     }
     out

@@ -1,9 +1,6 @@
 // A square of the shadow that solid things throw on the ground. `scripts/shaders.mjs` of Vein puts its door prelude in
 // front and writes shaders.gen.blood.
-struct Shade {
-    @location(0) at: vec2<f32>,  // the corner nearest 0, 0, in meters
-    @location(1) dark: vec4<f32>,  // unorm8: at that corner, the next along x, the next along y, and across from it
-}
+#include "records.part.wgsl"
 
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: StageNumbers;

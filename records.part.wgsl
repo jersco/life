@@ -12,3 +12,11 @@ struct Flare {
     @location(2) when: vec4<f32>, // from when on, after how long again (0: never), how long it lasts, which it is
     @location(3) tint: vec4<f32>, // its colour; how far off a bolt may strike (a sweep: how its plane is rolled)
 };
+struct Plate {
+    @location(0) at: vec4<f32>, // fog: which part of the screen, 0 to 1, and how high it lies; others: where, and how far lifted; what it is: 0 fog, 1 bloom, 2 a shaft, 3 where it ends, 4 the dark edge
+    @location(1) size: vec4<f32>, // fog: how much of the screen; others: how far to each side, how tall, how strong, which it is
+};
+struct Shade {
+    @location(0) at: vec2<f32>, // the corner nearest 0, 0, in meters
+    @location(1) dark: vec4<f32>, // unorm8: at that corner, the next along x, the next along y, and across from it
+};

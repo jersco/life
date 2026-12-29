@@ -1,10 +1,7 @@
 // The air of a land under `Sky.mood`: fog that lies knee-high on the ground and is lit by the lamps in it, the bloom about
 // each lamp, shafts of pale light with the bright place where they end, and the dark at the edge of the picture. Each is a
 // plate; fog is many of them, so that lamps are asked at their corners alone.
-struct Plate {
-    @location(0) at: vec4<f32>,  // fog: which part of the screen, 0 to 1, and how high it lies; others: where, and how far lifted; what it is: 0 fog, 1 bloom, 2 a shaft, 3 where it ends, 4 the dark edge
-    @location(1) size: vec4<f32>,  // fog: how much of the screen; others: how far to each side, how tall, how strong, which it is
-}
+#include "records.part.wgsl"
 
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: LandNumbers;

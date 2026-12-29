@@ -14,21 +14,22 @@ priv const FOG_LIES: f32 = 6.0
 
 /// The records of `air.wgsl`. Fog costs the most, so it is left out where there is none.
 fn air_records(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>) -> Vec<u8> {
-    let out: Vec<u8> = []
+    let plates = (if light.mood[2u64] > 0.0 { FOG_ACROSS * FOG_DOWN } else { 0u64 }) + shafts.len() * 2u64 + (if lamps.night > 0.0 { lamps.all.len() } else { 0u64 }) + 1u64
+    let out: Vec<u8> = Vec.with_capacity<u8>(plates * std.mem.size_of<life.PlateRec>())
     if light.mood[2u64] > 0.0 {
         let (wide, high) = (1.0f32 / FOG_ACROSS.to_f32(), 1.0f32 / FOG_DOWN.to_f32())
-        for j in 0..FOG_DOWN { for i in 0..FOG_ACROSS { plate(mut out, [i.to_f32() * wide, j.to_f32() * high, FOG_LIES, 0.0, wide, high, 1.0, 0.0]) } }
+        for j in 0..FOG_DOWN { for i in 0..FOG_ACROSS { plate(mut out, life.four(i.to_f32() * wide, j.to_f32() * high, FOG_LIES, 0.0), life.four(wide, high, 1.0, 0.0)) } }
     }
     for s in shafts {
-        plate(mut out, [s.x, s.y, s.lift, 3.0, s.wide * 1.25, 0.0, s.strong, 0.0])
-        plate(mut out, [s.x, s.y, s.lift, 2.0, s.wide, s.tall, s.strong, std.f32.abs(s.x * 0.013) % 1.0])
+        plate(mut out, life.four(s.x, s.y, s.lift, 3.0), life.four(s.wide * 1.25, 0.0, s.strong, 0.0))
+        plate(mut out, life.four(s.x, s.y, s.lift, 2.0), life.four(s.wide, s.tall, s.strong, std.f32.abs(s.x * 0.013) % 1.0))
     }
-    if lamps.night > 0.0 { for k in 0..lamps.all.len() { let l = lamps.all[k]; plate(mut out, [l.x, l.y, l.lift + 20.0, 1.0, l.reach * 0.50, 0.0, l.strong, k.to_f32()]) } }
-    plate(mut out, [0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 1.0, 0.0])
+    if lamps.night > 0.0 { for k in 0..lamps.all.len() { let l = lamps.all[k]; plate(mut out, life.four(l.x, l.y, l.lift + 20.0, 1.0), life.four(l.reach * 0.50, 0.0, l.strong, k.to_f32())) } }
+    plate(mut out, life.four(0.0, 0.0, 0.0, 4.0), life.four(0.0, 0.0, 1.0, 0.0))
     out
 }
 
-priv fn plate(mut out: Vec<u8>, of: [f32; 8]) { for x in of { out.push_u32_le(x.to_bits()) } }
+priv fn plate(mut out: Vec<u8>, at: simd<f32, 4>, size: simd<f32, 4>) { life.Record.put(life.PlateRec { at, size }, mut out) }
 
 /// Its draw, with the `numbers` that sprites are given.
 fn air_draw(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>, numbers: Vec<f32>) -> ui.Draw {
