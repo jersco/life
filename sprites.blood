@@ -118,23 +118,24 @@ pub struct Sprite {
 /// over; and a wave that runs out once from what was put down. When many are chosen together a ring under each is too much:
 /// `Foot` is a little light under one of them, and `Band` a single thin ring round them all. `Bar` and `BarHero` are a slim
 /// bar over the head instead, filled from the left by the share given in the tint's alpha, dark-edged (gold for a hero).
-/// `RingFlat` is one thin clean ring flat on the ground round the feet, open inside.
+/// `RingFlat` is one thin clean ring flat on the ground round the feet, open inside. `Eye` is a small crossed eye,
+/// lying straight, for a company hidden in woods.
 @derive(Copy, Eq)
-pub enum Mark { Not, Ring, Lot, Goal, Arrow, Over, Wave, Foot, Band, Veiled, Bar, BarHero, RingFlat }
+pub enum Mark { Not, Ring, Lot, Goal, Arrow, Over, Wave, Foot, Band, Veiled, Bar, BarHero, RingFlat, Eye }
 
 /// A mark `wide` points across at a place of the land, for a sheet whose pixels are `px` points; all but the arrow,
 /// `Veiled` and the bars lie on the ground. `Veiled` is the outline of a person `wide` points tall, for whom something hides.
 /// Give `came`, the time of the tap or the frame that it answers (`Tap.time`), and it springs in from then. A wave needs it.
 pub fn mark(kind: life.Mark, px: f32, x: f32, y: f32, lift: f32, wide: f32, tint: ui.Color, came: Option<f64> = .None) -> life.Sprite {
-    let stands = kind == .Arrow || kind == .Veiled || kind == .Bar || kind == .BarHero
+    let stands = kind == .Arrow || kind == .Veiled || kind == .Bar || kind == .BarHero || kind == .Eye
     let cut = life.Cut { x: 0u16, y: 0u16, w: 200u16, h: if stands { 200u16 } else { 100u16 }, foot_x: 100i16, foot_y: if stands { 200i16 } else { 50i16 } }
     // In hundredths of a clock of ten minutes, from 1; 0 is long ago.
     let seed = if came is .Some(t) { (1.0 + (t % 600.0) * 100.0).to_u16() } else { 0u16 }
-    life.Sprite { cut, x, y, lift, size: wide / 200.0 / px, flat: !stands, ahead: if kind == .Arrow { 90.0 } else if kind == .Veiled || kind == .Bar || kind == .BarHero { 900.0 } else { 0.0 }, glows: true, mark: kind, tint, seed }
+    life.Sprite { cut, x, y, lift, size: wide / 200.0 / px, flat: !stands, ahead: if kind == .Arrow { 90.0 } else if kind == .Veiled || kind == .Bar || kind == .BarHero { 900.0 } else if kind == .Eye { 950.0 } else { 0.0 }, glows: true, mark: kind, tint, seed }
 }
 
-fn mark_number(m: life.Mark) -> u32 { match m { .Not => 0u32, .Ring => 1u32, .Lot => 2u32, .Goal => 3u32, .Arrow => 4u32, .Over => 5u32, .Wave => 6u32, .Foot => 7u32, .Band => 8u32, .Veiled => 9u32, .Bar => 10u32, .BarHero => 11u32, .RingFlat => 12u32 } }
-fn mark_of(n: u32) -> life.Mark { match n { 1u32 => .Ring, 2u32 => .Lot, 3u32 => .Goal, 4u32 => .Arrow, 5u32 => .Over, 6u32 => .Wave, 7u32 => .Foot, 8u32 => .Band, 9u32 => .Veiled, 10u32 => .Bar, 11u32 => .BarHero, 12u32 => .RingFlat, _ => .Not } }
+fn mark_number(m: life.Mark) -> u32 { match m { .Not => 0u32, .Ring => 1u32, .Lot => 2u32, .Goal => 3u32, .Arrow => 4u32, .Over => 5u32, .Wave => 6u32, .Foot => 7u32, .Band => 8u32, .Veiled => 9u32, .Bar => 10u32, .BarHero => 11u32, .RingFlat => 12u32, .Eye => 13u32 } }
+fn mark_of(n: u32) -> life.Mark { match n { 1u32 => .Ring, 2u32 => .Lot, 3u32 => .Goal, 4u32 => .Arrow, 5u32 => .Over, 6u32 => .Wave, 7u32 => .Foot, 8u32 => .Band, 9u32 => .Veiled, 10u32 => .Bar, 11u32 => .BarHero, 12u32 => .RingFlat, 13u32 => .Eye, _ => .Not } }
 
 /// What becomes of a sprite of a land when it is seen from afar: it stays as it is, it is left out, or it stands for those
 /// beside it that are, and is drawn larger and darker. So a wood has a tenth of its trees from afar, and nobody sees it.

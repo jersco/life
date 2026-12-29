@@ -283,6 +283,17 @@ fn marked(v: Varying) -> vec4<f32> {
         let dart_ = max(line_of(q.x, 5.0) * step(abs(q.y - far), half * 0.13), line_of(q.y, 5.0) * step(abs(q.x - far), half * 0.13)) * exp(-4.0 * age);
         return inked(v.tint.rgb, max(max(ring.x, dot_.x), max(snap.x, dart_.x)), max(max(ring.y, dot_.y), max(snap.y, dart_.y))) * a;
     }
+    if (kind > 12.5) {
+        // A small eye with a straight stroke through it: hidden, not seen. A thin almond lying straight, a pupil, one upright stroke.
+        let eye = length(p * vec2<f32>(1.15, 2.2)) - 0.55;
+        let pupil = length(p * vec2<f32>(1.0, 1.8)) - 0.16;
+        let cy = clamp(p.y, -0.34, 0.34);
+        let stroke = length(vec2<f32>(p.x, p.y - cy));
+        let rim = line_of(eye * half, clamp(half * 0.06, 1.2, 1.8));
+        let ring = line_of(pupil * half, clamp(half * 0.05, 1.1, 1.6));
+        let cut = line_of(stroke * half, clamp(half * 0.06, 1.2, 1.8));
+        return inked(v.tint.rgb, max(max(rim.x, ring.x * 0.9), cut.x), max(max(rim.y, ring.y), cut.y) * 0.6) * a;
+    }
     if (kind > 11.5) {
         // One thin clean ring flat on the ground round the feet: open inside, no fill, no wave, in without a bounce.
         let d = length(p) * half;
