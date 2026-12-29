@@ -24,7 +24,7 @@ struct Varying {
     @location(7) @interpolate(flat) own: vec4<f32>,
     @location(8) @interpolate(flat) what: vec4<u32>,  // of what, what else (Corner.b), which piece; 1 when it is chosen, and how broken it is (`undone`)
     @location(9) foot: vec2<f32>,   // the place of the ground it is over
-    @location(10) glow: f32,        // how much a deep liquid glows of itself: its sprite's dark, over 2.5
+    @location(10) glow: f32,        // how much a deep liquid glows of itself: its spread, where it does not move
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -228,7 +228,7 @@ fn vs(s_: Standing, shape: Corner) -> Varying {
     // The colour of what grows is that of its leaves.
     out.tint = vec4<f32>(select(lit(s.tint.rgb) * 4.0, vec3<f32>(1.0), grows && !leaf), s.tint.a);
     out.own = vec4<f32>(lit(s.own.rgb), over_ridge(s.own.a));
-    out.glow = s.own.a;
+    out.glow = clamp(s.when.y, 0.0, 1.0);
     var of_ = c.b.x;
     // Its pale stone stands first among the stuffs, and the same in red last.
     if (s.more.x > 0.5 && s.more.x < 1.5 && of_ < 3u) { of_ += u32(numbers.sheet.x + 0.5); }
