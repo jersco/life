@@ -247,6 +247,11 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
         open = select(0.8, 0.55, burning);
         n = normalize(eye * vec3<f32>(1.0, 1.0, 0.4) + vec3<f32>(fibre - 0.5, own_ - 0.5, 0.0) * 1.4);
     }
+    if (!burning) {
+        // Inside a blow-break the new face is fresh stone or raw timber, never a dark hole.
+        let fresh = select(vec3<f32>(0.62, 0.50, 0.34), vec3<f32>(0.64, 0.62, 0.57), stone);
+        c = mix(c, fresh, 0.65);
+    }
     let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
     var sun_ = over_ridge(0.10) * v.own.a;
     if (walled(v) && sun_ > 0.0) { sun_ *= sun_in(v, hit + n * 0.02); }
@@ -282,7 +287,14 @@ fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
     let eats = lumps(v.world * 7.7 + vec3<f32>(0.0, 0.0, -door.time * 0.16));
     let line = 1.0 - smoothstep(0.0, 0.055, abs(eats - 0.5));
     let glows = select(1.0, 0.0, stone || ((v.what.w >> 25u) & 1u) == 0u) * smoothstep(0.20, 0.50, gone) * edge * edge * line * smoothstep(0.40, 0.62, grime) * (0.75 + 0.25 * sin(door.time * 5.0 + grime * 30.0));
-    return vec4<f32>(c.rgb * k + vec3<f32>(1.0, 0.33, 0.06) * glows * 0.95 * c.a, c.a);
+    var rgb = c.rgb * k;
+    if (!burning) {
+        // Newly broken faces are fresh pale stone and raw timber in the same light: no pixel of them falls
+        // to near black, however the light catches the rest.
+        let fresh = select(vec3<f32>(0.62, 0.50, 0.34), vec3<f32>(0.64, 0.62, 0.57), stone);
+        rgb = mix(rgb, fresh * c.a, hurt * 0.65);
+    }
+    return vec4<f32>(rgb + vec3<f32>(1.0, 0.33, 0.06) * glows * 0.95 * c.a, c.a);
 }
 
 @fragment
