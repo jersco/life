@@ -428,7 +428,7 @@ fn land_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: Ve
     let out = life.LandNumbers {
         hour: light.hour(), sheet: life.four(sheet.wide.to_f32(), sheet.high.to_f32(), lamps.night, lamps.many()), lit: lamps.lit()
         more: life.four(shade, n.to_f32(), cx, cy), spots: [none; 8], grows: none, turns: [none; 2], blocks: none
-        liquid: life.Liquid { deep: life.four(0.10, 0.0, 0.01, 1.0), edge: life.four(0.75, 0.03, 0.03, 1.0), glow: life.four(0.62, 0.012, 0.010, 1.0), misc: life.four(0.565, 0.26, 0.26, 0.0), bits: none }
+        liquid: life.Liquid { deep: life.four(0.10, 0.0, 0.01, 1.0), edge: life.four(0.75, 0.03, 0.03, 1.0), glow: life.four(0.42, 0.008, 0.007, 1.0), misc: life.four(0.565, 0.26, 0.26, 0.0), bits: none }
     }
     for i in 0..n {
         let s = spots[i]
