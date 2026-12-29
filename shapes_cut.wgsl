@@ -234,11 +234,11 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
         // A face broken by blows is fresh pale stone, brighter than the weathered outside.
         c = as_light(textureSampleLevel(stuff, door_round, vec2<f32>(0.5), select(0u, u32(numbers.sheet.x + 0.5), red), 9.0).rgb) * v.tint.rgb;
         c *= mix(vec3<f32>(1.02, 0.96, 0.88), vec3<f32>(0.92, 0.97, 1.02), own_) * (0.62 + 0.50 * fract(own_ * 7.7)) * (0.60 + 0.50 * broad + 0.40 * fine);
-        c *= mix(select(0.75, 0.42, burning), 1.0, joint);
-        c *= select(1.7, 1.0, burning);
+        c *= mix(select(0.62, 0.42, burning), 1.0, joint);
+        c *= select(1.25, 1.0, burning);
         // A side is darkest at its foot, where it meets the next block.
         open = select(mix(0.42, 0.78, smoothstep(0.0, 0.8, f.z)), 0.92, n.z > 0.5);
-        if (!burning) { open = max(open, 1.0); }
+        if (!burning) { open = max(open, 0.85); }
         n = normalize(n + bent * 0.85 + 0.30 * (vec3<f32>(fract(own_ * 13.0), fract(own_ * 29.0), 0.5) - 0.5));
     } else {
         let fibre = lumps(hit * vec3<f32>(60.0, 60.0, 6.0));
@@ -250,7 +250,7 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     if (!burning) {
         // Inside a blow-break the new face is fresh stone or raw timber, never a dark hole.
         let fresh = select(vec3<f32>(0.62, 0.50, 0.34), vec3<f32>(0.64, 0.62, 0.57), stone);
-        c = mix(c, fresh, 0.65);
+        c = mix(c, fresh, 0.40);
     }
     let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
     var sun_ = over_ridge(0.10) * v.own.a;
@@ -273,7 +273,7 @@ fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
     if (burning) {
         k = 1.0 - (select(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt;
     } else if (stone) {
-        k = 1.0 + (0.35 * edge + 0.15 * (1.0 - grime)) * hurt;
+        k = 1.0 + 0.25 * edge * hurt;
     } else {
         k = 1.0 - (0.05 * edge + 0.10 * grime) * hurt;
     }
@@ -289,10 +289,10 @@ fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
     let glows = select(1.0, 0.0, stone || ((v.what.w >> 25u) & 1u) == 0u) * smoothstep(0.20, 0.50, gone) * edge * edge * line * smoothstep(0.40, 0.62, grime) * (0.75 + 0.25 * sin(door.time * 5.0 + grime * 30.0));
     var rgb = c.rgb * k;
     if (!burning) {
-        // Newly broken faces are fresh pale stone and raw timber in the same light: no pixel of them falls
-        // to near black, however the light catches the rest.
+        // Fresh stone and raw timber only at the broken edges, a hand wide, in their own texture and light:
+        // nowhere else is the face changed, and nothing of it falls to black.
         let fresh = select(vec3<f32>(0.62, 0.50, 0.34), vec3<f32>(0.64, 0.62, 0.57), stone);
-        rgb = mix(rgb, fresh * c.a, hurt * 0.65);
+        rgb = mix(rgb, fresh * c.a, hurt * edge * 0.5);
     }
     return vec4<f32>(rgb + vec3<f32>(1.0, 0.33, 0.06) * glows * 0.95 * c.a, c.a);
 }
