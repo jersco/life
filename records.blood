@@ -185,7 +185,8 @@ fn records_part() -> str {
     let fore: Option<life.ForeRec> = .None
     let chunk: Option<life.ChunkRec> = .None
     let roamer: Option<life.RoamerRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}"
+    let solid: Option<life.SolidRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}${life.Record.decl(solid)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -283,3 +284,17 @@ struct RoamerRec {
 /// (`land.blood`) counts from here, and records_tests.blood holds it to the packing.
 const ROAMER_HOME: u64 = 16u64
 const ROAMER_MORE: u64 = 32u64
+
+/// One solid thing, as `solids.wgsl` has it.
+@derive(Copy, life.Record)
+struct SolidRec {
+    /// its middle, in meters, z up; and which one it is, so that no two look alike
+    at: simd<f32, 4>
+    turn: simd<f32, 4>
+    /// half of it, along its own axes
+    size: [f32; 3]
+    /// 0 a block, 1 a ball, 2 dust
+    shape: u32
+    /// unorm8
+    tint: [u8; 4]
+}

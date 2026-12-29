@@ -244,17 +244,12 @@ fn far_to_near(solids: [life.Solid]) -> Vec<u32> {
     out
 }
 
-/// The bytes of one record, as `solids.wgsl` reads them.
-const SOLID: u64 = 52u64
-
 fn solid_records(solids: [life.Solid]) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity<u8>(solids.len() * SOLID)
+    let out: Vec<u8> = Vec.with_capacity<u8>(solids.len() * life.record_size<life.SolidRec>(.None))
     for i in life.far_to_near(solids) {
         let s = solids[i.to_u64()]
         let (qx, qy, qz, qw) = s.turn
-        for x in [s.x, s.y, s.z, (s.number & 0xFFFFu32).to_f32(), qx, qy, qz, qw, s.wide, s.deep, s.high] { out.push_u32_le(x.to_bits()) }
-        out.push_u32_le(match s.shape { .Block => 0u32, .Ball => 1u32, .Dust => 2u32 })
-        out.push_u32_le(life.bytes_of_color(s.tint))
+        life.Record.put(life.SolidRec { at: life.four(s.x, s.y, s.z, (s.number & 0xFFFFu32).to_f32()), turn: life.four(qx, qy, qz, qw), size: [s.wide, s.deep, s.high], shape: match s.shape { .Block => 0u32, .Ball => 1u32, .Dust => 2u32 }, tint: life.color8(s.tint) }, mut out)
     }
     out
 }

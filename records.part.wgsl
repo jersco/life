@@ -41,3 +41,10 @@ struct Roamer {
     @location(3) tint: vec4<f32>, // unorm8, over 2
     @location(4) own: vec4<f32>, // unorm8: how high the sun must stand to be seen from there; how fast it is, over 4 metres a second, or 40 in the air; its stride, over 4 metres; spare
 };
+struct Solid {
+    @location(0) at: vec4<f32>, // its middle, in meters, z up; and which one it is, so that no two look alike
+    @location(1) turn: vec4<f32>,
+    @location(2) size: vec3<f32>, // half of it, along its own axes
+    @location(3) shape: u32, // 0 a block, 1 a ball, 2 dust
+    @location(4) tint: vec4<f32>, // unorm8
+};

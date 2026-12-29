@@ -41,7 +41,7 @@ test "nothing at all is nothing to paint, and a block has a shadow" {
     let none: [life.Solid; 0] = []
     assert life.far_to_near(none).len() == 0u64 && life.shade_of(none).len() == 0u64
     let one: [life.Solid; 1] = [block(0.0, 0.0, 0.25)]
-    assert life.solid_records(one).len() == life.SOLID
+    assert life.solid_records(one).len() == life.record_size<life.SolidRec>(.None)
     let shade = life.shade_of(one).len()
     // Twelve bytes a square; it covers some of the ground and not all of it.
     assert shade % 12u64 == 0u64 && shade > 12u64 * 10u64 && shade < 12u64 * 400u64

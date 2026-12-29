@@ -1,12 +1,6 @@
 // One solid thing: a block of stone or wood with six sides, a round stone, or a cloud of dust. `scripts/shaders.mjs` of
 // Vein puts its door prelude in front and writes shaders.gen.blood.
-struct Solid {
-    @location(0) at: vec4<f32>,  // its middle, in meters, z up; and which one it is, so that no two look alike
-    @location(1) turn: vec4<f32>,
-    @location(2) size: vec3<f32>,  // half of it, along its own axes
-    @location(3) shape: u32,  // 0 a block, 1 a ball, 2 dust
-    @location(4) tint: vec4<f32>,  // unorm8
-}
+#include "records.part.wgsl"
 
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: StageNumbers;
