@@ -283,10 +283,64 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
     return shone(v, own, raw, n, open, over_ridge(v.dark.x) * v.own.a, a);
 }
 
+// Whether a stuff is a deep liquid, by the bits `Shapes.liquids` gives.
+fn is_liquid(stuff: u32) -> bool {
+    if (stuff >= 96u) { return false; }
+    return ((u32(numbers.liquid.bits[stuff / 24u] + 0.5) >> (stuff % 24u)) & 1u) != 0u;
+}
+
+// A deep liquid in the light of the hour: colour by how much liquid the eye looks through, from `deep` where it
+// is thick to `edge` where it thins against what holds it, a sky reflected by fresnel with one sharp highlight
+// from sun or moon and a warm one from the nearest fire, rings running out from where streams meet it, and its
+// own light when its tint's alpha is over 1.
+fn liquid_light(v: Varying, n_in: vec3<f32>, open: f32, sun_: f32) -> vec3<f32> {
+    let t = door.time;
+    let wide = max(numbers.liquid.misc.x, 0.001);
+    let r = length(v.world.xy) / wide;
+    let edge = max(smoothstep(0.80, 0.97, r), smoothstep(0.20, 0.05, r));
+    // Two slow waves bend the normal, so the highlights slide and break up gently even at rest.
+    let w1 = sin(v.world.x * 23.0 + t * 1.3) + sin(v.world.y * 17.0 - t * 1.1);
+    let w2 = cos(v.world.x * 13.0 - t * 0.9) + cos(v.world.y * 27.0 + t * 1.6);
+    // Rings running outward from where streams meet it, and dying.
+    let rd = v.world.xy - numbers.liquid.misc.yz;
+    let rl = length(rd);
+    let rdir = rd / max(rl, 0.001);
+    let ring = sin(rl * 34.0 - t * 2.8) * exp(-rl * 4.5) * smoothstep(0.5, 0.05, rl);
+    var n = normalize(vec3<f32>(n_in.x + w1 * 0.055 + rdir.x * ring * 0.35, n_in.y, n_in.z + w2 * 0.055 + rdir.y * ring * 0.35));
+    let view = to_eye();
+    let ndv = clamp(dot(n, view), 0.0, 1.0);
+    let fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+    let refl = reflect(-view, n);
+    let sky_col = mix(numbers.hour.ground.rgb * 0.30, numbers.hour.sky.rgb, smoothstep(-0.05, 0.45, refl.y));
+    let body = mix(numbers.liquid.deep.rgb, numbers.liquid.edge.rgb, edge);
+    var col = body * (v.tint.rgb * 0.25) * (0.55 + numbers.hour.sky.rgb * open * 0.9);
+    col = mix(col, sky_col * 1.7 * (0.35 + 0.65 * open), clamp(fres, 0.0, 1.0) * 0.9);
+    let half_ = normalize(view + to_sun());
+    col += numbers.hour.sun.rgb * sun_ * pow(max(dot(n, half_), 0.0), 240.0) * 2.6 * (0.35 + 0.65 * open);
+    if (numbers.sheet.w > 0.5) {
+        let g = lamps_on(v.foot, max(v.at.z, 0.0) * 0.612375 * numbers.sheet.y, n, n, 90.0);
+        col += g.glint * vec3<f32>(1.0, 0.55, 0.28) * 1.1 + g.on * vec3<f32>(0.5, 0.07, 0.04) * 0.5;
+    }
+    col += vec3<f32>(0.12, 0.02, 0.012) * max(ring, 0.0) * (v.tint.rgb * 0.25 + vec3<f32>(0.4));
+    let glow_amt = clamp(v.tint.a - 1.0, 0.0, 1.0);
+    if (glow_amt > 0.0) {
+        let pulse = 0.62 + 0.38 * sin(t * 2.5133 + length(v.world.xy) * 9.0);
+        col += numbers.liquid.glow.rgb * glow_amt * pulse * (1.15 - 0.55 * edge) * 1.5;
+    }
+    return col;
+}
+
 // Stuff of the colour `own` in the light of the hour: `n` is the way it looks, `open` how much sky it has, `sun_` how much of the sun.
 fn shone(v: Varying, own: vec3<f32>, raw: vec3<f32>, n: vec3<f32>, open: f32, sun_: f32, a: f32) -> vec4<f32> {
     let px = door.zoom * door.scale;
     let leaf = (v.what.y & 240u) == 16u;
+    if (is_liquid(v.what.x)) {
+        var liquid = liquid_light(v, n, open, sun_);
+        if ((v.what.w & 1u) != 0u) {
+            liquid += vec3<f32>(1.0, 0.74, 0.34) * 0.45 * smoothstep(0.62, 0.95, 1.0 - max(dot(normalize(v.n.xyz), to_eye()), 0.0));
+        }
+        return vec4<f32>(as_seen(liquid), 1.0) * a;
+    }
     let sun_dir = to_sun();
     // The sun shines through leaves, so they turn dark slowly.
     let square = dot(n, sun_dir);

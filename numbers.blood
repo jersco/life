@@ -48,6 +48,21 @@ struct LandNumbers {
     turns: [simd<f32, 4>; 2]
     /// Which stuffs of shapes break in blocks, a bit for each, 24 to a number.
     blocks: simd<f32, 4>
+    /// Deep liquid: what shapes are shaded as liquid, and how.
+    liquid: life.Liquid
+}
+
+/// A deep liquid, as shapes are shaded: colour by how much of it the eye looks through, from `deep` in a thick
+/// middle to `edge` where it thins against what holds it, and `glow` when it gives light of its own (a tint
+/// whose alpha is over 1). `misc` is how wide one such body is, where its rings run out from, and what is spare;
+/// `bits` says which stuffs are liquid, 24 to a number, as `Shapes.liquids` gives them.
+@repr(C, nopad) @derive(abi.Wgsl, life.Told, Copy)
+struct Liquid {
+    deep: simd<f32, 4>
+    edge: simd<f32, 4>
+    glow: simd<f32, 4>
+    misc: simd<f32, 4>
+    bits: simd<f32, 4>
 }
 
 /// How one paint of the ground looks.
@@ -115,6 +130,7 @@ fn numbers_part() -> str {
     let lit: Option<life.Lit> = .None
     let hours: Option<life.HourNumbers> = .None
     let land: Option<life.LandNumbers> = .None
+    let liquid: Option<life.Liquid> = .None
     let look: Option<life.Look> = .None
     let ground: Option<life.GroundNumbers> = .None
     let cloud: Option<life.CloudNumbers> = .None
@@ -124,7 +140,7 @@ fn numbers_part() -> str {
     let shine: Option<life.ShineNumbers> = .None
     let all = abi.wgsl_header([
         abi.Wgsl.wgsl_decl(hour), abi.Wgsl.wgsl_decl(lit), abi.Wgsl.wgsl_decl(hours), abi.Wgsl.wgsl_decl(land), abi.Wgsl.wgsl_decl(look), abi.Wgsl.wgsl_decl(ground)
-        abi.Wgsl.wgsl_decl(cloud), abi.Wgsl.wgsl_decl(veil), abi.Wgsl.wgsl_decl(stage), abi.Wgsl.wgsl_decl(fore), abi.Wgsl.wgsl_decl(shine)
+        abi.Wgsl.wgsl_decl(cloud), abi.Wgsl.wgsl_decl(veil), abi.Wgsl.wgsl_decl(stage), abi.Wgsl.wgsl_decl(fore), abi.Wgsl.wgsl_decl(shine), abi.Wgsl.wgsl_decl(liquid)
     ])
     "// Made from numbers.blood, where it is said what each is: change it there.\n$all"
 }

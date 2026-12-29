@@ -26,6 +26,8 @@ pub struct Shapes {
     stuffs: u32 = 0
     /// Which of them break in blocks, as what is laid of stone does: the others splinter and burn (`Answer.Breaks`). Of the first 96.
     pub blocks: Vec<u32> = []
+    /// Which of them are a deep liquid, shaded by depth, reflection and rings: see `life.Liquid`. Of the first 96.
+    pub liquids: Vec<u32> = []
     /// By place in the sheet, in order: where the cut is, and which shape it is (or what else).
     cuts: Vec<(u32, u32)> = []
 }
@@ -104,6 +106,13 @@ pub fn Shapes.done(mut s: Shapes) { s.cuts.sort_by({ a, b => if a.0 < b.0 { std.
 priv fn Shapes.block_bits(s: Shapes) -> simd<f32, 4> {
     let bits: [u32; 4] = [0u32; 4]
     for b in s.blocks { if b < 96u32 { let k = (b / 24u32).to_u64(); bits[k] = bits[k] | (1u32 << (b % 24u32)) } }
+    life.four(bits[0u64].to_f32(), bits[1u64].to_f32(), bits[2u64].to_f32(), bits[3u64].to_f32())
+}
+
+/// `Shapes.liquids` as the shader has them, 24 to a number.
+priv fn Shapes.liquid_bits(s: Shapes) -> simd<f32, 4> {
+    let bits: [u32; 4] = [0u32; 4]
+    for b in s.liquids { if b < 96u32 { let k = (b / 24u32).to_u64(); bits[k] = bits[k] | (1u32 << (b % 24u32)) } }
     life.four(bits[0u64].to_f32(), bits[1u64].to_f32(), bits[2u64].to_f32(), bits[3u64].to_f32())
 }
 
@@ -276,6 +285,7 @@ fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
     own.sheet = life.four(s.stuffs.to_f32(), s.tile, std.simd.f32x4.lane(land.sheet, 2u64), std.simd.f32x4.lane(land.sheet, 3u64))
     own.more = life.four(far, std.simd.f32x4.lane(land.more, 1u64), std.simd.f32x4.lane(land.more, 2u64), std.simd.f32x4.lane(land.more, 3u64))
     own.blocks = s.block_bits()
+    own.liquid.bits = s.liquid_bits()
     life.told(own)
 }
 
