@@ -3,6 +3,7 @@
 @group(0) @binding(3) var<uniform> numbers: HourNumbers;
 
 #include "light.part.wgsl"
+#include "records.part.wgsl"
 #include "chunk.part.wgsl"
 
 struct Varying {

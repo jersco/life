@@ -15,7 +15,12 @@ namespace life
 trait Record {
     fn put(v: Self, mut out: Vec<u8>)
     fn decl(probe: Option<Self>) -> str
+    /// How many bytes one record of it takes, as packed.
+    fn size(probe: Option<Self>) -> u64
 }
+
+/// How many bytes one record of `T` takes: for `Vec.with_capacity` where records are packed by the thousand.
+fn record_size<T: life.Record>(probe: Option<T>) -> u64 { life.Record.size(probe) }
 
 fn put_f32(v: f32, mut out: Vec<u8>) { out.push_u32_le(v.to_bits()) }
 fn put_f32x2(v: simd<f32, 2>, mut out: Vec<u8>) { for x in std.simd.f32x2.to_array(v) { out.push_u32_le(x.to_bits()) } }
@@ -113,7 +118,41 @@ fn record_decl_text(s: std.meta.Schema) -> str {
     "$text};\n"
 }
 
-/// Writes `Record.put` and `Record.decl` for a struct of the kinds a record has (see `record_field`).
+/// How many bytes one field takes, and of how many numbers: (0, 0) for a kind a record cannot have.
+fn record_elem(s: std.meta.Schema, f: std.meta.Field) -> (u64, u64) {
+    match s.types[f.ty.id] {
+        std.meta.TyNode.Scalar { kind } => match kind {
+            std.meta.Scalar.F32 => (4u64, 1u64), std.meta.Scalar.U32 => (4u64, 1u64), std.meta.Scalar.U16 => (2u64, 1u64), std.meta.Scalar.U8 => (1u64, 1u64), _ => (0u64, 0u64)
+        },
+        std.meta.TyNode.Simd { lane, width } => if lane == std.meta.Scalar.F32 { (4u64, width.to_u64()) } else { (0u64, 0u64) },
+        std.meta.TyNode.Array { len, elem } => match s.types[elem.id] {
+            std.meta.TyNode.Scalar { kind } => {
+                if kind == std.meta.Scalar.F32 && len == 3u32 { (4u64, 3u64) }
+                else if kind == std.meta.Scalar.U16 && len == 4u32 { (2u64, 4u64) }
+                else if kind == std.meta.Scalar.U8 && len == 4u32 { (1u64, 4u64) }
+                else if kind == std.meta.Scalar.I16 && len == 2u32 { (2u64, 2u64) }
+                else if kind == std.meta.Scalar.U32 && len == 4u32 { (4u64, 4u64) }
+                else { (0u64, 0u64) }
+            },
+            _ => (0u64, 0u64),
+        },
+        _ => (0u64, 0u64),
+    }
+}
+
+/// Bytes of one record of `s`, packed as Vein packs them: each field at the next place its numbers divide, the whole
+/// rounded to four.
+fn record_bytes(s: std.meta.Schema) -> u64 {
+    let size = 0u64
+    for f in s.fields() {
+        let (one, count) = life.record_elem(s, f.clone())
+        if one == 0u64 { return 0u64 }
+        size = (size + one - 1u64) / one * one + one * count
+    }
+    (size + 3u64) / 4u64 * 4u64
+}
+
+/// Writes `Record.put`, `Record.decl` and `Record.size` for a struct of the kinds a record has (see `record_field`).
 @budget(max_steps: 200000)
 fn derive_record(s: std.meta.Schema) -> std.meta.DerivePlan {
     try {
@@ -130,7 +169,8 @@ fn derive_record(s: std.meta.Schema) -> std.meta.DerivePlan {
         let body = std.meta.block_stmts(mut b, steps)
         let text = life.record_decl_text(s)
         let decl_body = std.meta.str_lit(mut b, text)
-        std.meta.emit(b, [std.meta.ImplFn { name: "put".clone(), overflow: std.meta.OverflowMode.Default, body }, std.meta.ImplFn { name: "decl".clone(), overflow: std.meta.OverflowMode.Default, body: decl_body }])
+        let size_body = std.meta.uint_lit(mut b, life.record_bytes(s))
+        std.meta.emit(b, [std.meta.ImplFn { name: "put".clone(), overflow: std.meta.OverflowMode.Default, body }, std.meta.ImplFn { name: "decl".clone(), overflow: std.meta.OverflowMode.Default, body: decl_body }, std.meta.ImplFn { name: "size".clone(), overflow: std.meta.OverflowMode.Default, body: size_body }])
     } catch {
         std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
     }
@@ -142,11 +182,13 @@ fn records_part() -> str {
     let flare: Option<life.FlareRec> = .None
     let plate: Option<life.PlateRec> = .None
     let shade: Option<life.ShadeRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}"
+    let fore: Option<life.ForeRec> = .None
+    let chunk: Option<life.ChunkRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
-@repr(C, nopad) @derive(Copy, life.Record)
+@derive(Copy, life.Record)
 struct FlameRec {
     /// where in the world, how far lifted, how high its flames are in points
     at: simd<f32, 4>
@@ -161,7 +203,7 @@ struct FlameRec {
 }
 
 /// Light that is thrown, laid and raised, as `flares.wgsl` has it, but for one plate of it.
-@repr(C, nopad) @derive(Copy, life.Record)
+@derive(Copy, life.Record)
 struct FlareRec {
     /// where in the world, how far lifted; what it is: 0 a bolt, 1 a dome, 2 a circle, 3 wisps, 5 a sweep, 6 a shock, 7 a spray, 8 fury, 9 embers, 10 an arrow, 11 a pool, 12 a puff, 13 a drop
     at: simd<f32, 4>
@@ -174,7 +216,7 @@ struct FlareRec {
 }
 
 /// One plate of the air, as `air.wgsl` has it.
-@repr(C, nopad) @derive(Copy, life.Record)
+@derive(Copy, life.Record)
 struct PlateRec {
     /// fog: which part of the screen, 0 to 1, and how high it lies; others: where, and how far lifted; what it is: 0 fog, 1 bloom, 2 a shaft, 3 where it ends, 4 the dark edge
     at: simd<f32, 4>
@@ -183,10 +225,40 @@ struct PlateRec {
 }
 
 /// One square of a solid thing's shadow, as `shade.wgsl` has it.
-@repr(C, nopad) @derive(Copy, life.Record)
+@derive(Copy, life.Record)
 struct ShadeRec {
     /// the corner nearest 0, 0, in meters
     at: simd<f32, 2>
     /// unorm8: at that corner, the next along x, the next along y, and across from it
     dark: [u8; 4]
+}
+
+/// What stands before somebody in a painted room, as `fore.wgsl` has it: one face of it.
+@derive(Copy, life.Record)
+struct ForeRec {
+    /// two corners on the ground, from its place
+    near: simd<f32, 4>
+    /// two more; of an upright side the same two
+    far: simd<f32, 4>
+    /// how high each of the four is
+    lifts: simd<f32, 4>
+    /// the picture's place on the ground, and where that is in the sheet, in its pixels
+    place: simd<f32, 4>
+    /// unorm8
+    tint: [u8; 4]
+}
+
+/// A broken piece of something, as `chunk.part.wgsl` has it.
+@derive(Copy, life.Record)
+struct ChunkRec {
+    /// where on the ground it is, how far that is lifted, and how high over it its middle is
+    at: simd<f32, 4>
+    /// a quaternion: x and y along the tiles, z up
+    turn: simd<f32, 4>
+    /// half its size along its own axes, in points of ground that lies across; how much of it is there
+    half: simd<f32, 4>
+    /// of what it is: 0 stone, 1 timber, 2 earth, 3 flesh, 4 ice; and which one it is
+    what: simd<f32, 2>
+    /// unorm8
+    tint: [u8; 4]
 }

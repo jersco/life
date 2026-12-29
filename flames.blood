@@ -33,7 +33,7 @@ const FREELY: f32 = 24.0
 /// The draw of the fires of a land. They hide nothing for good: what is nearer than a fire is before it.
 fn flames_draw(flames: Vec<life.Flame>, light: life.Sky) -> ui.Draw {
     let share = std.num.clamp<f32>(FREELY / std.num.max<f32>(flames.len().to_f32(), 1.0), 0.4, 1.0)
-    let out: Vec<u8> = Vec.with_capacity<u8>(flames.len() * (PARTS + SPARKS) * std.mem.size_of<life.FlameRec>())
+    let out: Vec<u8> = Vec.with_capacity<u8>(flames.len() * (PARTS + SPARKS) * life.record_size<life.FlameRec>(.None))
     for f in flames {
         for part in 0..PARTS + SPARKS {
             life.Record.put(life.FlameRec { at: life.four(f.x, f.y, f.lift, f.high), how: life.four(f.seed, f.broad, f.smoke, f.strong), part: part.to_f32(), share, run: life.two(f.run_x, f.run_y * life.DEEP) }, mut out)

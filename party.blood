@@ -101,10 +101,7 @@ priv fn Block.faces(b: life.Block, f: life.Front, mut out: Vec<u8>) {
 
 /// One face, its corners one after the other round it.
 priv fn Front.face(f: life.Front, mut out: Vec<u8>, p: [f32; 8], l: [f32; 4]) {
-    for x in p { out.push_u32_le(x.to_bits()) }
-    for x in l { out.push_u32_le(x.to_bits()) }
-    for x in [f.x, f.y, f.cut.x.to_f32() + f.cut.foot_x.to_f32(), f.cut.y.to_f32() + f.cut.foot_y.to_f32()] { out.push_u32_le(x.to_bits()) }
-    out.push_u32_le(life.bytes_of_color(f.tint))
+    life.Record.put(life.ForeRec { near: life.four(p[0u64], p[1u64], p[2u64], p[3u64]), far: life.four(p[4u64], p[5u64], p[6u64], p[7u64]), lifts: life.four(l[0u64], l[1u64], l[2u64], l[3u64]), place: life.four(f.x, f.y, f.cut.x.to_f32() + f.cut.foot_x.to_f32(), f.cut.y.to_f32() + f.cut.foot_y.to_f32()), tint: life.color8(f.tint) }, mut out)
 }
 
 /// A box that shows who is in some painted rooms, in a world `wide` by `high` under `camera`: `figures` whose shapes are

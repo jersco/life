@@ -26,16 +26,12 @@ pub struct Chunk {
     pub there: f32 = 1.0
 }
 
-/// The bytes of one record, as `chunk.part.wgsl` reads them.
-const CHUNK: u64 = 60u64
-
 fn chunk_records(chunks: Vec<life.Chunk>) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity<u8>(chunks.len() * CHUNK)
+    let out: Vec<u8> = Vec.with_capacity<u8>(chunks.len() * life.record_size<life.ChunkRec>(.None))
     for c in chunks {
         let (qx, qy, qz, qw) = c.turn
         let of: f32 = match c.of { .Stone => 0.0, .Timber => 1.0, .Earth => 2.0, .Flesh => 3.0, .Ice => 4.0 }
-        for n in [c.x, c.y, c.lift, c.high, qx, qy, qz, qw, c.half.0, c.half.1, c.half.2, std.num.clamp<f32>(c.there, 0.0, 1.0), of, c.seed] { out.push_u32_le(n.to_bits()) }
-        out.push_u32_le(life.bytes_of_color(c.tint))
+        life.Record.put(life.ChunkRec { at: life.four(c.x, c.y, c.lift, c.high), turn: life.four(qx, qy, qz, qw), half: life.four(c.half.0, c.half.1, c.half.2, std.num.clamp<f32>(c.there, 0.0, 1.0)), what: life.two(of, c.seed), tint: life.color8(c.tint) }, mut out)
     }
     out
 }

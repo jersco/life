@@ -15,7 +15,7 @@ priv const FOG_LIES: f32 = 6.0
 /// The records of `air.wgsl`. Fog costs the most, so it is left out where there is none.
 fn air_records(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>) -> Vec<u8> {
     let plates = (if light.mood[2u64] > 0.0 { FOG_ACROSS * FOG_DOWN } else { 0u64 }) + shafts.len() * 2u64 + (if lamps.night > 0.0 { lamps.all.len() } else { 0u64 }) + 1u64
-    let out: Vec<u8> = Vec.with_capacity<u8>(plates * std.mem.size_of<life.PlateRec>())
+    let out: Vec<u8> = Vec.with_capacity<u8>(plates * life.record_size<life.PlateRec>(.None))
     if light.mood[2u64] > 0.0 {
         let (wide, high) = (1.0f32 / FOG_ACROSS.to_f32(), 1.0f32 / FOG_DOWN.to_f32())
         for j in 0..FOG_DOWN { for i in 0..FOG_ACROSS { plate(mut out, life.four(i.to_f32() * wide, j.to_f32() * high, FOG_LIES, 0.0), life.four(wide, high, 1.0, 0.0)) } }

@@ -20,3 +20,17 @@ struct Shade {
     @location(0) at: vec2<f32>, // the corner nearest 0, 0, in meters
     @location(1) dark: vec4<f32>, // unorm8: at that corner, the next along x, the next along y, and across from it
 };
+struct Fore {
+    @location(0) near: vec4<f32>, // two corners on the ground, from its place
+    @location(1) far: vec4<f32>, // two more; of an upright side the same two
+    @location(2) lifts: vec4<f32>, // how high each of the four is
+    @location(3) place: vec4<f32>, // the picture's place on the ground, and where that is in the sheet, in its pixels
+    @location(4) tint: vec4<f32>, // unorm8
+};
+struct Chunk {
+    @location(0) at: vec4<f32>, // where on the ground it is, how far that is lifted, and how high over it its middle is
+    @location(1) turn: vec4<f32>, // a quaternion: x and y along the tiles, z up
+    @location(2) half: vec4<f32>, // half its size along its own axes, in points of ground that lies across; how much of it is there
+    @location(3) what: vec2<f32>, // of what it is: 0 stone, 1 timber, 2 earth, 3 flesh, 4 ice; and which one it is
+    @location(4) tint: vec4<f32>, // unorm8
+};

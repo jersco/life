@@ -1,12 +1,6 @@
 // What stands before somebody in a painted room: the sides and the top of a thing, painted once more from the very picture
 // of the room and as deep as the thing is, so that it hides whoever is behind it.
-struct Fore {
-    @location(0) near: vec4<f32>,  // two corners on the ground, from its place
-    @location(1) far: vec4<f32>,   // two more; of an upright side the same two
-    @location(2) lifts: vec4<f32>, // how high each of the four is
-    @location(3) place: vec4<f32>, // the picture's place on the ground, and where that is in the sheet, in its pixels
-    @location(4) tint: vec4<f32>,  // unorm8
-}
+#include "records.part.wgsl"
 #include "numbers.part.wgsl"
 @group(0) @binding(3) var<uniform> numbers: ForeNumbers;
 @group(0) @binding(4) var sheet: texture_2d<f32>;

@@ -7,6 +7,7 @@
 #include "light.part.wgsl"
 fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
 #include "lamps.part.wgsl"
+#include "records.part.wgsl"
 #include "chunk.part.wgsl"
 
 struct Varying {
