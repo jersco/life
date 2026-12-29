@@ -34,3 +34,10 @@ struct Chunk {
     @location(3) what: vec2<f32>, // of what it is: 0 stone, 1 timber, 2 earth, 3 flesh, 4 ice; and which one it is
     @location(4) tint: vec4<f32>, // unorm8
 };
+struct Roamer {
+    @location(0) place: vec4<f32>, // the middle of its home on the ground, how far that is lifted, points to a metre
+    @location(1) home: vec4<f32>, // how far from its herd it keeps, across and down; which herd, 0 to 1; how far the herd roams
+    @location(2) more: vec4<f32>, // which of many it is, 0 to 1; how the ground rises across and down; how high it flies, or 0
+    @location(3) tint: vec4<f32>, // unorm8, over 2
+    @location(4) own: vec4<f32>, // unorm8: how high the sun must stand to be seen from there; how fast it is, over 4 metres a second, or 40 in the air; its stride, over 4 metres; spare
+};

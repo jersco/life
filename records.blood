@@ -184,7 +184,8 @@ fn records_part() -> str {
     let shade: Option<life.ShadeRec> = .None
     let fore: Option<life.ForeRec> = .None
     let chunk: Option<life.ChunkRec> = .None
-    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}"
+    let roamer: Option<life.RoamerRec> = .None
+    "// Made from records.blood, where it is said what each is: change it there.\n${life.Record.decl(flame)}${life.Record.decl(flare)}${life.Record.decl(plate)}${life.Record.decl(shade)}${life.Record.decl(fore)}${life.Record.decl(chunk)}${life.Record.decl(roamer)}"
 }
 
 /// A fire's record, as `flame` of `flames.wgsl` has it, but for one plate of it.
@@ -262,3 +263,23 @@ struct ChunkRec {
     /// unorm8
     tint: [u8; 4]
 }
+
+/// One of a herd, as `herd.part.wgsl` has it.
+@derive(Copy, life.Record)
+struct RoamerRec {
+    /// the middle of its home on the ground, how far that is lifted, points to a metre
+    place: simd<f32, 4>
+    /// how far from its herd it keeps, across and down; which herd, 0 to 1; how far the herd roams
+    home: simd<f32, 4>
+    /// which of many it is, 0 to 1; how the ground rises across and down; how high it flies, or 0
+    more: simd<f32, 4>
+    /// unorm8, over 2
+    tint: [u8; 4]
+    /// unorm8: how high the sun must stand to be seen from there; how fast it is, over 4 metres a second, or 40 in the air; its stride, over 4 metres; spare
+    own: [u8; 4]
+}
+
+/// Where `home` and `more` begin in a Roamer record's bytes, after the `vec4` before each: who reads them back
+/// (`land.blood`) counts from here, and records_tests.blood holds it to the packing.
+const ROAMER_HOME: u64 = 16u64
+const ROAMER_MORE: u64 = 32u64

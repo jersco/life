@@ -59,7 +59,7 @@ pub const SQUARES: u64 = 64u64
 /// How far a shape reaches about its foot at most, in tiles.
 priv const BROAD: f32 = 5.0
 /// As long as the record of one of a herd is (`Roamer.put`).
-priv const ROAMER: u64 = 56u64
+priv fn roamer_size() -> u64 { life.record_size<life.RoamerRec>(.None) }
 /// Smaller than this nobody sees in what order trees stand.
 priv const SEEN: f32 = 0.16
 /// Seen smaller than 0.40 what goes from afar is gone and what stands for it has grown, and from 0.50 on all is there as it
@@ -729,11 +729,12 @@ fn part_of_note(note: [u8], at: u64, len: u64) -> Vec<u8> {
 priv fn herd_in(mut out: Vec<u8>, records: Vec<u8>, sight: Sight) -> bool {
     let before = out.len()
     let bytes = records.view_of()
-    for i in 0..records.len() / ROAMER {
-        let at = i * ROAMER
+    let stride = life.roamer_size()
+    for i in 0..records.len() / stride {
+        let at = i * stride
         // As far as it goes from the middle of its home, and as large as it is itself.
-        let far = life.read(bytes, at + 28u64) * 1.4 + std.f32.abs(life.read(bytes, at + 16u64)) + std.f32.abs(life.read(bytes, at + 20u64)) + life.read(bytes, at + 44u64) + 120.0
-        if sight.has(life.read(bytes, at), life.read(bytes, at + 4u64), far) { for b in bytes[at..at + ROAMER] { out.push(b) } }
+        let far = life.read(bytes, at + life.ROAMER_HOME + 12u64) * 1.4 + std.f32.abs(life.read(bytes, at + life.ROAMER_HOME)) + std.f32.abs(life.read(bytes, at + life.ROAMER_HOME + 4u64)) + life.read(bytes, at + life.ROAMER_MORE + 12u64) + 120.0
+        if sight.has(life.read(bytes, at), life.read(bytes, at + 4u64), far) { for b in bytes[at..at + stride] { out.push(b) } }
     }
     out.len() > before
 }

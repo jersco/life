@@ -36,7 +36,5 @@ pub struct Roamer {
 
 /// Adds it to the records of its shape, for `Packed.grown`.
 pub fn Roamer.put(r: life.Roamer, mut out: Vec<u8>) {
-    for x in [r.x, r.y, r.lift, r.size, r.off_x, r.off_y, r.herd, r.roams, r.seed, r.rise_x, r.rise_y, r.high] { out.push_u32_le(x.to_bits()) }
-    out.push_u32_le(life.bytes_of_color(ui.Color { r: r.tint.r * 0.5, g: r.tint.g * 0.5, b: r.tint.b * 0.5, a: r.tint.a }))
-    out.push_u32_le(life.bytes_of_color(ui.Color { r: std.num.min<f32>(r.dark / 2.5, 1.0), g: r.fast / (if r.high > 0.0 { 40.0f32 } else { 4.0f32 }), b: r.stride / 4.0, a: 1.0 }))
+    life.Record.put(life.RoamerRec { place: life.four(r.x, r.y, r.lift, r.size), home: life.four(r.off_x, r.off_y, r.herd, r.roams), more: life.four(r.seed, r.rise_x, r.rise_y, r.high), tint: life.color8(ui.Color { r: r.tint.r * 0.5, g: r.tint.g * 0.5, b: r.tint.b * 0.5, a: r.tint.a }), own: life.color8(ui.Color { r: std.num.min<f32>(r.dark / 2.5, 1.0), g: r.fast / (if r.high > 0.0 { 40.0f32 } else { 4.0f32 }), b: r.stride / 4.0, a: 1.0 }) }, mut out)
 }

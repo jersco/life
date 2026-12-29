@@ -25,6 +25,7 @@ struct Out {
 fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
 #include "life/lamps.part.wgsl"
 
+#include "life/records.part.wgsl"
 #include "life/herd.part.wgsl"
 
 // Turned forward and down about `at`: up is x, forward is y.
