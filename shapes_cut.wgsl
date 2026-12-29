@@ -235,7 +235,7 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
         c = as_light(textureSampleLevel(stuff, door_round, vec2<f32>(0.5), select(0u, u32(numbers.sheet.x + 0.5), red), 9.0).rgb) * v.tint.rgb;
         c *= mix(vec3<f32>(1.02, 0.96, 0.88), vec3<f32>(0.92, 0.97, 1.02), own_) * (0.62 + 0.50 * fract(own_ * 7.7)) * (0.60 + 0.50 * broad + 0.40 * fine);
         c *= mix(select(0.75, 0.42, burning), 1.0, joint);
-        c *= select(1.3, 1.0, burning);
+        c *= select(1.7, 1.0, burning);
         // A side is darkest at its foot, where it meets the next block.
         open = select(mix(0.42, 0.78, smoothstep(0.0, 0.8, f.z)), 0.92, n.z > 0.5);
         if (!burning) { open = max(open, 1.0); }
