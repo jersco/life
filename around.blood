@@ -1,0 +1,154 @@
+/// The shortest way on foot round what stands about: for somebody of a crowd (`life.go_on`) who cannot go straight.
+/// It is looked for over places half a square apart (A*), with every post as thick as it is, so that nobody is sent
+/// through a cart that fills half a square; and then cut short to the farthest place that can be gone to straight.
+namespace life
+
+/// How many places a square has along each side.
+priv const FINE: u64 = 2u64
+/// How near to a post a place may lie at least: nearer, and a step across the corner of two places would go through it.
+priv const CLEARS: f32 = 0.36
+/// A place that has not been reached.
+priv const NOT_YET: f32 = 1.0e9
+priv const NOBODY: u32 = 0xFFFFFFFFu32
+
+/// Where somebody `wide` who stands at `x`, `y` and is bound for a place heads now: the place itself when they can go
+/// straight, else the first turn of the shortest way round. A place nobody can stand on, or none can come to, is gone
+/// to as near as one can; whoever is as near as that stays where they are.
+pub fn Blocks.toward(b: life.Blocks, x: f32, y: f32, to_x: f32, to_y: f32, wide: f32) -> (f32, f32) {
+    if b.wide == 0u64 || b.solid.len() == 0u64 || b.clear(x, y, to_x, to_y, wide) { return (to_x, to_y) }
+    let g = b.places(wide)
+    let .Some(from) = g.nearest_open(x, y) else { return (to_x, to_y) }
+    let .Some(goal) = g.nearest_open(to_x, to_y) else { return (to_x, to_y) }
+    let n = g.shut.len()
+    let far: Vec<f32> = Vec.filled<f32>(n, NOT_YET)
+    let back: Vec<u32> = Vec.filled<u32>(n, NOBODY)
+    let open = Heap {}
+    far[from] = 0.0
+    open.push(g.apart(from, goal), from)
+    let (best, least) = (from, g.apart(from, goal))
+    while open.at.len() > 0u64 {
+        let (worth, at) = open.pop()
+        if at == goal { best = at; break }
+        let left = g.apart(at, goal)
+        if worth > far[at] + left + 0.001 { continue }
+        if left < least { least = left; best = at }
+        let (i, j) = (at % g.wide, at / g.wide)
+        for k in 0..8u64 {
+            let (dx, dy) = EIGHT[k]
+            let (ni, nj) = (i.to_i64() + dx, j.to_i64() + dy)
+            if ni < 0i64 || nj < 0i64 || ni >= g.wide.to_i64() || nj >= g.high.to_i64() { continue }
+            let to = nj.to_u64() * g.wide + ni.to_u64()
+            if g.shut[to] { continue }
+            // Nobody squeezes between two corners.
+            if k >= 4u64 && (g.shut[j * g.wide + ni.to_u64()] || g.shut[nj.to_u64() * g.wide + i]) { continue }
+            let long = far[at] + (if k >= 4u64 { 1.4142f32 } else { 1.0 })
+            if long + 0.001 < far[to] { far[to] = long; back[to] = at.to_u32(); open.push(long + g.apart(to, goal), to) }
+        }
+    }
+    // As far along it as one can go straight.
+    let at = best
+    if best == goal && !g.shut_about(to_x, to_y) { let (px, py) = g.place(at); if b.clear(x, y, px, py, wide) && b.clear(px, py, to_x, to_y, wide) { return (px, py) } }
+    while at != from {
+        let (px, py) = g.place(at)
+        if b.clear(x, y, px, py, wide) { return (px, py) }
+        let before = back[at]
+        if before == NOBODY || before.to_u64() == from { return (px, py) }
+        at = before.to_u64()
+    }
+    // There already, or in something: the open place beside them.
+    let (px, py) = g.place(from)
+    if (px - x) * (px - x) + (py - y) * (py - y) > 0.16 { (px, py) } else { (x, y) }
+}
+
+priv const EIGHT: [(i64, i64); 8] = [(1i64, 0i64), (-1i64, 0i64), (0i64, 1i64), (0i64, -1i64), (1i64, 1i64), (1i64, -1i64), (-1i64, 1i64), (-1i64, -1i64)]
+
+/// The places of some squares, a row of `wide` after the other, and which nobody can stand on.
+priv struct Places { left: f32, top: f32, wide: u64, high: u64, shut: Vec<bool> }
+
+priv fn Blocks.places(b: life.Blocks, wide: f32) -> Places {
+    let high = b.solid.len() / b.wide
+    let (w, h) = (b.wide * FINE, high * FINE)
+    let shut: Vec<bool> = [b.solid[k / w / FINE * b.wide + k % w / FINE] for k in 0..w * h]
+    let g = Places { left: b.left.to_f32() - 0.25, top: b.top.to_f32() - 0.25, wide: w, high: h, shut: move shut }
+    for (px, py, thick) in b.posts {
+        let room = std.num.max<f32>(thick + wide * 0.6 + 0.04, CLEARS)
+        let (i0, i1) = (g.column(px - room), g.column(px + room))
+        let (j0, j1) = (g.row(py - room), g.row(py + room))
+        for j in j0..j1 + 1u64 {
+            for i in i0..i1 + 1u64 {
+                let (x, y) = g.place(j * w + i)
+                if (x - px) * (x - px) + (y - py) * (y - py) < room * room { g.shut[j * w + i] = true }
+            }
+        }
+    }
+    g
+}
+
+priv fn Places.place(g: Places, at: u64) -> (f32, f32) { (g.left + (at % g.wide).to_f32() * 0.5, g.top + (at / g.wide).to_f32() * 0.5) }
+priv fn Places.column(g: Places, x: f32) -> u64 { std.num.clamp<f32>((x - g.left) * 2.0 + 0.5, 0.0, (g.wide - 1u64).to_f32()).to_u64() }
+priv fn Places.row(g: Places, y: f32) -> u64 { std.num.clamp<f32>((y - g.top) * 2.0 + 0.5, 0.0, (g.high - 1u64).to_f32()).to_u64() }
+priv fn Places.shut_about(g: Places, x: f32, y: f32) -> bool { g.shut[g.row(y) * g.wide + g.column(x)] }
+
+/// How far it is at least from one place to another by steps to the eight about it, in steps.
+priv fn Places.apart(g: Places, a: u64, b: u64) -> f32 {
+    let dx = std.f32.abs((a % g.wide).to_f32() - (b % g.wide).to_f32())
+    let dy = std.f32.abs((a / g.wide).to_f32() - (b / g.wide).to_f32())
+    std.num.max<f32>(dx, dy) + std.num.min<f32>(dx, dy) * 0.4142
+}
+
+/// The open place nearest to a spot, within two squares and a half; none when all is shut there.
+priv fn Places.nearest_open(g: Places, x: f32, y: f32) -> Option<u64> {
+    let (ci, cj) = (g.column(x), g.row(y))
+    let best: Option<u64> = .None
+    let least = NOT_YET
+    for ring in 0..6u64 {
+        for j in cj.saturating_sub(ring)..std.num.min<u64>(cj + ring + 1u64, g.high) {
+            for i in ci.saturating_sub(ring)..std.num.min<u64>(ci + ring + 1u64, g.wide) {
+                let at = j * g.wide + i
+                if g.shut[at] { continue }
+                let (px, py) = g.place(at)
+                let d = (px - x) * (px - x) + (py - y) * (py - y)
+                if d < least { least = d; best = .Some(at) }
+            }
+        }
+        if best is .Some(_) { return best }
+    }
+    .None
+}
+
+/// Those still to be looked at, the most promising on top.
+priv struct Heap { at: Vec<(f32, u64)> = [] }
+
+priv fn Heap.push(mut h: Heap, worth: f32, place: u64) {
+    h.at.push((worth, place))
+    let i = h.at.len() - 1u64
+    while i > 0u64 {
+        let up = (i - 1u64) / 2u64
+        if h.at[up].0 <= h.at[i].0 { return }
+        let one = h.at[up]
+        h.at[up] = h.at[i]
+        h.at[i] = one
+        i = up
+    }
+}
+
+priv fn Heap.pop(mut h: Heap) -> (f32, u64) {
+    let top = h.at[0u64]
+    let last = h.at[h.at.len() - 1u64]
+    h.at.truncate(h.at.len() - 1u64)
+    let n = h.at.len()
+    if n == 0u64 { return top }
+    h.at[0u64] = last
+    let i = 0u64
+    loop {
+        let k = i * 2u64 + 1u64
+        if k >= n { break }
+        if k + 1u64 < n && h.at[k + 1u64].0 < h.at[k].0 { k += 1u64 }
+        if h.at[i].0 <= h.at[k].0 { break }
+        let one = h.at[k]
+        h.at[k] = h.at[i]
+        h.at[i] = one
+        i = k
+    }
+    top
+}

@@ -299,7 +299,7 @@ test "whoever is bound for the far side of a wall is told the way round it" {
     let w = b.ways(1.0, 1.0)
     let long = w.long(b, 7.0, 1.0) ?? 0.0
     assert long > 12.0
-    let (x, y) = w.first(b, 7.0, 1.0, 0.2)
+    let (x, y) = b.toward(1.0, 1.0, 7.0, 1.0, 0.2)
     assert y > 5.0
     assert b.clear(1.0, 1.0, x, y, 0.2)
     // Up against the wall nobody goes on into it.
@@ -307,6 +307,32 @@ test "whoever is bound for the far side of a wall is told the way round it" {
     for _ in 0..120u64 { life.go_on(mut all, [(1.5, 0.0)], 0.016, b) }
     assert all[0u64].x < 3.6
     assert all[0u64].vx < 0.2
+}
+
+test "nobody is held up by a cart in their way, whichever side they come from" {
+    // Three round things in a row, as a cart is, in the middle of open ground.
+    let cart: Vec<(f32, f32, f32)> = [(5.6, 6.0, 0.3), (6.0, 6.0, 0.3), (6.4, 6.0, 0.3)]
+    let b = life.Blocks { left: 0, top: 0, wide: 13, solid: [false for _ in 0..169u64], posts: cart }
+    for k in 0..16u64 {
+        let a = k.to_f32() * 0.3927
+        let (x, y, tx, ty) = (6.0 + 3.0 * std.f32.cos(a), 6.0 + 3.0 * std.f32.sin(a), 6.0 - 3.0 * std.f32.cos(a), 6.0 - 3.0 * std.f32.sin(a))
+        let all: Vec<life.Body> = [life.Body { x, y }]
+        let took = 0u64
+        for n in 0..400u64 {
+            let (dx, dy) = (tx - all[0u64].x, ty - all[0u64].y)
+            if dx * dx + dy * dy < 0.04 { break }
+            took = n
+            let (gx, gy) = b.toward(all[0u64].x, all[0u64].y, tx, ty, 0.2)
+            let (ux, uy) = (gx - all[0u64].x, gy - all[0u64].y)
+            let far = std.num.max<f32>(std.f32.sqrt(ux * ux + uy * uy), 0.001)
+            life.go_on(mut all, [(ux / far * 1.5, uy / far * 1.5)], 0.033, b)
+        }
+        // Six long at one and a half in a second: four seconds, and one for the way round.
+        assert took < 155u64
+    }
+    // Sent to where the cart itself stands, they stop beside it.
+    let (x, y) = b.toward(6.0, 9.0, 6.0, 6.0, 0.2)
+    assert y > 6.3 && y < 7.3 && std.f32.abs(x - 6.0) < 1.0
 }
 
 test "whoever is told when to be at each bend is there then, and waits where they start until they set out" {

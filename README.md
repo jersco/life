@@ -439,13 +439,13 @@ s.gait.figure(0u32, SIZE, (was_x, was_y, 0.0), (x, y, 0.0))
   stands need not be drawn anew for it. `life.go_on(mut bodies, wants, secs, blocks)` moves such a crowd: each `life.Body`
   gathers pace toward where it wants to go, pushes past the others (the lighter by `weight` gives more) and slides along the
   squares of `life.Blocks` and round its `posts`, round things such as trunks.
-- **The way round** for such a one: `blocks.ways(x, y)` finds all the ways from a place at once, for as many places as they are
-  asked of after.
+- **The way round** for such a one: `blocks.toward` says where to head now, the first turn of the shortest way round squares and
+  posts, each post as thick as it is. `blocks.ways(x, y)` says how far it is to as many places as one likes at once.
 
 ```blood
 let ways = blocks.ways(x, y)
 if ways.long(blocks, foe_x, foe_y) is .Some(far) { … }          // how far it is, or none when no way leads there
-let (ax, ay) = ways.first(blocks, foe_x, foe_y, body.wide)     // where to head now: as far along as one can go straight
+let (ax, ay) = blocks.toward(x, y, foe_x, foe_y, body.wide)    // where to head now: as far along as one can go straight
 if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether somebody so wide can go straight
 ```
 
