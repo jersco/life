@@ -558,7 +558,8 @@ The types have the same names and fields. In your app:
 
 `sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `veil.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl`, `shade.wgsl`, `chunks.wgsl` and `chunks_shade.wgsl` are the shaders; `shaders.gen.blood` is what they
 translate to, and is committed, so that nobody who uses Life needs a tool. What they are given stands in `numbers.blood`; `blood test life -k numbers` writes `numbers.part.wgsl` from it and
-fails until it is the newest. After a change:
+fails until it is the newest. The bytes given for each thing drawn are declared once too, in `records.blood`, and their WGSL (`records.part.wgsl`) is made from that: a record there is
+filled by field name (`life.Record.put`), and its size is `life.record_size`, so the shader and its bytes cannot come apart. After a change:
 
 ```sh
 vein shaders "$PWD"
