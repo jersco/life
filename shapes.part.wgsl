@@ -24,6 +24,7 @@ struct Varying {
     @location(7) @interpolate(flat) own: vec4<f32>,
     @location(8) @interpolate(flat) what: vec4<u32>,  // of what, what else (Corner.b), which piece; 1 when it is chosen, and how broken it is (`undone`)
     @location(9) foot: vec2<f32>,   // the place of the ground it is over
+    @location(10) glow: f32,        // how much a deep liquid glows of itself: its sprite's dark, over 2.5
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -227,6 +228,7 @@ fn vs(s_: Standing, shape: Corner) -> Varying {
     // The colour of what grows is that of its leaves.
     out.tint = vec4<f32>(select(lit(s.tint.rgb) * 4.0, vec3<f32>(1.0), grows && !leaf), s.tint.a);
     out.own = vec4<f32>(lit(s.own.rgb), over_ridge(s.own.a));
+    out.glow = s.own.a;
     var of_ = c.b.x;
     // Its pale stone stands first among the stuffs, and the same in red last.
     if (s.more.x > 0.5 && s.more.x < 1.5 && of_ < 3u) { of_ += u32(numbers.sheet.x + 0.5); }
@@ -292,7 +294,7 @@ fn is_liquid(stuff: u32) -> bool {
 // A deep liquid in the light of the hour: colour by how much liquid the eye looks through, from `deep` where it
 // is thick to `edge` where it thins against what holds it, a sky reflected by fresnel with one sharp highlight
 // from sun or moon and a warm one from the nearest fire, rings running out from where streams meet it, and its
-// own light when its tint's alpha is over 1.
+// own light by how much its sprite's dark says (`glow`).
 fn liquid_light(v: Varying, n_in: vec3<f32>, open: f32, sun_: f32) -> vec3<f32> {
     let t = door.time;
     let wide = max(numbers.liquid.misc.x, 0.001);
@@ -322,7 +324,7 @@ fn liquid_light(v: Varying, n_in: vec3<f32>, open: f32, sun_: f32) -> vec3<f32> 
         col += g.glint * vec3<f32>(1.0, 0.55, 0.28) * 1.1 + g.on * vec3<f32>(0.5, 0.07, 0.04) * 0.5;
     }
     col += vec3<f32>(0.12, 0.02, 0.012) * max(ring, 0.0) * (v.tint.rgb * 0.25 + vec3<f32>(0.4));
-    let glow_amt = clamp(v.tint.a - 1.0, 0.0, 1.0);
+    let glow_amt = clamp(v.glow, 0.0, 1.0);
     if (glow_amt > 0.0) {
         let pulse = 0.62 + 0.38 * sin(t * 2.5133 + length(v.world.xy) * 9.0);
         col += numbers.liquid.glow.rgb * glow_amt * pulse * (1.15 - 0.55 * edge) * 1.5;

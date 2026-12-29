@@ -53,8 +53,9 @@ struct LandNumbers {
 }
 
 /// A deep liquid, as shapes are shaded: colour by how much of it the eye looks through, from `deep` in a thick
-/// middle to `edge` where it thins against what holds it, and `glow` when it gives light of its own (a tint
-/// whose alpha is over 1). `misc` is how wide one such body is, where its rings run out from, and what is spare;
+/// middle to `edge` where it thins against what holds it, and `glow` colour when it gives light of its own,
+/// by how much its sprite's dark says (over 2.5 is full). `misc` is how wide one such body is, where its rings
+/// run out from, and what is spare;
 /// `bits` says which stuffs are liquid, 24 to a number, as `Shapes.liquids` gives them.
 @repr(C, nopad) @derive(abi.Wgsl, life.Told, Copy)
 struct Liquid {
