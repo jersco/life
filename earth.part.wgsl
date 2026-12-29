@@ -124,7 +124,7 @@ fn relief(n: vec3<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: u32,
 
 // The light on ground of the colour `own` in a mood, the sun's and the sky's (`day`) and that of the lamps (`lamp`, as the
 // corners have it). `wet` is how much it gleams, and water stands where `pool` is 1.
-fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: vec3<f32>, level: vec3<f32>, wet: f32, pool: f32, sun_: f32) -> vec3<f32> {
+fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: vec3<f32>, level: vec3<f32>, wet: f32, pool: f32, sun_: f32, snow: f32) -> vec3<f32> {
     let face = normalize(mix(n, level, pool * 0.85));
     // What is wet throws a lamp back in a narrow line toward it, and a puddle shows the flame itself.
     let gleam = 0.02 + 0.13 * wet + 0.75 * pool;
@@ -136,6 +136,9 @@ fn mooded(own: vec3<f32>, day: vec3<f32>, lamp: vec3<f32>, flat_: vec2<f32>, n: 
         on = g.on;
         glint = g.glint;
     }
+    // Snow takes lamp light softly: many lamps over a bright sheet would blow it to white, so what falls
+    // on snow is pressed down as it grows, and pools keep their falloff, their colour and their shadows.
+    on = on / (1.0 + snow * dot(on, vec3<f32>(0.25, 0.60, 0.15)) * 1.8);
     let eye = to_eye();
     let moon = pow(max(dot(face, normalize(to_sun() + eye)), 0.0), 48.0) * sun_;
     let away = 1.0 - max(dot(face, eye), 0.0);

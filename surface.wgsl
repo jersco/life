@@ -255,11 +255,15 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let up = smoothstep(numbers.hour.how.x - 1.2, numbers.hour.how.x + 2.2, high + (n.z - 0.62) * 9.0 + drift * 6.0 + (c.a - 0.5) * 2.4) * smoothstep(0.34, 0.52, n.z + drift * 0.12);
     let lying = smoothstep(0.0, 0.16, numbers.hour.how.y * 1.25 - 0.42 + drift * 0.62 + (c.a - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * step(0.01, numbers.hour.how.y);
     let snow = clamp(max(up, lying), 0.0, 1.0);
+    var snow_grain = 1.0;
     if (near_ > 0.0) {
-        own *= 1.0 + near_ * grit_of(own, q, qx, qy) * (1.0 - snow);
+        let grit_ = grit_of(own, q, qx, qy);
+        own *= 1.0 + near_ * grit_ * (1.0 - snow);
+        snow_grain = 1.0 + near_ * grit_ * 0.55 * snow;
     }
-    // It is blue in its shadows of itself and white where the light falls.
-    own = mix(own, vec3<f32>(0.90, 0.985, 1.13) * SNOW * (1.0 + drift * 0.22), snow);
+    // It is blue in its shadows of itself and white where the light falls. The land's patches and drifts
+    // are kept in it, or a field of snow is one flat sheet.
+    own = mix(own, vec3<f32>(0.90, 0.985, 1.13) * SNOW * (1.0 + drift * 0.55) * (1.0 + patchy) * snow_grain, snow);
 
     let open = v.color.x;
     let sun_ = over_ridge(v.lie.z);
@@ -270,7 +274,10 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     // Broken ground is lit a little even where it leans away.
     let bright = numbers.hour.sun.rgb * sun_ * (face * 0.94 + 0.06);
     let round = numbers.hour.sky.rgb * (0.42 + 0.58 * n.z) * (HOLLOWS + (1.0 - HOLLOWS) * open) + numbers.hour.ground.rgb * (0.30 + 0.70 * (1.0 - n.z)) * (0.4 + 0.6 * open);
-    var light = own * (bright + round + v.lamp);
+    // What lamps throw on snow is pressed down softly as it grows (as in `mooded`): pools stay warm and
+    // graded, and between them the snow is the cold sky's. Unsnowed ground takes its lamp light as before.
+    let lamp_use = v.lamp / (1.0 + snow * dot(v.lamp, vec3<f32>(0.25, 0.60, 0.15)) * 1.8);
+    var light = own * (bright + round + lamp_use);
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - max(dot(n, to_eye()), 0.0);
     let turned2 = turned * turned;
