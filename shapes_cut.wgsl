@@ -194,7 +194,10 @@ fn roomed(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     let slant = select(hit.x, hit.y, abs(v.n.x) > abs(v.n.y));
     let rafter = select(smoothstep(0.30, 0.38, abs(fract(slant / 0.20) - 0.5)), 0.0, masonry);
     let edge = exp(-deep / 0.07);
-    let c = select(vec3<f32>(0.120, 0.082, 0.052), vec3<f32>(0.20, 0.19, 0.175), masonry) * (0.45 + 1.1 * fibre) * (0.10 + 0.62 * edge + 0.42 * rafter * exp(-deep / 0.30));
+    // Broken by blows the timber is pale where it split and the room behind has the day in it; burnt it is black.
+    let burnt = ((v.what.w >> 25u) & 1u) != 0u;
+    let stuff_ = select(select(vec3<f32>(0.30, 0.225, 0.15), vec3<f32>(0.120, 0.082, 0.052), burnt), vec3<f32>(0.20, 0.19, 0.175), masonry);
+    let c = stuff_ * (0.45 + 1.1 * fibre) * (select(0.34, 0.10, burnt) + 0.62 * edge + 0.42 * rafter * exp(-deep / 0.30));
     let n = normalize(to_eye() + vec3<f32>(fibre - 0.5, 0.5 - fibre, 0.3) * 0.8);
     var u = v;
     u.what.y = 0u;
@@ -204,7 +207,10 @@ fn roomed(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
 // The broken inside of it: the sides of the blocks that still stand, or split timber. It goes by the place alone, whichever
 // surface it is seen through.
 fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
-    if (!walled(v) && !fenced(v)) { return roomed(v, hit, deep); }
+    let burnt = ((v.what.w >> 25u) & 1u) != 0u;
+    // A gatehouse or a tower of a wall that is knocked open shows its masonry, as the wall beside it does; a house, or what
+    // burned, shows the dark of its rooms.
+    if (!walled(v) && !fenced(v) && (burnt || !in_blocks(v.what.x))) { return roomed(v, hit, deep); }
     let stone = in_blocks(v.what.x);
     let size = grain_of(v);
     let eye = to_eye();
@@ -255,6 +261,13 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     let a = min(v.tint.a, 1.0) * door_cover(v.at.xy);
     var sun_ = over_ridge(0.10) * v.own.a;
     if (walled(v) && sun_ > 0.0) { sun_ *= sun_in(v, hit + n * 0.02); }
+    // Within a gatehouse it is the rough heart of the wall behind the dressed face: in its shade, darker the deeper.
+    if (!walled(v) && !fenced(v)) {
+        let shade = exp(-deep / 0.16);
+        c *= 0.30 + 0.26 * shade;
+        open *= 0.55 + 0.35 * shade;
+        sun_ *= 0.55 * shade;
+    }
     var u = v;
     u.what.y = 0u;
     return shone(u, c, c, n, open, sun_, a);
