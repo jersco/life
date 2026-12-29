@@ -283,6 +283,12 @@ fn marked(v: Varying) -> vec4<f32> {
         let dart_ = max(line_of(q.x, 5.0) * step(abs(q.y - far), half * 0.13), line_of(q.y, 5.0) * step(abs(q.x - far), half * 0.13)) * exp(-4.0 * age);
         return inked(v.tint.rgb, max(max(ring.x, dot_.x), max(snap.x, dart_.x)), max(max(ring.y, dot_.y), max(snap.y, dart_.y))) * a;
     }
+    if (kind > 11.5) {
+        // One thin clean ring flat on the ground round the feet: open inside, no fill, no wave, in without a bounce.
+        let d = length(p) * half;
+        let ring = line_of(d - half * 0.93, clamp(half * 0.045, 1.2, 2.0));
+        return inked(v.tint.rgb, ring.x, ring.y * 0.6) * smoothstep(0.0, 0.12, age);
+    }
     if (kind > 9.5) {
         // A slim bar over the head: dark-edged (gold for a hero), filled from the left by the share in the tint's alpha, in within a breath without overshoot.
         let by = abs(p.y + 0.80) * half;
