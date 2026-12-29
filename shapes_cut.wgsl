@@ -264,8 +264,8 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     // Within a gatehouse it is the rough heart of the wall behind the dressed face: in its shade, darker the deeper.
     if (!walled(v) && !fenced(v)) {
         let shade = exp(-deep / 0.16);
-        c *= 0.30 + 0.26 * shade;
-        open *= 0.55 + 0.35 * shade;
+        c *= select(0.62 + 0.30 * shade, 0.30 + 0.26 * shade, burning);
+        open *= select(0.80 + 0.20 * shade, 0.55 + 0.35 * shade, burning);
         sun_ *= 0.55 * shade;
     }
     var u = v;
