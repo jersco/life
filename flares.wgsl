@@ -89,6 +89,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     var ahead = vec2<f32>(1.0, 0.0);
     var how = vec4<f32>(f32(kind), gone / flare.when.z, flare.when.w + turn * 0.37, 1.0);
     var reach = size;
+    var place_ = vec2<f32>(0.0);  // how far off its foot it is, in its own sizes, up counted up
     var more = vec4<f32>(0.0);
     if (kind == 0) {
         let off = (vec2<f32>(dice(vec2<f32>(turn + 3.0, flare.when.w * 91.0)), dice(vec2<f32>(turn + 11.0, flare.when.w * 57.0))) - 0.5) * 2.0 * flare.tint.w;
@@ -217,7 +218,20 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     } else if (kind == 8) {
         p = corner * vec2<f32>(0.72, 0.78) + vec2<f32>(0.0, 0.50);
     } else if (kind == 9) {
-        p = corner * vec2<f32>(0.70, 0.75) + vec2<f32>(0.0, 0.58);
+        // One ember that a fire lets go, the `to.x`th: it rises, sways, is carried off by the wind and dies. Each has its own
+        // small plate, for most of the air over a fire is empty.
+        let k = flare.to.x;
+        let own = k * 2.39996 + flare.when.w * 11.0;
+        let run = door.time * (0.16 + 0.10 * dice(vec2<f32>(k, 3.0))) + k * 0.381;
+        let life_ = fract(run);
+        let turn_ = dice(vec2<f32>(floor(run), k + 9.0));
+        let over = vec2<f32>(cos(own * 2.0), sin(own * 2.0)) * (0.04 + 0.12 * turn_) + vec2<f32>(sin(own + life_ * 7.0), cos(own + life_ * 6.0)) * 0.07 * (0.3 + life_) + BLOWS * life_ * life_ * 0.42;
+        let s = before_eye(vec3<f32>(over, life_ * (0.85 + 0.45 * turn_)), eye_side(), eye_slant()).xy;
+        let dot_ = clamp(0.9 / max(size * door.zoom * door.scale, 1.0), 0.0055, 0.0145);  // no bigger than need be to be seen
+        how.w = (1.0 - life_ * life_) * smoothstep(0.0, 0.08, life_) * (0.6 + 0.4 * sin(door.time * 11.0 + own * 3.0));
+        p = corner;
+        place_ = s;
+        reach = size * dot_ * 3.4;
     } else {
         p = corner * 1.025 + vec2<f32>(0.0, 0.80);
         reach = size / 1.75;
@@ -233,7 +247,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     // What is there for good is in the middle of its life, and comes in at once.
     if (flare.when.z > 600.0) { how.y = 0.5; }
     let foot = on_screen(spot.xy) - vec2<f32>(0.0, spot.z * door.zoom);
-    if (beside(foot, reach * 5.0)) { out.position = nowhere(); return out; }
+    if (beside(foot, max(reach, size * 0.4) * 5.0)) { out.position = nowhere(); return out; }
     var q = vec2<f32>(p.x, -p.y);
     if (kind == 10 || kind == 13 || kind == 17 || kind == 18 || kind == 21 || kind == 0 && how.x < 1.0) { q = ahead * p.x * select(1.0, more.y, kind == 17) + vec2<f32>(-ahead.y, ahead.x) * p.y; }
     out.at = p;
@@ -241,7 +255,7 @@ fn vs(flare: Flare, @builtin(vertex_index) i: u32) -> Varying {
     out.tint = flare.tint.rgb;
     // Dust is lit by the fires near it.
     if (kind == 12) { out.more = vec4<f32>(lamps_at_corner(spot.xy, 0.0, vec3<f32>(0.0, 0.0, 1.0)), more.w); }
-    out.on = foot + q * reach * door.zoom;
+    out.on = foot + (q * reach + vec2<f32>(place_.x, -place_.y) * size) * door.zoom;
     out.position = door_place(out.on);
     // What stands about it is in the light, not before it.
     let before = select(select(select(10.0, size * 0.9, kind == 1), size * 0.25, kind == 14 || kind == 23), 400.0, kind == 24);
@@ -558,20 +572,8 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         }
         much *= on;
     } else if (kind == 9) {
-        // Embers that a fire lets go: they rise, sway, are carried off by the wind and die.
-        let dot_ = clamp(length(dpdx(p)) * 0.9, 0.0055, 0.0145);  // no bigger than need be to be seen
-        for (var k = 0; k < 16; k++) {
-            let own = f32(k) * 2.39996 + seed * 11.0;
-            let pace = 0.16 + 0.10 * dice(vec2<f32>(f32(k), 3.0));
-            let run = clock * pace + f32(k) * 0.381;
-            let life_ = fract(run);
-            let turn = dice(vec2<f32>(floor(run), f32(k) + 9.0));
-            let over = vec2<f32>(cos(own * 2.0), sin(own * 2.0)) * (0.04 + 0.12 * turn) + vec2<f32>(sin(own + life_ * 7.0), cos(own + life_ * 6.0)) * 0.07 * (0.3 + life_) + BLOWS * life_ * life_ * 0.42;
-            let s = before_eye(vec3<f32>(over, life_ * (0.85 + 0.45 * turn)), side_, slant).xy;
-            let r = length(p - s);
-            let glow = 0.6 + 0.4 * sin(clock * 11.0 + own * 3.0);
-            much += (smoothstep(dot_, dot_ * 0.35, r) * 2.0 + 0.20 * smoothstep(dot_ * 3.4, 0.0, r)) * (1.0 - life_ * life_) * smoothstep(0.0, 0.08, life_) * glow;
-        }
+        let r = length(p) * 3.4;
+        much = (smoothstep(1.0, 0.35, r) * 2.0 + 0.20 * smoothstep(3.4, 0.0, r)) * v.how.w;
     } else if (kind == 19) {
         // A spirit: it comes up out of the ground, leans the way it flies and goes out like breath.
         let on = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.72, 1.0, t));

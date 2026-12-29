@@ -191,7 +191,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
         // From afar the relief is finer than a pixel.
         let which = u32(top.x + 0.5);
         let copies = numbers.mixes[which].x;
-        let m = relief(n, v.uv * copies, dx * copies, dy * copies, u32(numbers.looks[which].how.x + 0.5), qx, qy, smoothstep(0.7, 1.6, px) * (1.0 - snow) * mix(0.45, 1.0, wet));
+        // Reading the painting three times more is for a strong machine; another keeps what it has.
+        let deep = select(0.0, smoothstep(0.7, 1.6, px) * (1.0 - snow) * mix(0.45, 1.0, wet), numbers.mood.w > 0.5);
+        let m = relief(n, v.uv * copies, dx * copies, dy * copies, u32(numbers.looks[which].how.x + 0.5), qx, qy, deep);
         let soaked = wet * numbers.mood.y * (1.0 - snow);
         let pool = soaked * smoothstep(0.54, 0.66, lies.r + v.wide.y * 0.35) * smoothstep(0.9, 0.98, n.z);
         let flat_ = v.world - vec2<f32>(v.high * 0.40, -v.high * 0.29);

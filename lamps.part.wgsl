@@ -38,6 +38,7 @@ fn lamp_near(near: vec4<f32>, k: i32) -> i32 {
 fn lamplight(p: vec2<f32>) -> vec3<f32> {
     var sum = 0.0;
     let near = lamps_near(p);
+    if (near.x <= 0.0) { return vec3<f32>(0.0); }
     for (var k = 0; k < 16; k++) {
         let i = lamp_near(near, k);
         if (i < 0) { break; }
@@ -128,10 +129,36 @@ fn lamps_on(p: vec2<f32>, high: f32, n: vec3<f32>, smooth_: vec3<f32>, narrow: f
     return out;
 }
 
+// What `lamps_on` throws on a corner, for a tenth of its work: no glint, no shadow, and flames that do not sway. A weak
+// machine asks it hundreds of thousands of times a frame.
+fn lamps_lightly(p: vec2<f32>, high: f32, n: vec3<f32>) -> vec3<f32> {
+    let near = lamps_near(p);
+    if (near.x <= 0.0) { return vec3<f32>(0.0); }
+    let here = along(p);
+    let up = LAMP_HANGS - high * 1.1547;
+    var sum = vec3<f32>(0.0);
+    for (var k = 0; k < 16; k++) {
+        let i = lamp_near(near, k);
+        if (i < 0) { break; }
+        let l = lamp_at(i);
+        let way = vec3<f32>(along(l.xy) - here, up);
+        let far = dot(way, way);
+        let f = 1.0 - (far - up * up) / (l.z * l.z);
+        if (f <= 0.0) { continue; }
+        let near_ = LAMP_CORE / (LAMP_CORE + far);
+        let much = f * f * near_ * l.w - LAMP_LEAST;
+        let square = dot(n, way) * inverseSqrt(far + 0.01) + 0.10;
+        if (much <= 0.0 || square <= 0.0) { continue; }
+        sum += mix(LAMP_FAR, LAMP_NEAR, clamp(near_ * 1.15, 0.0, 1.0)) * (much * square * 0.86);
+    }
+    return sum * (LAMP_GAIN * lamps_lit() / 1.10);
+}
+
 // What the lamps throw on a corner `high` points over the ground at `p` that faces along `n`, by day and in a mood.
 fn lamps_at_corner(p: vec2<f32>, high: f32, n: vec3<f32>) -> vec3<f32> {
     if (numbers.mood.x <= 0.0) { return lamplight(p); }
-    let own = lamps_on(p, high, n, n, 1.0).on;
+    if (numbers.mood.w > 0.5) { return mix(lamplight(p), lamps_on(p, high, n, n, 1.0).on, numbers.mood.x); }
+    let own = lamps_lightly(p, high, n);
     if (numbers.mood.x >= 1.0) { return own; }
     return mix(lamplight(p), own, numbers.mood.x);
 }

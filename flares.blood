@@ -64,6 +64,8 @@ pub fn Flare.sweep(f: life.Flare, start: f32, far: f32, flat: f32 = 0.5, roll: f
 /// The clock of shaders goes round once an hour. What comes again does so smoothly over that when its `every` is a part
 /// of an hour.
 priv const HOUR: f64 = 3600.0
+/// How many embers a fire has in the air at once.
+priv const EMBERS: u64 = 16u64
 
 /// Flares as their shader reads them.
 fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
@@ -71,7 +73,11 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
     for f in flares {
         let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0, .Pool => 11.0, .Puff => 12.0, .Drop => 13.0, .Blaze => 14.0, .Flash => 15.0, .Burn => 16.0, .Shaft => 17.0, .Comet => 18.0, .Wraith => 19.0, .Orb => 20.0, .Stroke => 21.0, .Mark => 22.0, .Ice => 23.0, .Gauge => 24.0 }
         let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
-        for x in [f.x, f.y, f.lift, kind, f.to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
+        // Embers are a plate for each: the air between them costs nothing.
+        for k in 0..(if f.glare == .Embers { EMBERS } else { 1u64 }) {
+            let to_x = if f.glare == .Embers { k.to_f32() } else { f.to_x }
+            for x in [f.x, f.y, f.lift, kind, to_x, f.to_y, f.to_lift, f.size, from, f.every, f.secs, f.seed, f.tint.r, f.tint.g, f.tint.b, f.spread] { out.push_u32_le(x.to_bits()) }
+        }
     }
     out
 }

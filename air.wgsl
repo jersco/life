@@ -32,6 +32,7 @@ const FOG_COLD: vec3<f32> = vec3<f32>(0.026, 0.054, 0.058); // what the night gi
 const FOG_LAMP: f32 = 0.10; // how much of the lamps' light it holds
 const FOG_MOST: f32 = 0.74; // how much it hides where it is thickest
 const BLOOM: f32 = 0.20; // how bright the air about a flame is
+const LAMP_NARROW: f32 = 0.16; // how small its hot middle is
 const SHAFT: vec3<f32> = vec3<f32>(0.060, 0.092, 0.100);
 const EDGE_DARK: f32 = 0.58; // how dark the corners are
 
@@ -118,9 +119,9 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     }
     if (v.what.x < 1.5) {
         let d = dot(v.at, v.at);
-        if (d >= 1.0) { discard; }
-        let f = 1.0 - d;
-        let air = f * f * (0.30 + 0.70 * exp(-d * 9.0)) * v.what.y * night * (0.86 + 0.14 * flicker(v.world - v.at)) * BLOOM;
+        let f = max(1.0 - d, 0.0);
+        let core = LAMP_NARROW / (LAMP_NARROW + d);
+        let air = f * f * (0.30 + 0.70 * core * core) * v.what.y * night * BLOOM;
         return vec4<f32>(vec3<f32>(1.0, 0.56, 0.24) * air * cover, 0.0);
     }
     // Dust turns in the shaft, and bars stand in the window it falls through.
