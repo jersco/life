@@ -284,7 +284,7 @@ fn marked(v: Varying) -> vec4<f32> {
         return inked(v.tint.rgb, max(max(ring.x, dot_.x), max(snap.x, dart_.x)), max(max(ring.y, dot_.y), max(snap.y, dart_.y))) * a;
     }
     if (kind > 8.5) {
-        // Somebody behind a house or a tree: head and coat as an edge of light with a little of it inside, and it lies still.
+        // Somebody behind a house or a tree: head and coat as a thin edge of light, nothing inside: what stands before them stays solid.
         let head = length((p - vec2<f32>(0.0, -0.64)) * vec2<f32>(1.0, 0.86)) - 0.17;
         // Broad at the shoulders, a little in at the waist, and wide again at the hem.
         let wide = 0.13 + 0.05 * smoothstep(-0.36, -0.16, p.y) - 0.05 * smoothstep(-0.10, 0.18, p.y) + 0.08 * smoothstep(0.20, 0.9, p.y);
@@ -294,7 +294,7 @@ fn marked(v: Varying) -> vec4<f32> {
         let k = clamp(0.5 + 0.5 * (coat - head) / 0.13, 0.0, 1.0);
         let d = (mix(coat, head, k) - 0.13 * k * (1.0 - k)) * half;
         let edge = line_of(d, 0.9);
-        return inked(v.tint.rgb, max(edge.x * 0.70, step(d, 0.0) * 0.32), edge.y * 0.25) * a;
+        return inked(v.tint.rgb, edge.x, edge.y * 0.45) * a;
     }
     if (kind > 7.5) {
         // One thin ring round a whole company, that closes on it once and then lies still, and the least of light in it.
