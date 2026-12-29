@@ -1,0 +1,14 @@
+/// State machines told as tables: what a thing is at now, what happens to it, and what it is at then. Whoever thinks, a
+/// soldier, a wolf, a gate, a wall, has a table of its own. What makes something happen is told apart from what is done
+/// about it, so a table can be read, changed and printed by itself.
+namespace life
+
+/// One line of a table: in `from`, when `on` happens, it goes over to `to`.
+@derive(Copy)
+pub struct Shift<S, E> { pub from: S, pub on: E, pub to: S }
+
+/// What it goes over to, if the table says anything about that: the first line that fits.
+pub fn shifted<S: Eq + Copy, E: Eq + Copy>(table: Vec<Shift<S, E>>, from: S, on: E) -> Option<S> {
+    for t in table { if t.from == from && t.on == on { return .Some(t.to) } }
+    .None
+}
