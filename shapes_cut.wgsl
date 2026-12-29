@@ -111,7 +111,10 @@ fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
         // Stakes go one by one, each of them whole.
         if (dice3(vec3<f32>(floor(at.xy / block.xy), which + 3.1)) + 0.12 > stands) { return -0.5; }
     } else if (stands < 1.0) {
-        let over = (floor(at.z / block.z) + 0.5) * block.z + 0.10 * (dice3(floor(at / block) + which) - 0.5) - stands * high;
+        // Not planed off: one corner goes before the other, and single posts and piers stand longest.
+        let bites = 0.62 * (lumps(vec3<f32>(at.xy * 1.9 + which * 1.7, which)) - 0.5) + 0.34 * (dice3(vec3<f32>(floor(at.xy / 0.17), which + 5.7)) - 0.5);
+        let level = stands * high + bites * high * min(4.0 * stands * (1.0 - stands), 1.0);
+        let over = (floor(at.z / block.z) + 0.5) * block.z + 0.10 * (dice3(floor(at / block) + which) - 0.5) - level;
         if (over > 0.0) { return -over; }
     }
     if (walled(v)) { return select(bears(at, gone, which, high, deep > 0.0), 1.0, gone <= 0.0); }
