@@ -20,4 +20,6 @@ test "a thing is found by its name, does what is asked, and its time is its own"
     assert r.shown.secs == 1.5 && r.paused
     r.on(.Which(-1))
     assert r.shown.which == 0u64 && r.told().contains("\"act\":\"Lies down\"")
+    r.faults = [Fault { says: "Left hand jerks", at: 0.5 }]
+    assert r.told().contains("Left hand jerks")
 }

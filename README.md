@@ -511,6 +511,10 @@ watch.ends()
 for f in watch.faults { say("${f.who} ${f.wrong.says()} at ${f.from}") }
 ```
 
+A movement can be judged by itself too, before anybody makes it in a game: `life.watch.judged(body, movement, seen)` is given where the points of
+a body are at `life.watch.moments(secs)` moments of it, and finds feet that slide or sink, limbs longer than they are, points that jump, and a
+round that does not close. In a model room, `room.faults` shows them beside the time, and pressing one shows the moment.
+
 ## A room to look at models in
 
 `life.studio` is a package of its own for the tool a game is made with: shelves of everything the game has, with a search, and one

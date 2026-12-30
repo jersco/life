@@ -1,0 +1,125 @@
+/// Judges a movement by itself, before anybody makes it in a game: a walk, a blow, a fall, whose points are known at any moment. What an
+/// eye would take a hundred looks for is found in one go: feet that slide or sink, limbs longer than they are, a hand that is
+/// suddenly elsewhere, a round that does not close.
+///
+///     for f in life.watch.judged(body, life.watch.Movement { secs: 1.2, round: true, pace: 1.1 }, seen) { say("${f.says(body)} at ${f.at} s") }
+namespace life.watch
+
+/// Lengths are the caller's own; the limits are for a body one high. The body looks along x, y is up from the ground.
+@derive(Copy)
+pub struct Point { pub x: f32, pub y: f32, pub z: f32 }
+
+pub struct Body {
+    /// What each point is called, in the order in which they are given.
+    pub points: Vec<str>
+    /// Which of them stand on the ground, and how high they are then.
+    pub feet: Vec<u64> = [], pub sole: f32 = 0.0
+    /// What cannot be longer than it is: from one point to another.
+    pub limbs: Vec<(u64, u64, f32)> = []
+    /// What is swung by the rest, as the tip of a weapon is.
+    pub swung: Vec<u64> = []
+    pub limits: MoveLimits = MoveLimits {}
+}
+
+@derive(Copy)
+pub struct MoveLimits {
+    /// A foot this little above its sole stands. It may be moved over the ground so far while it does, and be so deep in it.
+    pub stands: f32 = 0.006, pub slide: f32 = 0.05, pub deep: f32 = 0.012
+    /// How much longer a limb may be, as a share.
+    pub longer: f32 = 0.02
+    /// How much faster or slower a point may be from one sixtieth of a second to the next, in lengths a second.
+    pub jerk: f32 = 4.5, pub whip: f32 = 12.0
+    /// How far a point may be at the end of a round from where it was at its beginning.
+    pub seam: f32 = 0.03
+}
+
+pub struct Movement {
+    pub secs: f32
+    /// Whether it begins again when it is over.
+    pub round: bool = false
+    /// How fast the body goes ahead meanwhile, in lengths a second.
+    pub pace: f32 = 0.0
+    /// At which seconds something strikes: there whatever moves may stop at once.
+    pub strikes: Vec<f32> = []
+}
+
+@derive(Copy, Eq)
+pub enum Flaw { Slides, Sinks, Longer, Jerks, Seam }
+
+/// What was wrong, which point it was, when it was worst, and how much: lengths, a share for `Longer`, lengths a second for `Jerks`.
+@derive(Copy)
+pub struct Found { pub flaw: Flaw, pub point: u64, pub at: f32, pub much: f32 }
+
+pub fn Found.says(f: Found, body: Body) -> str {
+    let who = body.points[f.point]
+    match f.flaw {
+        .Slides => "$who slides ${part(f.much)}", .Sinks => "$who is ${part(f.much)} in the ground", .Longer => "$who is ${part(f.much)} farther than its limb reaches"
+        .Jerks => "$who jerks by ${std.f32.round(f.much).to_u64()} lengths a second", .Seam => "$who jumps ${part(f.much)} as it begins again"
+    }
+}
+/// Hundredths of the body.
+priv fn part(x: f32) -> str { "${std.f32.round(x * 100.0).to_u64()}%" }
+
+/// How many moments of something that lasts `secs` are to be looked at, both ends with them: sixty a second.
+pub fn moments(secs: f32) -> u64 { std.num.max<u64>((secs * 60.0 + 0.5).to_u64(), 2u64) + 1u64 }
+
+/// The worst of each kind for each point. `seen` is where the points are at moments as far apart as each other, from the
+/// beginning of the movement to its end (`moments`).
+pub fn judged(body: Body, m: Movement, seen: Vec<Vec<Point>>) -> Vec<Found> {
+    let out: Vec<Found> = []
+    let l = body.limits
+    if seen.len() < 3u64 { return out }
+    let dt = m.secs / (seen.len() - 1u64).to_f32()
+    for p in body.feet {
+        // How far it has gone over the ground since it was set down.
+        let gone: f32 = 0.0
+        for k in 0..seen.len() {
+            let a = seen[k][p]
+            if body.sole - a.y > l.deep { worse(mut out, .Sinks, p, dt * k.to_f32(), body.sole - a.y) }
+            if k == 0u64 { continue }
+            let was = seen[k - 1u64][p]
+            if a.y > body.sole + l.stands || was.y > body.sole + l.stands { gone = 0.0; continue }
+            gone += length(a.x - was.x + m.pace * dt, 0.0, a.z - was.z)
+            if gone > l.slide { worse(mut out, .Slides, p, dt * k.to_f32(), gone) }
+        }
+    }
+    for (from, to, long) in body.limbs { for k in 0..seen.len() {
+        let (a, b) = (seen[k][from], seen[k][to])
+        let more = length(b.x - a.x, b.y - a.y, b.z - a.z) / long - 1.0
+        if more > l.longer { worse(mut out, .Longer, to, dt * k.to_f32(), more) }
+    } }
+    for p in 0..body.points.len() {
+        let most = if body.swung.contains(p) { l.whip } else { l.jerk }
+        let last = if m.round { seen.len() - 1u64 } else { 0u64 }
+        for k in 2..seen.len() {
+            let (a, b, c) = (seen[k - 2u64][p], seen[k - 1u64][p], seen[k][p])
+            let more = length(c.x - 2.0 * b.x + a.x, c.y - 2.0 * b.y + a.y, c.z - 2.0 * b.z + a.z) / dt
+            let when = dt * (k - 1u64).to_f32()
+            if more > most && !m.strikes.any({ s => std.f32.abs(s - when) < 2.5 * dt }) { worse(mut out, .Jerks, p, when, more) }
+        }
+        let (a, b) = (seen[0u64][p], seen[last][p])
+        let off = length(b.x - a.x, b.y - a.y, b.z - a.z)
+        if off > l.seam { worse(mut out, .Seam, p, 0.0, off) }
+    }
+    out
+}
+
+priv fn length(x: f32, y: f32, z: f32) -> f32 { std.f32.sqrt(x * x + y * y + z * z) }
+priv fn worse(mut out: Vec<Found>, flaw: Flaw, point: u64, at: f32, much: f32) {
+    for k in 0..out.len() { if out[k].flaw == flaw && out[k].point == point { if much > out[k].much { out[k] = Found { flaw, point, at, much } }; return } }
+    out.push(Found { flaw, point, at, much })
+}
+
+test "a foot that stands still is right, and one that slides, sinks or jumps is found" {
+    let body = Body { points: ["foot", "hip"], feet: [0u64], limbs: [(1u64, 0u64, 1.0f32)] }
+    let walk = Movement { secs: 1.0, pace: 0.5 }
+    let hip: fn(f32) -> Vec<Point> = { t => [Point { x: 0.25 - 0.5 * t, y: 0.0, z: 0.0 }, Point { x: 0.0, y: 0.9, z: 0.0 }] }
+    let seen = [ hip(k.to_f32() / 60.0) for k in 0..moments(1.0) ]
+    assert judged(body, walk, seen).len() == 0u64
+    let found = judged(body, Movement { secs: 1.0 }, seen)
+    assert found.len() == 1u64 && found[0u64].flaw == .Slides && std.f32.abs(found[0u64].much - 0.5) < 0.01
+    assert judged(body, Movement { secs: 1.0, pace: 0.5, round: true }, seen)[0u64].flaw == .Seam
+    let sinks: fn(f32) -> Vec<Point> = { t => [Point { x: 0.0 - 0.5 * t, y: if t > 0.5 { -0.2 } else { 0.0 }, z: 0.0 }, Point { x: 0.0, y: 0.9, z: 0.0 }] }
+    let deep = judged(body, walk, [ sinks(k.to_f32() / 60.0) for k in 0..moments(1.0) ])
+    assert deep.any({ f => f.flaw == .Sinks }) && deep.any({ f => f.flaw == .Jerks }) && deep.any({ f => f.flaw == .Longer })
+}

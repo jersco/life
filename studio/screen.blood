@@ -223,6 +223,8 @@ priv fn Room.playing(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing) {
     let now = 3u64
     for i in 0..4u64 { if speeds[i] == r.speed { now = i } }
     vein.picker(mut v, e, "speed", ["1/10", "1/4", "1/2", "Full"], now, { i => .Speed(speeds[i]) })
+    // Pressed, each shows the moment it is at.
+    for i in 0..r.faults.len() { line_key(mut v, e, "fault$i", r.faults[i].says, "${hundredths(r.faults[i].at)} s", false, .To(r.faults[i].at), .Orange) }
     v.scroll("acts", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("all", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             for i in 0..t.acts.len() { line_key(mut v, e, "act$i", t.acts[i].name, if t.acts[i].secs > 0.0 { "${hundredths(t.acts[i].secs)} s" } else { "" }, i == act, .Act(i)) }

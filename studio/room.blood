@@ -98,7 +98,13 @@ pub struct Room {
     pub made: Option<Made> = .None
     coming: Vec<File> = []
     said: str = ""
+    /// What the game found wrong in what the thing on the stand does (`life.watch.judged`).
+    pub faults: Vec<Fault> = []
 }
+
+/// Something wrong, and at which second of the act it is to be seen.
+@derive(std.Json)
+pub struct Fault { pub says: str, pub at: f32 }
 
 pub fn Room.new(move things: Vec<Thing>, move lights: Vec<str> = [], metre: f32 = 0.0) -> Room {
     let open = if things.len() > 0u64 { things[0u64].shelf.clone() } else { "" }
@@ -188,7 +194,7 @@ priv fn plain(words: str) -> str { std.text.replace(std.text.lower(words), " ", 
 pub fn Room.told(r: Room) -> str {
     let .Some(t) = r.thing() else { return "{}" }
     let act = if r.shown.act < t.acts.len() { t.acts[r.shown.act].name.clone() } else { "" }
-    std.json.encode(Told { thing: t.name.clone(), shelf: t.shelf.clone(), act, ms: (r.shown.secs * 1000.0).to_u64(), which: r.shown.which, said: r.said.clone(), made: r.made.clone() })
+    std.json.encode(Told { thing: t.name.clone(), shelf: t.shelf.clone(), act, ms: (r.shown.secs * 1000.0).to_u64(), which: r.shown.which, said: r.said.clone(), made: r.made.clone(), faults: r.faults.clone() })
 }
 @derive(std.Json)
-priv struct Told { thing: str, shelf: str, act: str, ms: u64, which: u64, said: str, made: Option<Made> }
+priv struct Told { thing: str, shelf: str, act: str, ms: u64, which: u64, said: str, made: Option<Made>, faults: Vec<Fault> }
