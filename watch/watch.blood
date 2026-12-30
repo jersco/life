@@ -24,6 +24,8 @@ pub struct Seen {
     pub busy: bool = false, pub called: bool = false
     /// How high up they are: whoever is on another floor is not in the way.
     pub up: f32 = 0.0
+    /// Whether nobody sees them, as in a house: they are in nobody's way, and how they get about in there is theirs.
+    pub inside: bool = false
     /// Which side they are of, and who has them in hand, for the one who looks at the faults.
     pub side: u64 = 0, pub hand: u64 = 0
 }
@@ -59,8 +61,8 @@ pub fn Wrong.says(w: Wrong) -> str {
 @derive(Copy)
 pub struct Limits {
     pub back_pace: f32 = 0.5, pub back_secs: f32 = 0.5
-    /// So many turns about within so long, each after going at least so far.
-    pub fro_times: u64 = 3, pub fro_secs: f32 = 2.0, pub fro_far: f32 = 0.12
+    /// So many turns about within so long, each after going at least so far; what has four legs leaps in and springs back.
+    pub fro_times: u64 = 3, pub fro_secs: f32 = 2.0, pub fro_far: f32 = 0.12, pub fro_ride: f32 = 0.35
     /// Radians turned within a second.
     pub spin: f32 = 7.0
     /// Farther than this in one picture, for whoever walks and for whoever rides; and radians in one picture.
@@ -136,8 +138,8 @@ pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
             // By how much a picture may take: whoever looks seldom sees them farther on.
             let slow = std.num.max<f32>(gone.to_f32() * 60.0, 1.0)
             let other = swapped(s.tracks, n, one, before, now)
-            if moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !other { s.tells(.Jumps, one, now, 0.0, moved) }
-            if was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow && !(other && moved > 0.0) { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(a, b))) }
+            if moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !other && !one.inside { s.tells(.Jumps, one, now, 0.0, moved) }
+            if was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow && !(other && moved > 0.0) && !one.inside { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(a, b))) }
         }
         s.tracks[n].was = was
         s.tracks[n].seen = one
@@ -209,7 +211,7 @@ priv fn Watch.looks_at(mut s: Watch, n: u64, now: f64) {
     s.lasts(n, .Waits, now, one.called && !one.busy && pace < 0.12, 1.0)
     s.lasts(n, .Stuck, now, (one.wants ?? 0.0) > s.limits.stuck_wants && !one.busy && pace < s.limits.stuck_pace, one.wants ?? 0.0)
     // To and fro: each time they have gone a little way about against the way before.
-    if long >= s.limits.fro_far {
+    if long >= (if one.gait == .Rides { s.limits.fro_ride } else { s.limits.fro_far }) {
         let to = (dx / long, dy / long)
         if s.tracks[n].went is .Some(went) {
             if went.0 * to.0 + went.1 * to.1 < -0.3 { s.tracks[n].turns.push(now); s.tracks[n].went = .Some(to) }
@@ -224,7 +226,7 @@ priv fn Watch.looks_at(mut s: Watch, n: u64, now: f64) {
 /// Who stands in whom.
 priv fn Watch.near(mut s: Watch, now: f64) {
     let least: Vec<f32> = Vec.filled<f32>(s.tracks.len(), 9.0f32)
-    let here: Vec<u64> = [n for n in 0..s.tracks.len() if s.tracks[n].at == now]
+    let here: Vec<u64> = [n for n in 0..s.tracks.len() if s.tracks[n].at == now && !s.tracks[n].seen.inside]
     for i in 0..here.len() {
         let a = s.tracks[here[i]].seen
         for j in (i + 1u64)..here.len() {

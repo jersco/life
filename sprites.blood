@@ -326,7 +326,8 @@ pub struct Walk {
     pub haste: u32 = life.NEVER
     /// Seconds a person who goes to and fro stays at the far end, at the piece `work` of `World.cuts`, and at the near one,
     /// at `idle`: they turn to it as they come and to the way back as they go, and `done` then counts on through all of
-    /// that, in `secs`. `life.INDOORS` for a piece has them go in there and come out again. One who goes only one way and has a `stay` is at their piece when they are there, and not still.
+    /// that, in `secs`. `life.INDOORS` for a piece has them go in there and come out again. One who goes only one way and has a `stay` is at their piece when they are there, and not still;
+    /// with `life.INDOORS` for `work` they go in there and stay in.
     pub stay: f32 = 0.0
     pub rest: f32 = 0.0
     pub work: u32 = 0
@@ -878,7 +879,12 @@ pub fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.
     if walk.faced < 0.0 || s.cut.figure == 0u8 || now >= walk.faced_at + walk.turns.to_f64() || now < walk.faced_at { return s }
     let to = s.cut.x.to_f32() / 65535.0
     let k = ((now - walk.faced_at) / walk.turns.to_f64()).to_f32()
-    life.Sprite { cut: life.Cut { x: life.share(walk.faced + life.round_to(walk.faced, to) * k * k * (3.0 - 2.0 * k)), ..s.cut }, ..s }
+    // The way they go may itself bend meanwhile. Which side they turn over is settled by how they look when they are done:
+    // else they would whirl about as it passes behind them.
+    let left = walk.faced_at + walk.turns.to_f64() - now
+    let done = life.walking_at(walk, world, since + left, now + left).cut.x.to_f32() / 65535.0
+    let turn = life.round_to(walk.faced, done) + life.round_to(done, to)
+    life.Sprite { cut: life.Cut { x: life.share(walk.faced + turn * k * k * (3.0 - 2.0 * k)), ..s.cut }, ..s }
 }
 
 /// How somebody was last seen: where, how fast they went over the world, where in their steps they were, and the way they looked.
@@ -949,7 +955,7 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
         if gone < 1.0 { (std.num.max<f64>(gone, 0.0), false, false) } else { (1.0, false, true) }
     }
     if there && walk.stay > 0.0 && walk.sprite.cut.figure > 0u8 {
-        return life.led(walk, world, life.stander(walk, world, false, 0xFFFF_FFFFu32, ((walk.done.to_f64() - 1.0) * secs + since).to_f32(), 1000.0, now), life.leg(walk, world, 1.0), false, now)
+        return life.led(walk, world, life.stander(walk, world, false, if walk.work == INDOORS { INDOORS } else { 0xFFFF_FFFFu32 }, ((walk.done.to_f64() - 1.0) * secs + since).to_f32(), 1000.0, now), life.leg(walk, world, 1.0), false, now)
     }
     let share = if walk.stay > 0.0 { life.gathered(going, secs) } else { going }
     let s = walk.sprite
