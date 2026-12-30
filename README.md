@@ -352,7 +352,9 @@ shapes.worn = 0.8              // what is built has stood in the weather: patche
 ```
 
 A wall of stone, under 2.2 tiles high, is masonry all through: its parapets go first, then its faces, while its heart bears whoever
-stands on it until it comes down. A roof loses its tiles in holes, and through them one sees laths, rafters and the room. Give `high`
+stands on it until it comes down, and what is of wood and under 1.3 is a fence, which goes stake by stake. What has rooms says so with
+`rooms: true`, however low it is: its walls are broken through in holes, and what grows in it is trodden down or stripped to its
+twigs. A roof loses its tiles in holes, and through them one sees laths, rafters and the room. Give `high`
 as the shape has it: a wall said to be higher than it is never looks broken at its top.
 
 ## A shape's file

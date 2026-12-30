@@ -48,7 +48,7 @@ struct LandNumbers {
     turns: [simd<f32, 4>; 2]
     /// Which stuffs of shapes break in blocks, a bit for each, 24 to a number.
     blocks: simd<f32, 4>
-    /// How worn what is built is (`Shapes.worn`); nothing.
+    /// How worn what is built is (`Shapes.worn`); which stuffs are leaves (`Shapes.leaves`), from 1.
     worn: simd<f32, 4>
     /// Deep liquid: what shapes are shaded as liquid, and how.
     liquid: life.Liquid

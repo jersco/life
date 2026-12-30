@@ -76,6 +76,8 @@ pub struct Sprite {
     pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
     /// Gives its own light: the world's `light` leaves it as it is.
     pub glows: bool = false
+    /// What breaks (`Answer.Breaks`) has rooms: a house, however low it is, and no wall that is masonry all through and no fence.
+    pub rooms: bool = false
     /// Gives with the wind.
     pub sways: bool = false
     /// What becomes of it when it is seen from afar.

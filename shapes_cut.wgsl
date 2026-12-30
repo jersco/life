@@ -41,14 +41,17 @@ fn in_blocks(what: u32) -> bool {
     return ((u32(numbers.blocks[what / 24u] + 0.5) >> (what % 24u)) & 1u) != 0u;
 }
 
+// Whether it has rooms, as the game says (`Sprite.rooms`): a house, however low, is no wall and no fence.
+fn housed(v: Varying) -> bool { return ((v.what.w >> 9u) & 1u) != 0u; }
+
 // Whether it is a wall of stone, which fills its tile and is masonry all through: no higher than this, in tiles.
 const WALL_HIGH: f32 = 2.2;
 const WALL_HALF: f32 = 0.46;
 const COURSE: vec3<f32> = vec3<f32>(0.15, 0.15, 0.115);
 // And whether it is no higher than a palisade: that is a row of stakes, while a house and a tower have rooms.
 const FENCE_HIGH: f32 = 1.3;
-fn fenced(v: Varying) -> bool { return !in_blocks(v.what.x) && f32((v.what.w >> 18u) & 63u) / 8.0 < FENCE_HIGH; }
-fn walled(v: Varying) -> bool { return in_blocks(v.what.x) && f32((v.what.w >> 18u) & 63u) / 8.0 < WALL_HIGH; }
+fn fenced(v: Varying) -> bool { return !housed(v) && !in_blocks(v.what.x) && f32((v.what.w >> 18u) & 63u) / 8.0 < FENCE_HIGH; }
+fn walled(v: Varying) -> bool { return !housed(v) && in_blocks(v.what.x) && f32((v.what.w >> 18u) & 63u) / 8.0 < WALL_HIGH; }
 
 // How high a broken wall still stands over a place of its tile: bitten deepest in the middle, ragged all along. All that
 // is over that has fallen and all that is under it stands, so that nothing hangs in the air.
@@ -98,9 +101,30 @@ fn grain_of(v: Varying) -> vec3<f32> {
     return select(vec3<f32>(0.095, 0.095, 0.26), vec3<f32>(0.21, 0.21, 0.115), in_blocks(v.what.x));
 }
 
+// What grows in it: the crowns of its trees and what stands on its field.
+fn grown(v: Varying) -> bool { return any(abs(numbers.worn.yzw - f32(v.what.x) - 1.0) < vec3<f32>(0.5)) || (v.what.y & 240u) == 16u || is_crop(v.what.y); }
+// How much is left there of what grows: it goes in patches, trodden down or burnt.
+fn trodden(v: Varying, gone: f32) -> f32 {
+    let which = f32((v.what.w >> 10u) & 255u);
+    if (is_crop(v.what.y)) { return lumps(vec3<f32>(v.world.xy * 1.7 + which, which)) + 0.34 * (lumps(vec3<f32>(v.world.xy * 7.0, which)) - 0.5) - 1.05 * pow(gone, 0.85); }
+    return lumps(v.world * 3.7 + which) + 0.42 * (lumps(v.world * 13.0) - 0.5) - 0.98 * pow(gone, 0.9);
+}
+// Through what is left of a crown one sees its twigs.
+fn twigs(v: Varying) -> vec4<f32> {
+    let burnt = ((v.what.w >> 25u) & 1u) != 0u;
+    let deep = v.world - to_eye() * 0.05;
+    let one = 1.0 - smoothstep(0.02, 0.07, abs(lumps(deep * vec3<f32>(15.0, 15.0, 9.0)) - 0.5));
+    let two = 1.0 - smoothstep(0.02, 0.09, abs(lumps(deep.yzx * vec3<f32>(19.0, 11.0, 19.0) + 4.0) - 0.5));
+    let bark = max(one, two);
+    let c = mix(select(vec3<f32>(0.090, 0.085, 0.056), vec3<f32>(0.016, 0.013, 0.010), burnt), select(vec3<f32>(0.20, 0.150, 0.100), vec3<f32>(0.055, 0.045, 0.036), burnt), bark);
+    var u = v;
+    u.what.y = 0u;
+    return shone(u, c, c, normalize(v.n.xyz + to_eye() * 0.4), mix(0.45, 0.8, bark), over_ridge(v.dark.x) * v.own.a * bark * 0.7, min(v.tint.a, 1.0) * door_cover(v.at.xy));
+}
+
 // Whether it is a roof: a skin that lies aslant over a room, whatever it is laid of. It loses its tiles in holes, and
 // through them one sees the laths and rafters that bore it, and the dark of the room under them.
-fn roofed(v: Varying) -> bool { return abs(v.n.z) > 0.14 && abs(v.n.z) < 0.97 && !walled(v) && !fenced(v) && (v.what.y & 2u) == 0u; }
+fn roofed(v: Varying) -> bool { return abs(v.n.z) > 0.14 && abs(v.n.z) < 0.97 && !walled(v) && !fenced(v) && !grown(v) && (!housed(v) || v.world.z > min(0.35 * f32((v.what.w >> 18u) & 63u) / 8.0, 0.55)) && (v.what.y & 2u) == 0u; }
 const TILE_: vec3<f32> = vec3<f32>(0.075, 0.075, 0.055);
 fn covers(at: vec3<f32>, gone: f32, which: f32, high: f32) -> f32 {
     let row = floor(at.z / TILE_.z);
@@ -121,8 +145,10 @@ fn attic(v: Varying) -> vec4<f32> {
     let to_us = v.world + along * (0.020 / sinks);
     let under = v.world + along * (0.060 / sinks);
     let deep = v.world + along * (0.340 / sinks);
-    let lath = 1.0 - smoothstep(0.24, 0.32, abs(fract(to_us.z / 0.085 + 0.12 * lumps(to_us * 5.0)) - 0.5) * 2.0);
-    let one = floor(to_us.z / 0.085) * 7.0 + floor(dot(to_us.xy, level_) / 0.21);
+    // They lie as far apart on a low roof as on a steep one.
+    let every = 0.112 * max(length(n0.xy), 0.2);
+    let lath = 1.0 - smoothstep(0.24, 0.32, abs(fract(to_us.z / every + 0.12 * lumps(to_us * 5.0)) - 0.5) * 2.0);
+    let one = floor(to_us.z / every) * 7.0 + floor(dot(to_us.xy, level_) / 0.21);
     let whole = step(0.42, dice3(vec3<f32>(one, floor(v.world.x * 0.7), 3.0)));
     let where_ = dot(under.xy, level_) / 0.165;
     let rafter = 1.0 - smoothstep(0.30, 0.38, abs(fract(where_) - 0.5) * 2.0);
@@ -139,30 +165,66 @@ fn attic(v: Varying) -> vec4<f32> {
     return shone(u, c, c, normalize(n0 + vec3<f32>(fibre - 0.5, 0.5 - fibre, 0.2) * 0.5), out_, over_ridge(v.dark.x) * v.own.a * shown_ * 0.8, min(v.tint.a, 1.0) * door_cover(v.at.xy));
 }
 
+// The walls of a house are broken through as well: where a hole is in them, 0 or less, by whole blocks. Only what is laid of
+// blocks has any; split timber goes by its posts.
+fn pierced(v: Varying) -> f32 {
+    let gone = f32((v.what.w >> 2u) & 127u) / 100.0;
+    if (gone < 0.20 || !in_blocks(v.what.x) || abs(v.n.z) > 0.14 || walled(v) || (v.what.y & 2u) != 0u) { return 1.0; }
+    let which = f32((v.what.w >> 10u) & 255u);
+    let block = grain_of(v) * vec3<f32>(0.62, 0.62, 0.8);
+    let row = floor(v.world.z / block.z);
+    let cell = vec3<f32>(floor(v.world.xy / block.xy + 0.5 * (row - 2.0 * floor(row * 0.5))), row);
+    let mid = (cell + 0.5) * block;
+    let broad = clamp((lumps(mid * 2.9 + which * 0.83 + 4.0) - 0.5) * 1.8 + 0.5, 0.0, 1.0);
+    return broad + 0.16 * (dice3(cell + which) - 0.5) - 0.34 * smoothstep(0.20, 0.62, gone);
+}
+// What is seen through such a hole: the thickness of the wall at its rim, and behind it the room.
+fn hollow(v: Varying, by: f32) -> vec4<f32> {
+    let burnt = ((v.what.w >> 25u) & 1u) != 0u;
+    let deep = v.world - to_eye() * 0.30;
+    let rim = smoothstep(-0.13, -0.015, by);
+    let fine = lumps(v.world * 34.0);
+    let room = select(vec3<f32>(0.150, 0.120, 0.096), vec3<f32>(0.030, 0.022, 0.017), burnt) * (0.45 + 1.1 * lumps(deep * 9.0));
+    let core = select(vec3<f32>(0.26, 0.24, 0.21), vec3<f32>(0.055, 0.048, 0.042), burnt) * (0.55 + 0.8 * fine);
+    var u = v;
+    u.what.y = 0u;
+    let c = mix(room, core, rim);
+    return shone(u, c, c, normalize(v.n.xyz + (vec3<f32>(fine, 1.0 - fine, 0.6) - 0.5) * 0.9), mix(0.60, 0.85, rim), over_ridge(v.dark.x) * v.own.a * rim * 0.6, min(v.tint.a, 1.0) * door_cover(v.at.xy));
+}
+
+// How far a place lies over what is left of something that comes down; 0 or less where that still stands.
+fn sunk(v: Varying, at: vec3<f32>) -> f32 {
+    let stands = f32(v.what.w >> 26u) / 63.0;
+    if (stands >= 1.0) { return 0.0; }
+    let which = f32((v.what.w >> 10u) & 255u);
+    let high = f32((v.what.w >> 18u) & 63u) / 8.0;
+    let block = grain_of(v);
+    if (fenced(v)) {
+        // Stakes go one by one, each of them whole.
+        return select(0.0, 0.5, dice3(vec3<f32>(floor(at.xy / block.xy), which + 3.1)) + 0.12 > stands);
+    }
+    // Not planed off: one corner goes before the other, and nothing is left standing thin as a needle.
+    let bites = 0.62 * (lumps(vec3<f32>(at.xy * 1.9 + which * 1.7, which)) - 0.5) + 0.13 * (dice3(vec3<f32>(floor(at.xy / 0.23), which + 5.7)) - 0.5);
+    let level = stands * high + bites * high * min(4.0 * stands * (1.0 - stands), 1.0);
+    return (floor(at.z / block.z) + 0.5) * block.z + 0.10 * (dice3(floor(at / block) + which) - 0.5) - level;
+}
+
 // How long a place of a breaking shape lasts: less than 0 when it is gone, and how far from what is gone else. It goes in
 // blocks, laid as masons lay them, or in splinters where it is of wood.
 //
 // It is no shell: what is `deep` inside it, in tiles, lasts longer than its skin, so that a hole is a pit in the masonry
 // and only from its top down does the open sky come through.
 fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
-    let gone = f32((v.what.w >> 2u) & 255u) / 100.0;
+    let gone = f32((v.what.w >> 2u) & 127u) / 100.0;
     let which = f32((v.what.w >> 10u) & 255u);
     let high = f32((v.what.w >> 18u) & 63u) / 8.0;
     let stone = in_blocks(v.what.x);
     let block = grain_of(v);
     // When it comes down it goes course by course from its top: what is over that is no longer its own.
-    let stands = f32(v.what.w >> 26u) / 63.0;
-    if (stands < 1.0 && fenced(v)) {
-        // Stakes go one by one, each of them whole.
-        if (dice3(vec3<f32>(floor(at.xy / block.xy), which + 3.1)) + 0.12 > stands) { return -0.5; }
-    } else if (stands < 1.0) {
-        // Not planed off: one corner goes before the other, and nothing is left standing thin as a needle.
-        let bites = 0.62 * (lumps(vec3<f32>(at.xy * 1.9 + which * 1.7, which)) - 0.5) + 0.13 * (dice3(vec3<f32>(floor(at.xy / 0.23), which + 5.7)) - 0.5);
-        let level = stands * high + bites * high * min(4.0 * stands * (1.0 - stands), 1.0);
-        let over = (floor(at.z / block.z) + 0.5) * block.z + 0.10 * (dice3(floor(at / block) + which) - 0.5) - level;
-        if (over > 0.0) { return -over; }
-    }
+    let over = sunk(v, at);
+    if (over > 0.0) { return -over; }
     if (walled(v)) { return select(bears(at, gone, which, high, deep > 0.0), 1.0, gone <= 0.0); }
+    if (deep <= 0.0 && housed(v) && grown(v)) { return select(trodden(v, gone), 1.0, gone <= 0.0); }
     if (deep <= 0.0 && roofed(v)) { return select(covers(at, gone, which, high), 1.0, gone <= 0.0); }
     if (!stone) {
         // Timber splits along itself: each stake and post has its own height, and ends in splinters.
@@ -326,7 +388,7 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
 // What breaks by blows is fresh where it broke: paler stone and raw timber in the same light, cracked but
 // never black. Only what burns (a glowing break) chars dark along its edges and smoulders; its insides are dark.
 fn scarred(c: vec4<f32>, left: f32, v: Varying, inside: bool) -> vec4<f32> {
-    let gone = f32((v.what.w >> 2u) & 255u) / 100.0;
+    let gone = f32((v.what.w >> 2u) & 127u) / 100.0;
     let stone = in_blocks(v.what.x);
     let hurt = smoothstep(0.02, 0.45, gone);
     let grime = lumps(v.world * 3.1);
@@ -393,11 +455,14 @@ fn fs(seen: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     if (left < 0.0) {
         // Of cloth that hung there nothing is left, and it has no inside.
         if (!front || (v.what.y & 2u) != 0u) { discard; }
-        if (roofed(v) && (v.what.w >> 26u) == 63u) { return attic(v); }
+        if (housed(v) && grown(v)) { if (is_crop(v.what.y)) { discard; } return twigs(v); }
+        if (roofed(v) && sunk(v, v.world) <= 0.0) { return attic(v); }
         let hit = within(v);
         if (hit.w <= 0.0) { discard; }
         return cored(v, hit.xyz, hit.w);
     }
+    let hole = pierced(v);
+    if (front && hole < 0.0) { return hollow(v, hole); }
     if (!front) { v.n = vec4<f32>(-v.n.xyz, v.n.w * select(0.6, 0.85, in_blocks(v.what.x))); }
     return scarred(painted(v, dx, dy, wx, wy), left, v, !front);
 }

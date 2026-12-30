@@ -201,7 +201,7 @@ fn vs(s_: Standing, shape: Corner) -> Varying {
         let left = undone(s);
         let some_ = fract(s.place.x * 0.137 + s.place.y * 0.311);
         if (left.y <= 0.0) { there = 0.0; }
-        marks = 2u | (u32(clamp(left.x, 0.0, 1.0) * 100.0) << 2u) | (u32(some_ * 255.0) << 10u) | (u32(clamp(s.more.w * 8.0, 1.0, 63.0)) << 18u) | (select(0u, 1u, s.more.y > 6.5) << 25u) | (u32(ceil(left.y * 63.0)) << 26u);
+        marks = 2u | (u32(clamp(left.x, 0.0, 1.0) * 100.0) << 2u) | (u32(some_ * 255.0) << 10u) | (select(0u, 1u, s.more.w < 0.0) << 9u) | (u32(clamp(abs(s.more.w) * 8.0, 1.0, 63.0)) << 18u) | (select(0u, 1u, s.more.y > 6.5) << 25u) | (u32(ceil(left.y * 63.0)) << 26u);
     }
     let flat_ = s.place.xy + trail + vec2<f32>((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * tile;
     let lift = s.place.z + p.y * 0.612375 * tile;
