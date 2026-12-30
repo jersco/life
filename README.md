@@ -650,5 +650,9 @@ Pictures are painted point by point, as light, with a height for every point:
 `cloud`, `chance` and `strewn` repeat over the square, so that what is made of them has no seam. `Picture.webp` writes colour the
 lossy way, as small as the usual tools do at the same quality, and the fourth number exactly, in steps of `step`.
 
+A shape that is baked can be photographed as it stands, in its own stuffs and with a sun that throws shadows, for a menu or a shop:
+`baked.photo(stuffs, life.craft.PhotoOptions { side: 192 })`. What has no shape is cast in metal from a few strokes, which are text:
+`life.craft.emblem("line 5 20,20 108,108\ngem 6 64,64", 0xc4a062, 128)`; `emblem.blood` tells all the strokes there are.
+
 What moves is told in keys, and `life.craft.along([(0.0, 0.1), (0.3, 0.9), (1.0, 0.1)], t)` goes through them without a stop at any and
 never past one.

@@ -1,0 +1,162 @@
+/// Emblems for buttons and menus: a few strokes on a square of 128, cast in metal, with stones set in.
+///
+/// A drawing is text, one stroke a line, places as `x,y` from the upper left:
+///
+///     fill 0,0 20,0 10,20          what lies between these corners
+///     oval 9 6 64,12               how wide and high to each side of its middle
+///     line 5 0,0 20,0 30,10        so broad, through these places
+///     bow 8 0,0 64,40 128,0        so broad, from the first to the last and drawn toward the second
+///     fill:0 …                     cuts out; up to 255 for a groove that is not all through
+///     under … over                 what is drawn between the two lies before all so far, with a dark seam about it
+///     gem 6 64,20                  a red stone, so large
+namespace life.craft
+
+/// Grains to a unit of the square, and units of room about it.
+priv const GRAINS: u64 = 5u64
+priv const ROOM: u64 = 16u64
+
+priv struct Cast { side: u64, gone: Vec<Vec<f32>> = [], now: Vec<f32> }
+
+/// `strokes` in a metal of the colour `metal` as a screen shows it, `side` pixels large.
+pub fn emblem(strokes: str, metal: u32, side: u64) -> Picture {
+    let wide = (128u64 + 2u64 * ROOM) * GRAINS
+    let c = Cast { side: wide, now: Vec.filled(wide * wide, 0.0f32) }
+    let gems: Vec<(f32, f32, f32)> = []
+    for line in strokes.split("\n") {
+        let words: Vec<str> = []
+        for w in line.trim().split(" ") { if w.len() > 0u64 { words.push(w.clone()) } }
+        if words.len() == 0u64 { continue }
+        let said = words[0].split(":")
+        let on = if said.len() > 1u64 { number(said[1]) / 255.0 } else { 1.0 }
+        let sizes: Vec<f32> = []
+        let at: Vec<(f32, f32)> = []
+        for w in words[1u64..words.len()] {
+            let two = w.split(",")
+            if two.len() == 2u64 { at.push((number(two[0]), number(two[1]))) } else { sizes.push(number(w)) }
+        }
+        match said[0] {
+            "fill" => c.fill(at, on)
+            "oval" => {
+                let round: Vec<(f32, f32)> = Vec.from_fn(48u64, { k => (at[0].0 + sizes[0] * (k.to_f32() * 0.1308997).cos(), at[0].1 + sizes[1] * (k.to_f32() * 0.1308997).sin()) })
+                c.fill(round, on)
+            }
+            "line" => c.line(at, sizes[0], on)
+            "bow" => {
+                let way: Vec<(f32, f32)> = Vec.from_fn(41u64, { k =>
+                    let t = k.to_f32() / 40.0
+                    let (a, b, d) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t)
+                    (a * at[0].0 + b * at[1].0 + d * at[2].0, a * at[0].1 + b * at[1].1 + d * at[2].1)
+                })
+                c.line(way, sizes[0], on)
+            }
+            "under" => c.gone.push(std.mem.replace(mut c.now, Vec.filled(wide * wide, 0.0f32)))
+            "over" => c.over()
+            "gem" => gems.push((at[0].0, at[0].1, sizes[0]))
+            _ => {}
+        }
+    }
+    c.cast(gems, metal, side)
+}
+priv fn number(w: str) -> f32 { (std.num.parse_f64(w) ?? 0.0).to_f32() }
+
+/// The grain a place lies in.
+priv fn grain(at: f32) -> f32 { (at + ROOM.to_f32()) * GRAINS.to_f32() }
+
+priv fn Cast.fill(mut c: Cast, corners: [(f32, f32)], on: f32) {
+    let side = c.side.to_i64()
+    for row in 0..side {
+        let y = row.to_f32() + 0.5
+        let cross: Vec<f32> = []
+        for i in 0u64..corners.len() {
+            let (a, b) = (corners[i], corners[(i + 1u64) % corners.len()])
+            let (ay, by) = (grain(a.1), grain(b.1))
+            if (ay <= y) != (by <= y) { cross.push(grain(a.0) + (y - ay) / (by - ay) * (grain(b.0) - grain(a.0))) }
+        }
+        cross.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+        for k in 0u64..cross.len() / 2u64 {
+            let first = std.num.max((cross[2u64 * k] - 0.5).ceil().to_i64(), 0)
+            let end = std.num.min((cross[2u64 * k + 1u64] - 0.5).ceil().to_i64(), side)
+            for x in first..std.num.max(first, end) { c.now[(row * side + x).to_u64()] = on }
+        }
+    }
+}
+/// Round where it bends and straight at both ends.
+priv fn Cast.line(mut c: Cast, way: [(f32, f32)], broad: f32, on: f32) {
+    let half = broad * 0.5
+    for i in 1u64..way.len() {
+        let (a, b) = (way[i - 1u64], way[i])
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+        let long = (dx * dx + dy * dy).sqrt()
+        if long < 0.0001 { continue }
+        let (nx, ny) = (0.0 - dy / long * half, dx / long * half)
+        c.fill([(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)], on)
+        if i + 1u64 < way.len() {
+            let round: Vec<(f32, f32)> = Vec.from_fn(16u64, { k => (b.0 + half * (k.to_f32() * 0.3926991).cos(), b.1 + half * (k.to_f32() * 0.3926991).sin()) })
+            c.fill(round, on)
+        }
+    }
+}
+/// What has been drawn since `under` before what was there, which ends two units before it.
+priv fn Cast.over(mut c: Cast) {
+    let below = c.gone.pop() ?? Vec.filled(c.side * c.side, 0.0f32)
+    let wide = widened(widened(c.now, c.side, 1u64), c.side, c.side)
+    for i in 0u64..below.len() { c.now[i] = (below[i] - wide[i]).max(0.0).max(c.now[i]) }
+}
+priv fn widened(a: Vec<f32>, side: u64, step: u64) -> Vec<f32> {
+    let far = 2u64 * GRAINS
+    Vec.from_fn(side * side, { i =>
+        let along = if step == 1u64 { i % side } else { i / side }
+        let most = 0.0f32
+        for k in along.saturating_sub(far)..std.num.min(along + far + 1u64, side) { most = most.max(a[if step == 1u64 { i - along + k } else { k * side + i % side }]) }
+        most
+    })
+}
+
+/// Its edges are round, the light comes from the upper left, and its foot is darker.
+priv fn Cast.cast(c: Cast, gems: [(f32, f32, f32)], metal: u32, side: u64) -> Picture {
+    let n = c.side
+    let high: Vec<f32> = Vec.filled(n * n, 0.0f32)
+    let flat = Paint { side: n, high: c.now.clone(), hues: [] }
+    for soft in [1.2f32, 2.8f32, 5.2f32] {
+        let one = flat.blurred(soft * GRAINS.to_f32())
+        for i in 0u64..high.len() { high[i] += one[i] / 3.0 * c.now[i] }
+    }
+    let tone: [f32; 3] = [(metal >> 16u32 & 255u32).to_f32(), (metal >> 8u32 & 255u32).to_f32(), (metal & 255u32).to_f32()]
+    let sums: Vec<[f32; 4]> = Vec.filled(side * side, [0.0f32, 0.0f32, 0.0f32, 0.0f32])
+    let many: Vec<f32> = Vec.filled(side * side, 0.0f32)
+    let across = 128u64 * GRAINS
+    // Its middle is the middle of the picture, however it was drawn.
+    let (left, right, top, foot) = (n, 0u64, n, 0u64)
+    for i in 0u64..n * n {
+        if c.now[i] <= 0.0 { continue }
+        left = std.num.min(left, i % n)
+        right = std.num.max(right, i % n)
+        top = std.num.min(top, i / n)
+        foot = std.num.max(foot, i / n)
+    }
+    let aside = std.num.min((left + right + 1u64) / 2u64, n - across / 2u64 - 1u64).saturating_sub(across / 2u64 + 1u64) + 1u64
+    let down = std.num.min((top + foot + 1u64) / 2u64, n - across / 2u64 - 1u64).saturating_sub(across / 2u64 + 1u64) + 1u64
+    for row in 0u64..across { for col in 0u64..across {
+        let i = (row + down) * n + col + aside
+        let into = row * side / across * side + col * side / across
+        many[into] += 1.0
+        let (x, y) = (((col + aside).to_f32() + 0.5) / GRAINS.to_f32() - ROOM.to_f32(), ((row + down).to_f32() + 0.5) / GRAINS.to_f32() - ROOM.to_f32())
+        let (gx, gy) = ((high[i + 1u64] - high[i - 1u64]) * 30.0, (high[i + n] - high[i - n]) * 30.0)
+        let lit = (0.80 - 0.62 * (gx * 0.6 + gy * 0.9)).clamp(0.22, 1.7) * (1.08 - 0.30 * y / 128.0) * (0.90 + 0.16 * cloud(4u32, x / 128.0, y / 128.0, 90u32, 90u32, 2u32))
+        let shown: [f32; 4] = [(tone[0] * lit).min(255.0), (tone[1] * lit).min(255.0), (tone[2] * lit).min(255.0), c.now[i]]
+        for g in gems {
+            let (dx, dy) = (x - g.0, y - g.1)
+            if dx.abs() + dy.abs() > g.2 { continue }
+            shown = if dx < 0.0 && dy < 0.0 { [204.0f32, 52.0f32, 44.0f32, 1.0f32] } else { [118.0f32, 14.0f32, 18.0f32, 1.0f32] }
+        }
+        let was = sums[into]
+        sums[into] = [was[0] + shown[0] * shown[3], was[1] + shown[1] * shown[3], was[2] + shown[2] * shown[3], was[3] + shown[3]]
+    } }
+    let out = Picture { w: side, h: side, points: Vec.filled(side * side * 4u64, 0u8) }
+    for i in 0u64..sums.len() {
+        if sums[i][3] <= 0.0 { continue }
+        for k in 0u64..3u64 { out.points[4u64 * i + k] = (sums[i][k] / sums[i][3]).round().to_u8() }
+        out.points[4u64 * i + 3u64] = (255.0 * sums[i][3] / many[i]).round().to_u8()
+    }
+    out
+}

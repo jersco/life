@@ -1,0 +1,91 @@
+/// A small picture of a shape as the land shows it, for a menu: the same corners and the same stuffs, seen from the same side.
+namespace life.craft
+
+pub struct PhotoOptions {
+    /// The picture is a square of so many pixels, and the shape fills it.
+    side: u64 = 192u64
+    /// From where it is looked at, and where the sun stands.
+    toward: [f64; 3] = [0.6123724, 0.5, 0.6123724]
+    sun: [f64; 3] = [-0.35, 0.8, 0.75]
+    /// How many squares of stuff there are to a row.
+    across: u64 = 8u64
+    /// What the owner's cloth is dyed in, and what leaves are.
+    owner: Hue = Hue { r: 0.10, g: 0.26, b: 0.55 }
+    leaf: Hue = Hue { r: 0.075, g: 0.115, b: 0.035 }
+    /// How much light there is.
+    bright: f32 = 1.0
+}
+
+/// Pixels to a pixel, each way.
+priv const FINER: u64 = 4u64
+
+pub fn Baked.photo(b: Baked, stuffs: Picture, o: PhotoOptions = PhotoOptions {}) -> Picture {
+    // What is sunk into the ground is not seen.
+    let places = b.places().map({ p => v(x(p), y(p).max(0.0), z(p)) })
+    let toward = v(o.toward[0], o.toward[1], o.toward[2])
+    // How large it is to this eye says how near it comes.
+    let rough = Look.from(toward, places, b.tris, 4.0)
+    let big = (o.side * FINER).to_f64()
+    let eye = Look.from(toward, places, b.tris, 4.0 * (big - 8.0) / (std.num.max(rough.wide, rough.high) - 6).to_f64())
+    let sun = unit(v(o.sun[0], o.sun[1], o.sun[2]))
+    let above = Look.from(sun, places, b.tris, 90.0, 0.1)
+    let square = stuffs.w / o.across
+    let sums: Vec<[f32; 4]> = Vec.filled(o.side * o.side, [0.0f32, 0.0f32, 0.0f32, 0.0f32])
+    let (left, top) = ((big.to_i64() - eye.wide) / 2, (big.to_i64() - eye.high) / 2)
+    for row in 0..eye.high { for col in 0..eye.wide {
+        let who = eye.who[(row * eye.wide + col).to_u64()]
+        let (px, py) = (col + left, row + top)
+        if who == NOBODY || px < 0 || py < 0 || px >= big.to_i64() || py >= big.to_i64() { continue }
+        let t = b.tris[who.to_u64()]
+        let (i, j, k) = (t[0].to_u64(), t[1].to_u64(), t[2].to_u64())
+        let (p, q, r) = (eye.at(places[i]), eye.at(places[j]), eye.at(places[k]))
+        let (cx, cy) = (col.to_f64() + 0.5, row.to_f64() + 0.5)
+        let area = (x(q) - x(p)) * (y(r) - y(p)) - (y(q) - y(p)) * (x(r) - x(p))
+        if area.abs() < 1.0e-12 { continue }
+        let f = ((x(q) - cx) * (y(r) - cy) - (y(q) - cy) * (x(r) - cx)) / area
+        let g = ((x(r) - cx) * (y(p) - cy) - (y(r) - cy) * (x(p) - cx)) / area
+        let h = 1.0 - f - g
+        let (a, c, d) = (b.corners[i], b.corners[j], b.corners[k])
+        let place = places[i] * f + places[j] * g + places[k] * h
+        let way = v(mixed(a.n[0], c.n[0], d.n[0], f, g, h), mixed(a.n[1], c.n[1], d.n[1], f, g, h), mixed(a.n[2], c.n[2], d.n[2], f, g, h))
+        let n = way / norm(way).max(0.000001)
+        let open = (mixed(a.n[3], c.n[3], d.n[3], f, g, h) / 127.0).clamp(0.0, 1.0).to_f32()
+        let (s, down) = ((a.uv[0].to_f64() * f + c.uv[0].to_f64() * g + d.uv[0].to_f64() * h) / 2048.0, (a.uv[1].to_f64() * f + c.uv[1].to_f64() * g + d.uv[1].to_f64() * h) / 2048.0)
+        let stuff = a.b[0].to_u64()
+        let sort = a.b[2]
+        let at = 4u64 * ((stuff / o.across * square + part_of(down, square)) * stuffs.w + stuff % o.across * square + part_of(s, square))
+        let raw = hue(as_light(stuffs.points[at]), as_light(stuffs.points[at + 1u64]), as_light(stuffs.points[at + 2u64]))
+        let own = raw
+        if sort & 10u8 == 2u8 { own = o.owner.mul(0.35 + 0.65 * (raw.g * 1.5).clamp(0.0, 1.0)) }
+        if sort & 240u8 == 16u8 { own = o.leaf.mul((0.35 + 1.3 * a.b[3].to_f32() / 255.0) * (0.35 + raw.g * 9.0).min(1.6)) }
+        // Of the sun what gets past the rest of it.
+        let faces = dot(n, sun).max(0.0).to_f32()
+        let free = 0.0f32
+        if faces > 0.0 {
+            let w = above.at(place + n * 0.03)
+            for (e, l) in [(0.0f64, 0.0f64), (1.2f64, 0.5f64), (-1.2f64, -0.5f64), (0.5f64, -1.2f64), (-0.5f64, 1.2f64)] {
+                let (sx, sy) = (inside((x(w) + e).to_i64(), above.wide), inside((y(w) + l).to_i64(), above.high))
+                if above.deep[(sy * above.wide + sx).to_u64()].to_f64() > z(w) - 0.02 { free += 0.2 }
+            }
+        }
+        let (sunny, sky) = (1.75 * faces * free * o.bright, 0.62 * open * (0.7 + 0.3 * y(n).to_f32()) * o.bright)
+        let lit = hue(own.r * (sunny * 1.10 + sky * 0.86), own.g * (sunny * 0.98 + sky * 0.98), own.b * (sunny * 0.80 + sky * 1.16))
+        if sort & 4u8 != 0u8 { lit = raw.mul(2.4) }
+        let into = (py.to_u64() / FINER) * o.side + px.to_u64() / FINER
+        let was = sums[into]
+        sums[into] = [was[0] + lit.r.min(1.0), was[1] + lit.g.min(1.0), was[2] + lit.b.min(1.0), was[3] + 1.0]
+    } }
+    let out = Picture { w: o.side, h: o.side, points: Vec.filled(o.side * o.side * 4u64, 0u8) }
+    for i in 0u64..sums.len() {
+        let s = sums[i]
+        if s[3] <= 0.0 { continue }
+        for k in 0u64..3u64 { out.points[4u64 * i + k] = as_shown(s[k] / s[3]) }
+        out.points[4u64 * i + 3u64] = (255.0 * s[3] / (FINER * FINER).to_f32()).round().to_u8()
+    }
+    out
+}
+
+priv fn mixed(a: i8, b: i8, c: i8, f: f64, g: f64, h: f64) -> f64 { a.to_f64() * f + b.to_f64() * g + c.to_f64() * h }
+/// Which pixel of a square of `side` lies at `u` of a stuff that repeats.
+priv fn part_of(u: f64, side: u64) -> u64 { std.num.min(((u - u.floor()) * side.to_f64()).to_u64(), side - 1u64) }
+priv fn inside(i: i64, many: i64) -> i64 { std.num.max(std.num.min(i, many - 1), 0) }
