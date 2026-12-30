@@ -24,8 +24,15 @@ priv fn measured(files: Vec<(str, Vec<u8>)>, name: str, metres: f64) -> Vec<(str
     let near = levels[0u64]
     let far = ""
     for k in 1..levels.len() { far = if far == "" { "${levels[k].tris}" } else { "$far / ${levels[k].tris}" } }
-    [("Triangles", "${near.tris}"), ("From further off", far), ("Wide, deep, high", "${tenth(near.wide * metres)} x ${tenth(near.deep * metres)} x ${tenth(near.high * metres)} m"), ("Stuffs", "${near.stuffs}")
+    let hang = ""
+    for k in 0..std.num.min<u64>(near.hang.len(), 3u64) {
+        let (at, size) = near.hang[k]
+        hang = "${if hang == "" { "" } else { "$hang; " }}${tenth(at[0] * metres)} ${tenth(at[1] * metres)} ${tenth(at[2] * metres)}, ${tenth(size * metres)} m"
+    }
+    let out: Vec<(str, str)> = [("Triangles", "${near.tris}"), ("From further off", far), ("Wide, deep, high", "${tenth(near.wide * metres)} x ${tenth(near.deep * metres)} x ${tenth(near.high * metres)} m"), ("Stuffs", "${near.stuffs}")
         ("Pieces", "${near.pieces}"), ("Pieces that touch nothing", "${near.loose}"), ("Lowest point", "${tenth(near.low * metres)} m"), ("Triangles that look inward", "${near.inward}"), ("Slivers", "${near.slivers}"), ("Texture out of scale", "${near.stretched}")]
+    if hang != "" { out.push(("They hang at x, y, z", hang)) }
+    out
 }
 priv fn tenth(x: f64) -> str { let n = std.f64.round(std.f64.abs(x) * 10.0).to_u64(); "${if x < 0.0 && n > 0u64 { "-" } else { "" }}${n / 10u64}.${n % 10u64}" }
 
