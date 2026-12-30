@@ -1,0 +1,121 @@
+/// Corners as `life.Shapes` takes them: twenty bytes each, and every one only once.
+namespace life.craft
+
+@derive(Copy, Eq, Hash)
+pub struct Packed {
+    /// The place, 4096 to a unit, and the number of its piece.
+    pub p: [i16; 4]
+    /// The normal, and how open the sky is over it, all of 127.
+    pub n: [i8; 4]
+    /// 2048 to a repeat of its stuff.
+    pub uv: [i16; 2]
+    /// Its stuff, how high the sun must stand, what sort of stuff it is, and the maker's mark.
+    pub b: [u8; 4]
+}
+pub struct Baked {
+    pub corners: Vec<Packed> = []
+    pub tris: Vec<[u32; 3]> = []
+}
+pub fn whole16(a: f64) -> i16 { a.round_ties_even().clamp(-32767.0, 32767.0).to_i16() }
+pub fn whole8(a: f64) -> i8 { a.round_ties_even().to_i8() }
+pub fn part255(a: f64) -> u8 { (a.clamp(0.0, 1.0) * 255.0).round_ties_even().to_u8() }
+
+/// `light` has the sky and the sun of each corner, as `Light.on` gives them.
+pub fn Skin.packed(s: Skin, light: [(f64, f64)]) -> Baked {
+    let all: Vec<Packed> = []
+    for i in 0u64..s.places.len() {
+        let (p, n, uv, own) = (s.places[i], s.ways[i] / norm(s.ways[i]).max(0.000000001), s.uv[i], s.own[i])
+        all.push(Packed {
+            p: [whole16(x(p) * 4096.0), whole16(y(p) * 4096.0), whole16(z(p) * 4096.0), own[2].to_i16()]
+            n: [whole8(x(n) * 127.0), whole8(y(n) * 127.0), whole8(z(n) * 127.0), whole8(light[i].0.clamp(0.0, 1.0) * 127.0)]
+            uv: [whole16(uv.0 * 2048.0), whole16(uv.1 * 2048.0)]
+            b: [own[0].to_u8(), part255(light[i].1 / 2.5), own[1].to_u8(), own[3].to_u8()]
+        })
+    }
+    let known: Map<Packed, u32> = Map.new()
+    let same: Vec<u32> = []
+    for i in 0u64..all.len() {
+        let old = known.lookup(all[i])
+        if old is .Some(k) { same.push(k) } else {
+            known.insert(all[i], i.to_u32())
+            same.push(i.to_u32())
+        }
+    }
+    let tris: Vec<[u32; 3]> = []
+    for t in s.tris {
+        let (a, b, c) = (same[t[0].to_u64()], same[t[1].to_u64()], same[t[2].to_u64()])
+        if a != b && b != c && c != a { tris.push([a, b, c]) }
+    }
+    compact(all, tris)
+}
+/// Only the corners that are used, in the order they first are.
+pub fn compact(corners: [Packed], tris: [[u32; 3]]) -> Baked {
+    let out = Baked {}
+    let new: Vec<u32> = Vec.filled(corners.len(), NOBODY)
+    for t in tris {
+        for i in t {
+            if new[i.to_u64()] != NOBODY { continue }
+            new[i.to_u64()] = out.corners.len().to_u32()
+            out.corners.push(corners[i.to_u64()])
+        }
+        out.tris.push([new[t[0].to_u64()], new[t[1].to_u64()], new[t[2].to_u64()]])
+    }
+    out
+}
+pub fn Baked.places(b: Baked) -> Vec<simd<f64, 4>> {
+    b.corners.map({ c => v(c.p[0].to_f64(), c.p[1].to_f64(), c.p[2].to_f64()) / 4096.0 })
+}
+/// With fewer of both, nothing further off than `most`; pieces of which fewer than `speck` pixels ever show are left out.
+pub fn Baked.fewer(b: Baked, most: f64, speck: u64) -> Baked {
+    let places = b.places()
+    let (piece, many) = pieces(places, b.tris)
+    let shows: Vec<u64> = Vec.filled(many, 0u64)
+    let seen = shown(places, b.tris)
+    for i in 0u64..seen.len() { shows[piece[i].to_u64()] += seen[i].to_u64() }
+    let tris: Vec<[u32; 3]> = []
+    for i in 0u64..seen.len() { if shows[piece[i].to_u64()] >= speck { tris.push(b.tris[i]) } }
+    // A repeat of a stuff in units, by its middle edge: a texture may slide as far as an edge may move.
+    let edges: Vec<Vec<f64>> = Vec.from_fn(256u64, { _ => [] })
+    let uv = b.corners.map({ c => (c.uv[0].to_f64() / 2048.0, c.uv[1].to_f64() / 2048.0) })
+    for t in tris {
+        let (i, j) = (t[0].to_u64(), t[1].to_u64())
+        let (du, dw) = (uv[i].0 - uv[j].0, uv[i].1 - uv[j].1)
+        let slid = (du * du + dw * dw).sqrt()
+        let long = norm(places[i] - places[j])
+        if slid > 0.0001 && long > 0.0001 { edges[b.corners[i].b[0].to_u64()].push(long / slid) }
+    }
+    let repeat: Vec<f64> = []
+    for k in 0u64..256u64 {
+        let all = edges[k].clone()
+        std.perf.stats.sort_f64(mut all)
+        let half = all.len() / 2u64
+        repeat.push(if all.is_empty() { 0.5 } else if all.len() % 2u64 == 1u64 { all[half] } else { (all[half - 1u64] + all[half]) / 2.0 })
+    }
+    let numbers: Vec<[f64; 12]> = []
+    let kinds: Vec<u64> = []
+    for i in 0u64..places.len() {
+        let c = b.corners[i]
+        let long = repeat[c.b[0].to_u64()] * 0.5
+        numbers.push([x(places[i]), y(places[i]), z(places[i]), c.n[0].to_f64() / 127.0 * 0.03, c.n[1].to_f64() / 127.0 * 0.03, c.n[2].to_f64() / 127.0 * 0.03,
+            uv[i].0 * long, uv[i].1 * long, c.n[3].to_f64() / 127.0 * 0.06, c.b[1].to_f64() / 255.0 * 0.05, 0.0, 0.0])
+        kinds.push(c.b[0].to_u64() | (c.b[2].to_u64() << 8u32) | (c.b[3].to_u64() << 16u32) | ((c.p[3].to_i64() + 32768).to_u64() << 24u32))
+    }
+    let (place, places_many) = at_one_place(places, 8192.0)
+    compact(b.corners, fewer(numbers, place, places_many, kinds, tris, most))
+}
+
+pub fn Baked.corner_bytes(b: Baked) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in b.corners {
+        for k in c.p { out.push_u16_le((k.to_i64() & 65535).to_u16()) }
+        for k in c.n { out.push((k.to_i64() & 255).to_u8()) }
+        for k in c.uv { out.push_u16_le((k.to_i64() & 65535).to_u16()) }
+        for k in c.b { out.push(k) }
+    }
+    out
+}
+pub fn Baked.tri_bytes(b: Baked) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for t in b.tris { for i in t { out.push_u16_le(i.to_u16()) } }
+    out
+}

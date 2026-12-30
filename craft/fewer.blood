@@ -1,0 +1,251 @@
+/// Takes corners out of a shape until it would be seen. A corner only ever moves onto a neighbour, so every corner that is
+/// left is one of the old ones, with its bones, stuff and light. How far off a shape gets is measured in all that a corner has
+/// at once: place, normal, texture, light (Garland and Heckbert's quadrics in many dimensions).
+namespace life.craft
+
+/// How many numbers a corner may have; the first three are its place.
+pub const NUMBERS: u64 = 12u64
+const PAIRS: u64 = 78u64
+
+@derive(Copy)
+struct Quadric {
+    a: [f64; 78] = [0.0f64; 78]
+    b: [f64; 12] = [0.0f64; 12]
+    c: f64 = 0.0
+    w: f64 = 0.0
+}
+fn Quadric.add(mut q: Quadric, o: Quadric) {
+    for i in 0u64..PAIRS { q.a[i] += o.a[i] }
+    for i in 0u64..NUMBERS { q.b[i] += o.b[i] }
+    q.c += o.c
+    q.w += o.w
+}
+fn Quadric.off(q: Quadric, p: [f64; 12]) -> f64 {
+    let e = q.c
+    let k = 0u64
+    for i in 0u64..NUMBERS {
+        let sum = 0.0f64
+        for j in 0u64..i {
+            sum += q.a[k] * p[j]
+            k += 1u64
+        }
+        e += p[i] * (2.0 * sum + q.a[k] * p[i] + 2.0 * q.b[i])
+        k += 1u64
+    }
+    e.max(0.0)
+}
+/// The distance to the plane through `p` along the unit directions `e` and `f`, times `w`.
+fn Quadric.plane(p: [f64; 12], e: [f64; 12], f: [f64; 12], w: f64) -> Quadric {
+    let q = Quadric {}
+    let (pe, pf, pp) = (0.0f64, 0.0f64, 0.0f64)
+    for i in 0u64..NUMBERS {
+        pe += p[i] * e[i]
+        pf += p[i] * f[i]
+        pp += p[i] * p[i]
+    }
+    let k = 0u64
+    for i in 0u64..NUMBERS {
+        for j in 0u64..i + 1u64 {
+            q.a[k] = w * ((if i == j { 1.0 } else { 0.0 }) - e[i] * e[j] - f[i] * f[j])
+            k += 1u64
+        }
+        q.b[i] = w * (pe * e[i] + pf * f[i] - p[i])
+    }
+    q.c = w * (pp - pe * pe - pf * pf)
+    q.w = w
+    q
+}
+fn place_of(p: [f64; 12]) -> simd<f64, 4> { v(p[0], p[1], p[2]) }
+fn facing(a: simd<f64, 4>, b: simd<f64, 4>, c: simd<f64, 4>) -> simd<f64, 4> { cross(b - a, c - a) }
+/// The unit way of `a` without what of it goes along `along`.
+fn way_of(a: [f64; 12], along: [f64; 12]) -> [f64; 12] {
+    let d = 0.0f64
+    for i in 0u64..NUMBERS { d += a[i] * along[i] }
+    let out = a
+    let long = 0.0f64
+    for i in 0u64..NUMBERS {
+        out[i] -= d * along[i]
+        long += out[i] * out[i]
+    }
+    long = long.sqrt() + 0.000000000000001
+    for i in 0u64..NUMBERS { out[i] /= long }
+    out
+}
+fn apart(a: [f64; 12], b: [f64; 12]) -> [f64; 12] {
+    let out = a
+    for i in 0u64..NUMBERS { out[i] -= b[i] }
+    out
+}
+
+/// Which triangles touch each place, in one row: those of place `p` are `list[first[p]..first[p + 1]]`.
+struct Round {
+    first: Vec<u64>
+    list: Vec<u64>
+}
+fn Round.of(tris: [[u32; 3]], place: [u32], places: u64) -> Round {
+    let first: Vec<u64> = Vec.filled(places + 1u64, 0u64)
+    for t in tris { for i in t { first[place[i.to_u64()].to_u64() + 1u64] += 1u64 } }
+    for i in 0u64..places { first[i + 1u64] += first[i] }
+    let next = first.clone()
+    let list: Vec<u64> = Vec.filled(tris.len() * 3u64, 0u64)
+    for k in 0u64..tris.len() {
+        for i in tris[k] {
+            let p = place[i.to_u64()].to_u64()
+            list[next[p]] = k
+            next[p] += 1u64
+        }
+    }
+    Round { first: first, list: list }
+}
+
+struct Fewer {
+    v: Vec<[f64; 12]>
+    place: Vec<u32>
+    kind: Vec<u64>
+    tris: Vec<[u32; 3]>
+    q: Vec<Quadric>
+    rim: Vec<Quadric>
+}
+/// The corner of the triangle `t` that is at `p`, and the one at `to`.
+@inline fn Fewer.corner(s: Fewer, t: [u32; 3], p: u32) -> Option<u64> {
+    let out: Option<u64> = .None
+    for i in t { if s.place[i.to_u64()] == p { out = .Some(i.to_u64()) } }
+    out
+}
+/// What it costs that all corners at the place `p` go to where the corner `goal` is; none when they may not.
+fn Fewer.cost(s: Fewer, near: [u64], p: u32, goal: u64) -> Option<f64> {
+    let to = s.place[goal]
+    let there = place_of(s.v[goal])
+    // `to` as a place only: the quadric of a rim has no other numbers.
+    let cost = s.rim[p.to_u64()].off(s.v[goal])
+    let weight = s.rim[p.to_u64()].w
+    for a in 0u64..near.len() {
+        let t = s.tris[near[a]]
+        let me = s.corner(t, p) ?? 0u64
+        let known = false
+        for b in 0u64..a { for i in s.tris[near[b]] { if i.to_u64() == me { known = true } } }
+        if !known {
+            // Each of the corners at `p` must have one at `to` that is its neighbour.
+            let on: Option<u64> = .None
+            for k in near {
+                let o = s.tris[k]
+                if o[0].to_u64() != me && o[1].to_u64() != me && o[2].to_u64() != me { continue }
+                on = s.corner(o, to)
+                if on.is_some() { break }
+            }
+            if on is .Some(next) {
+                if s.kind[next] != s.kind[me] { return .None }
+                cost += s.q[me].off(s.v[next])
+                weight += s.q[me].w
+            } else { return .None }
+        }
+        // No triangle may turn over or become a needle's back.
+        if s.corner(t, to).is_some() { continue }
+        let (i, j, k) = (t[0].to_u64(), t[1].to_u64(), t[2].to_u64())
+        let (pi, pj, pk) = (place_of(s.v[i]), place_of(s.v[j]), place_of(s.v[k]))
+        let was = facing(pi, pj, pk)
+        let now = facing(if i == me { there } else { pi }, if j == me { there } else { pj }, if k == me { there } else { pk })
+        if dot(was, now) < 0.35 * (dot(was, was) * dot(now, now)).sqrt() || dot(now, now) < 0.000000000000000001 { return .None }
+    }
+    .Some((cost / (weight + 0.000000000000001)).sqrt())
+}
+/// What each corner's own faces, and each place's rims, hold it to.
+fn Fewer.measure(mut s: Fewer, round: Round) {
+    for t in s.tris {
+        let (a, b, c) = (s.v[t[0].to_u64()], s.v[t[1].to_u64()], s.v[t[2].to_u64()])
+        let area = 0.5 * norm(facing(place_of(a), place_of(b), place_of(c))) + 0.000000000001
+        let e = way_of(apart(b, a), [0.0f64; 12])
+        let one = Quadric.plane(a, e, way_of(apart(c, a), e), area)
+        for i in t { s.q[i.to_u64()].add(one) }
+    }
+    for t in s.tris {
+        for i in 0u64..3u64 {
+            // An edge that only one triangle has is a rim: what leaves its line costs.
+            let (a, b) = (t[i].to_u64(), t[(i + 1u64) % 3u64].to_u64())
+            let (pa, pb) = (s.place[a], s.place[b])
+            let many = 0i64
+            for k in round.list[round.first[pa.to_u64()]..round.first[pa.to_u64() + 1u64]] { for j in s.tris[k] { if s.place[j.to_u64()] == pb { many += 1 } } }
+            if many > 1 { continue }
+            let way = place_of(s.v[b]) - place_of(s.v[a])
+            let long = dot(way, way)
+            if long < 0.00000000000001 { continue }
+            way = way / long.sqrt()
+            let from = [0.0f64; 12]
+            let e = [0.0f64; 12]
+            for (j, of) in [(0u64, s.v[a][0]), (1u64, s.v[a][1]), (2u64, s.v[a][2])] { from[j] = of }
+            for (j, of) in [(0u64, x(way)), (1u64, y(way)), (2u64, z(way))] { e[j] = of }
+            let one = Quadric.plane(from, e, [0.0f64; 12], long * 0.5)
+            // Only its place counts here: the share of the other numbers is taken out again.
+            for k in 6u64..PAIRS { one.a[k] = 0.0 }
+            s.rim[pa.to_u64()].add(one)
+            s.rim[pb.to_u64()].add(one)
+        }
+    }
+}
+
+/// Whether these are three places and not fewer.
+fn three(a: u32, b: u32, c: u32) -> bool { a != b && b != c && c != a }
+
+/// The triangles that are left when nothing may be further off than `most`. `place` numbers the corners that are at one place,
+/// 0 up to `places`; corners of two kinds are never put together. It stops when `room` triangles are left.
+pub fn fewer(corners: Vec<[f64; 12]>, place: Vec<u32>, places: u64, kind: Vec<u64>, tris: [[u32; 3]], most: f64, room: u64 = 0u64) -> Vec<[u32; 3]> {
+    let s = Fewer { q: Vec.filled(corners.len(), Quadric {}), rim: Vec.filled(places, Quadric {}), v: corners.clone(), place: place.clone(), kind: kind.clone(), tris: [] }
+    // Without triangles that are none already.
+    for t in tris { if three(place[t[0].to_u64()], place[t[1].to_u64()], place[t[2].to_u64()]) { s.tris.push(t) } }
+    for turn in 0..60 {
+        if s.tris.len() <= room { break }
+        let round = Round.of(s.tris, s.place, places)
+        if turn == 0 { s.measure(round) }
+        let steps: Vec<(f64, u32, u32)> = []
+        for p in 0u64..places {
+            let near: [u64] = round.list[round.first[p]..round.first[p + 1u64]]
+            let best: Option<(f64, u32, u32)> = .None
+            let tried: Vec<u32> = []
+            for k in near {
+                for i in s.tris[k] {
+                    if s.place[i.to_u64()].to_u64() == p || tried.contains(i) { continue }
+                    tried.push(i)
+                    if s.cost(near, p.to_u32(), i.to_u64()) is .Some(cost) {
+                        let better = if best is .Some(b) { cost < b.0 } else { true }
+                        if better { best = .Some((cost, p.to_u32(), s.place[i.to_u64()])) }
+                    }
+                }
+            }
+            if best is .Some(b) { if b.0 <= most { steps.push(b) } }
+        }
+        if steps.is_empty() { break }
+        steps.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
+        let busy: Vec<bool> = Vec.filled(places, false)
+        let goes: Vec<u32> = []
+        for i in 0u64..s.v.len() { goes.push(i.to_u32()) }
+        let done = 0u64
+        for (_, p, to) in steps {
+            if s.tris.len() <= room + 2u64 * done { break }
+            let near: [u64] = round.list[round.first[p.to_u64()]..round.first[p.to_u64() + 1u64]]
+            if near.any({ k => s.tris[k].any({ i => busy[s.place[i.to_u64()].to_u64()] }) }) { continue }
+            for k in near {
+                let t = s.tris[k]
+                for i in t { busy[s.place[i.to_u64()].to_u64()] = true }
+                let me = s.corner(t, p) ?? 0u64
+                if s.corner(t, to) is .Some(on) {
+                    if goes[me].to_u64() == me {
+                        goes[me] = on.to_u32()
+                        let mine = s.q[me]
+                        s.q[on].add(mine)
+                    }
+                }
+            }
+            let mine = s.rim[p.to_u64()]
+            s.rim[to.to_u64()].add(mine)
+            done += 1u64
+        }
+        if done == 0u64 { break }
+        let left: Vec<[u32; 3]> = []
+        for t in s.tris {
+            let (a, b, c) = (goes[t[0].to_u64()], goes[t[1].to_u64()], goes[t[2].to_u64()])
+            if three(s.place[a.to_u64()], s.place[b.to_u64()], s.place[c.to_u64()]) { left.push([a, b, c]) }
+        }
+        s.tris = left
+    }
+    s.tris
+}

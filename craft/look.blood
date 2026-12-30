@@ -1,0 +1,189 @@
+/// What an eye far off sees of some faces, and what of the sky and the sun reaches a place among them.
+namespace life.craft
+
+pub const NOBODY: u32 = 4294967295u32
+
+/// The picture of some faces by an eye that looks from `toward`: how deep each pixel lies and which face is seen in it.
+pub struct Look {
+    pub wide: i64
+    pub high: i64
+    pub deep: Vec<f32>
+    pub who: Vec<u32>
+    right: simd<f64, 4>
+    up: simd<f64, 4>
+    ahead: simd<f64, 4>
+    low: (f64, f64)
+    fine: f64
+}
+/// `fine` pixels to a unit, and `room` round it for places that lie a little outside.
+pub fn Look.from(toward: simd<f64, 4>, places: [simd<f64, 4>], tris: [[u32; 3]], fine: f64, room: f64 = 0.0) -> Look {
+    let ahead = toward / norm(toward)
+    let side = cross(UP, ahead)
+    let right = if norm(side) < 0.000001 { v(1.0, 0.0, 0.0) } else { side / norm(side) }
+    let up = cross(ahead, right)
+    let l = Look { wide: 0, high: 0, deep: [], who: [], right: right, up: up, ahead: ahead, low: (0.0, 0.0), fine: fine }
+    let (ax, ay, bx, by) = (1.0e30f64, 1.0e30f64, -1.0e30f64, -1.0e30f64)
+    for p in places {
+        let (a, b) = (dot(p, right), -dot(p, up))
+        ax = ax.min(a)
+        ay = ay.min(b)
+        bx = bx.max(a)
+        by = by.max(b)
+    }
+    l.low = (ax - room, ay - room)
+    l.wide = ((bx + room - l.low.0) * fine + 2.0).ceil().to_i64() + 4
+    l.high = ((by + room - l.low.1) * fine + 2.0).ceil().to_i64() + 4
+    let many = (l.wide * l.high).to_u64()
+    l.deep = Vec.filled(many, 1.0e30f32)
+    l.who = Vec.filled(many, NOBODY)
+    let at: Vec<[f32; 3]> = []
+    for p in places {
+        let q = l.at(p)
+        at.push([x(q).to_f32(), y(q).to_f32(), z(q).to_f32()])
+    }
+    for k in 0u64..tris.len() { l.draw(at[tris[k][0].to_u64()], at[tris[k][1].to_u64()], at[tris[k][2].to_u64()], k.to_u32()) }
+    l
+}
+/// Where a place is in the picture: across, down and how deep.
+@inline pub fn Look.at(l: Look, p: simd<f64, 4>) -> simd<f64, 4> {
+    v((dot(p, l.right) - l.low.0) * l.fine + 2.0, (-dot(p, l.up) - l.low.1) * l.fine + 2.0, -dot(p, l.ahead))
+}
+fn Look.draw(mut l: Look, a: [f32; 3], b: [f32; 3], c: [f32; 3], who: u32) {
+    let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    if area.abs() < 0.000000001 { return }
+    let x0 = std.num.max((a[0].min(b[0].min(c[0])) - 0.5).ceil().to_i64(), 0)
+    let x1 = std.num.min((a[0].max(b[0].max(c[0])) - 0.5).floor().to_i64(), l.wide - 1)
+    let y0 = std.num.max((a[1].min(b[1].min(c[1])) - 0.5).ceil().to_i64(), 0)
+    let y1 = std.num.min((a[1].max(b[1].max(c[1])) - 0.5).floor().to_i64(), l.high - 1)
+    for row in y0..y1 + 1 {
+        let qy = row.to_f32() + 0.5
+        for col in x0..x1 + 1 {
+            let qx = col.to_f32() + 0.5
+            let f = ((b[0] - qx) * (c[1] - qy) - (b[1] - qy) * (c[0] - qx)) / area
+            let g = ((c[0] - qx) * (a[1] - qy) - (c[1] - qy) * (a[0] - qx)) / area
+            let h = 1.0f32 - f - g
+            if f < 0.0 || g < 0.0 || h < 0.0 { continue }
+            let d = f * a[2] + g * b[2] + h * c[2]
+            let i = (row * l.wide + col).to_u64()
+            if d < l.deep[i] {
+                l.deep[i] = d
+                l.who[i] = who
+            }
+        }
+    }
+}
+
+/// The most pixels each face fills for an eye that goes round, half as high as it is far, from `sides` sides.
+pub fn shown(places: [simd<f64, 4>], tris: [[u32; 3]], sides: i64 = 32, fine: f64 = 72.0) -> Vec<u32> {
+    let most: Vec<u32> = Vec.filled(tris.len(), 0u32)
+    for k in 0..sides {
+        let a = 2.0 * PI * (k.to_f64() + 0.37) / sides.to_f64()
+        let l = Look.from(v(a.cos() * 0.8660254, 0.5, a.sin() * 0.8660254), places, tris, fine)
+        let now: Vec<u32> = Vec.filled(tris.len(), 0u32)
+        for w in l.who { if w != NOBODY { now[w.to_u64()] += 1u32 } }
+        for i in 0u64..now.len() { most[i] = std.num.max(most[i], now[i]) }
+    }
+    most
+}
+
+/// The sky and the sun over what stands there: looked at once, and then asked for any number of places.
+pub struct Light {
+    sky: Vec<(simd<f64, 4>, Look)> = []
+    /// From on high down: as how steep a tangent the sun stands, and what it sees.
+    sun: Vec<(f64, Look)> = []
+}
+/// `sun` is the way toward it over the ground; `steep` are the tangents that are tried, rising.
+pub fn Light.over(places: [simd<f64, 4>], tris: [[u32; 3]], sun: [f64; 2], steep: [f64], open: i64 = 44) -> Light {
+    let out = Light {}
+    let g = (1.0 + (5.0f64).sqrt()) / 2.0
+    for k in 0..open {
+        let h = (k.to_f64() + 0.5) / open.to_f64()
+        let a = 2.0 * PI * k.to_f64() / g
+        let d = v(a.cos() * (1.0 - h * h).sqrt(), h, a.sin() * (1.0 - h * h).sqrt())
+        out.sky.push((d, Look.from(d, places, tris, 30.0, 0.1)))
+    }
+    for i in 0u64..steep.len() {
+        let s = steep[steep.len() - 1u64 - i]
+        out.sun.push((s, Look.from(v(sun[0], s, sun[1]), places, tris, 54.0, 0.1)))
+    }
+    out
+}
+/// How open the sky is over a place that looks `way`, 0 to 1.
+pub fn Light.open(l: Light, place: simd<f64, 4>, way: simd<f64, 4>) -> f64 {
+    let p = place + way * 0.02
+    let (got, all) = (0.0f64, 0.0f64)
+    for (d, eye) in l.sky {
+        let q = eye.at(p)
+        let face = dot(way, d).max(0.0) + 0.12
+        if eye.deep[(y(q).to_i64() * eye.wide + x(q).to_i64()).to_u64()].to_f64() > z(q) - 0.05 { got += face }
+        all += face
+    }
+    got / all
+}
+/// As how steep a tangent the sun must stand to reach it.
+pub fn Light.steep(l: Light, place: simd<f64, 4>, way: simd<f64, 4>) -> f64 {
+    let p = place + way * 0.02
+    let end = 2.5f64
+    for (s, eye) in l.sun {
+        let q = eye.at(p)
+        let (col, row) = (x(q).to_i64(), y(q).to_i64())
+        // A little of all about it, so that edges of shadows are soft.
+        let free = 0i64
+        for (i, j) in [(0i64, 0i64), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let at = std.num.max(std.num.min(row + j, eye.high - 1), 0) * eye.wide + std.num.max(std.num.min(col + i, eye.wide - 1), 0)
+            if eye.deep[at.to_u64()].to_f64() > z(q) - 0.04 { free += 1 }
+        }
+        // Until something first stands in its way.
+        if free < 3 { return end }
+        end = s
+    }
+    if l.sun.is_empty() || end <= l.sun[l.sun.len() - 1u64].0 { 0.0 } else { end }
+}
+/// Both for every corner: the sky, and the sun.
+pub fn Light.on(l: Light, s: Skin) -> Vec<(f64, f64)> {
+    let at = s.drawn_in()
+    let out: Vec<(f64, f64)> = []
+    for i in 0u64..at.len() { out.push((l.open(at[i], s.ways[i]), l.steep(at[i], s.ways[i]))) }
+    out
+}
+
+/// Cuts large faces in two where light changes along them more than their corners tell, until there are `room` of them.
+pub fn Skin.split(mut s: Skin, light: Light, room: u64) {
+    for _ in 0..8 {
+        let now = light.on(s)
+        let want: Vec<(f64, u64, u64, simd<f64, 4>, simd<f64, 4>)> = []
+        for n in 0u64..s.tris.len() {
+            let t = s.tris[n]
+            let (side, length) = (0u64, -1.0f64)
+            for k in 0u64..3u64 {
+                let long = norm(s.places[t[k].to_u64()] - s.places[t[(k + 1u64) % 3u64].to_u64()])
+                if long > length {
+                    side = k
+                    length = long
+                }
+            }
+            if length <= 0.15 { continue }
+            let (a, b) = (t[side].to_u64(), t[(side + 1u64) % 3u64].to_u64())
+            let mid = (s.places[a] + s.places[b]) / 2.0
+            let way = s.ways[a] + s.ways[b]
+            way = way / norm(way).max(0.000000001)
+            let on = s.places[t[(side + 2u64) % 3u64].to_u64()] - mid
+            let at = mid + on * (0.03 / norm(on).max(0.000000001)).min(0.1)
+            let off = (light.open(at, way) - (now[a].0 + now[b].0) / 2.0).abs()
+            off += 0.35 * (light.steep(at, way) - (now[a].1 + now[b].1) / 2.0).abs().min(1.0)
+            if off * length > 0.03 { want.push((off * length, n, side, mid, way)) }
+        }
+        if s.tris.len() >= room || want.is_empty() { return }
+        want.sort_by({ a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } })
+        want.truncate(room - s.tris.len())
+        for (_, n, side, mid, way) in want {
+            let t = s.tris[n]
+            let (a, b, c) = (t[side], t[(side + 1u64) % 3u64], t[(side + 2u64) % 3u64])
+            let (ua, ub) = (s.uv[a.to_u64()], s.uv[b.to_u64()])
+            let m = s.places.len().to_u32()
+            s.push(mid, way, ((ua.0 + ub.0) / 2.0, (ua.1 + ub.1) / 2.0), s.own[a.to_u64()])
+            s.tris[n] = [a, m, c]
+            s.tris.push([m, b, c])
+        }
+    }
+}
