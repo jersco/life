@@ -1,0 +1,23 @@
+/// What goes from one value to the next at set times: how a limb moves, a light swells, a gate falls.
+namespace life.craft
+
+/// Through `keys` (when, how much) without a stop at any of them, never past one, and level at both ends.
+pub fn along(keys: [(f64, f64)], t: f64) -> f64 {
+    let n = keys.len()
+    if n == 0u64 { return 0.0 }
+    if t <= keys[0].0 { return keys[0].1 }
+    if t >= keys[n - 1u64].0 { return keys[n - 1u64].1 }
+    let i = 0u64
+    while t > keys[i + 1u64].0 { i += 1u64 }
+    let w = keys[i + 1u64].0 - keys[i].0
+    let s = (t - keys[i].0) / w
+    let (s2, s3) = (s * s, s * s * s)
+    (2.0 * s3 - 3.0 * s2 + 1.0) * keys[i].1 + (s3 - 2.0 * s2 + s) * slope_at(keys, i) * w + (3.0 * s2 - 2.0 * s3) * keys[i + 1u64].1 + (s3 - s2) * slope_at(keys, i + 1u64) * w
+}
+priv fn rise_from(keys: [(f64, f64)], k: u64) -> f64 { (keys[k + 1u64].1 - keys[k].1) / (keys[k + 1u64].0 - keys[k].0) }
+/// How steep it is at a key: between how it comes and how it goes on, and level where it turns back.
+priv fn slope_at(keys: [(f64, f64)], k: u64) -> f64 {
+    if k == 0u64 || k + 1u64 >= keys.len() { return 0.0 }
+    let (l, r) = (rise_from(keys, k - 1u64), rise_from(keys, k))
+    if l * r <= 0.0 { 0.0 } else { 2.0 * l * r / (l + r) }
+}

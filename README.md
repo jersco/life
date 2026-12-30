@@ -632,3 +632,6 @@ Pictures are painted point by point, as light, with a height for every point:
 
 `cloud`, `chance` and `strewn` repeat over the square, so that what is made of them has no seam. `Picture.webp` writes colour the
 lossy way, as small as the usual tools do at the same quality, and the fourth number exactly, in steps of `step`.
+
+What moves is told in keys, and `life.craft.along([(0.0, 0.1), (0.3, 0.9), (1.0, 0.1)], t)` goes through them without a stop at any and
+never past one.
