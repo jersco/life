@@ -23,6 +23,7 @@ pub fn rows(mut places: Vec<life.Place>, who: Vec<u64>, wide: u64, beside: f32, 
 
 /// The place of the `n`th of any number who stand all round something: `near` from it, `apart` from each other, and the next
 /// ring between those of the one before it.
+@budget(max_heap_allocs: 0)
 pub fn in_rings(n: u64, near: f32, apart: f32) -> (f32, f32) {
     let left = n
     let far = near
@@ -40,6 +41,7 @@ pub fn in_rings(n: u64, near: f32, apart: f32) -> (f32, f32) {
 }
 
 /// The place of the `n`th of `many` that are strewn evenly over a round place, `reach` to its rim, from the middle outward.
+@budget(max_heap_allocs: 0)
 pub fn strewn(n: u64, many: u64, reach: f32, start: f32 = 0.0) -> (f32, f32) {
     let far = reach * std.f32.sqrt(n.to_f32() / std.num.max<u64>(many, 1u64).to_f32())
     // The angle that never comes back to where it was.

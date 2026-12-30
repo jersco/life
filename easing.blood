@@ -3,15 +3,18 @@
 namespace life
 
 /// From 0 at `a` to 1 at `b`, slow at both ends.
+@budget(max_heap_allocs: 0)
 pub fn eased(a: f32, b: f32, x: f32) -> f32 {
     let t = std.num.clamp<f32>((x - a) / (b - a), 0.0, 1.0)
     t * t * (3.0 - 2.0 * t)
 }
 
 /// `at` a moment of `secs` later, on its way to `to`: each second it goes `quick` times what is left, slower and slower.
+@budget(max_heap_allocs: 0)
 pub fn follows(at: f32, to: f32, quick: f32, secs: f32) -> f32 { at + (to - at) * std.num.min<f32>(quick * secs, 1.0) }
 
 /// `at` a moment later, for something heavy: it gains at most `gains` in a second and loses at most `loses`.
+@budget(max_heap_allocs: 0)
 pub fn heaved(at: f32, to: f32, gains: f32, loses: f32, secs: f32) -> f32 {
     if to > at { std.num.min<f32>(at + gains * secs, to) } else { std.num.max<f32>(at - loses * secs, to) }
 }

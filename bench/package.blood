@@ -1,0 +1,6 @@
+/// Times the sums made for every body and walker in every picture, to compare one machine or one version with another.
+Package {
+    name: "life.bench"
+    caps: []
+    deps: [Dep { name: "life" }]
+}

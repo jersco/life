@@ -1,5 +1,10 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * *"
 permissions:
   contents: read
 # Vein's own main: what Life builds on may not be in a release yet.
@@ -18,6 +23,8 @@ jobs:
           echo "$HOME/vein" >>"$GITHUB_PATH"
       - run: vein check
       - run: vein test
+      # The same with Blood alone, and by night and by hand under its sanitizers too.
+      - run: BLOOD_TOOLCHAIN=local BLOOD="$(ls -d "$HOME"/vein/.toolchain/blood-*/blood | tail -1)" sh scripts/check.sh ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'deep' || '' }}
       - run: vein build life_example web
       - run: vein build siege web
       - run: vein build wilds web

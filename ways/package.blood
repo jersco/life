@@ -2,5 +2,6 @@
 Package {
     name: "life.ways"
     version: "0.8.0"
+    caps: []
     deps: []
 }

@@ -2,6 +2,7 @@
 namespace life
 
 /// How to go from one place to another at `pace`: at the last, `stop` before it, slower and slower.
+@budget(max_heap_allocs: 0)
 pub fn arrives(from: (f32, f32), to: (f32, f32), pace: f32, stop: f32 = 0.0) -> (f32, f32) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1)
     let far = std.f32.sqrt(dx * dx + dy * dy)
@@ -14,6 +15,7 @@ pub fn arrives(from: (f32, f32), to: (f32, f32), pace: f32, stop: f32 = 0.0) -> 
 /// What the `i`th of `all` wants, `want`, with a step to the side in time where another is in the way, and slower the nearer
 /// that one is. Whoever goes the same way as fast is no hindrance, and `but` is not minded: the one they want to be at.
 /// `side` is 1 or -1, to which they step when one is right before them.
+@budget(max_heap_allocs: 0)
 pub fn goes_past(all: Vec<life.Body>, i: u64, want: (f32, f32), but: Option<u64> = .None, side: f32 = 1.0) -> (f32, f32) {
     let much = std.f32.sqrt(want.0 * want.0 + want.1 * want.1)
     if much < 0.05 { return want }

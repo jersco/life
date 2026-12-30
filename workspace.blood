@@ -1,1 +1,1 @@
-Workspace { members: ["craft", "draw", "example", "line", ".", "siege", "studio/desk", "studio", "watch", "ways", "wilds", ".vein/pkg/**", ".vein/declare/**", ".vein/bridge/**", ".vein/words", ".vein/fonts"] }
+Workspace { members: ["bench", "craft", "draw", "example", "line", ".", "siege", "studio/desk", "studio", "watch", "ways", "wilds", ".vein/pkg/**", ".vein/declare/**", ".vein/bridge/**", ".vein/words", ".vein/fonts"] }

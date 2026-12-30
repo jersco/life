@@ -1,0 +1,38 @@
+/// What a step of bodies and a walk along a way cost, as `bench_*` functions for `blood bench`. The sums are the
+/// bits of where everybody is, so a change lands on the ledger.
+namespace life.bench
+
+/// Thirty-six bodies choosing and taking one step among blocks, as in every picture.
+pub fn bench_bodies(mut b: std.perf.Bencher) -> u64 {
+    let blocks = life.Blocks { left: 0i64, top: 0i64, wide: 24u64, solid: Vec.filled<bool>(576u64, false), posts: [(6.0, 6.0, 0.3), (18.0, 12.0, 0.3)] }
+    let bodies: Vec<life.Body> = [life.Body { x: (i % 6u64).to_f32() * 4.0 + 2.0, y: (i / 6u64).to_f32() * 4.0 + 2.0, wide: 0.2 } for i in 0..36u64]
+    let acc = 0u64
+    while b.step() {
+        let wants: Vec<(f32, f32)> = []
+        for i in 0..bodies.len() {
+            let want = life.arrives((bodies[i].x, bodies[i].y), (20.0, 20.0), 2.0)
+            wants.push(life.goes_past(bodies, i, want))
+        }
+        life.go_on(mut bodies, wants, 0.016666668, blocks)
+        acc = acc.wrapping_add(bodies[0u64].x.to_bits().to_u64()).wrapping_add(bodies[35u64].y.to_bits().to_u64())
+    }
+    acc
+}
+
+/// A way of sixty places walked along: where it is at each distance, and which way it goes there.
+pub fn bench_path(mut b: std.perf.Bencher) -> u64 {
+    let places: Vec<(f32, f32)> = [(i.to_f32() * 2.0, (i % 7u64).to_f32() * 3.0) for i in 0..60u64]
+    let path = life.Path.new(places, 1.0)
+    let acc = 0u64
+    while b.step() {
+        let far = 0.0f32
+        for _ in 0..100u64 {
+            let at = path.at(far)
+            let heads = path.heads(far)
+            acc = acc.wrapping_add(at.0.to_bits().to_u64()).wrapping_add(heads.1.to_bits().to_u64())
+            far += 1.7
+            if far > path.long() { far = 0.0 }
+        }
+    }
+    acc
+}

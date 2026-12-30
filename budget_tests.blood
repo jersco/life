@@ -1,0 +1,51 @@
+/// The small sums made for every body and sprite in every picture: each is budgeted to make no memory at all, and a
+/// call here proves it, because the budget traps the moment one is made.
+namespace life.budget_tests
+
+test "easing, arriving and passing make no memory and come out right" {
+    let sum = 0.0f32
+    for _ in 0..100u64 {
+        sum += life.eased(2.0, 4.0, 3.0) + life.follows(0.0, 1.0, 2.0, 0.1) + life.heaved(1.0, 5.0, 2.0, 4.0, 0.5)
+        let want = life.arrives((0.0, 0.0), (5.0, 0.0), 2.0)
+        sum += want.0 + want.1
+    }
+    assert life.eased(2.0, 4.0, 1.0) == 0.0 && life.eased(2.0, 4.0, 3.0) == 0.5 && life.eased(2.0, 4.0, 9.0) == 1.0
+    assert std.f32.abs(life.follows(0.0, 1.0, 2.0, 0.1) - 0.2) < 0.001 && life.follows(0.0, 1.0, 9.0, 5.0) == 1.0
+    assert life.heaved(1.0, 5.0, 2.0, 4.0, 0.5) == 2.0 && life.heaved(5.0, 1.0, 2.0, 4.0, 0.5) == 3.0
+    let want = life.arrives((0.0, 0.0), (5.0, 0.0), 2.0)
+    assert want.0 == 2.0 && want.1 == 0.0
+    assert life.arrives((1.0, 1.0), (1.0, 1.0), 2.0).0 == 0.0
+    let all: Vec<life.Body> = [life.Body { x: 0.0, y: 0.0 }, life.Body { x: 0.6, y: 0.1 }]
+    let past = life.goes_past(all, 0u64, (1.0, 0.0))
+    assert past.0 > 0.0 && past.1 < 0.0 - 0.1
+    assert sum > 0.0
+}
+
+test "places along a way, blocks and rings make no memory and come out right" {
+    let p = life.Path.new([(0.0, 0.0), (10.0, 0.0), (10.0, 5.0)])
+    let sum = 0.0f32
+    for _ in 0..100u64 {
+        let at = p.at(5.0)
+        let heads = p.heads(15.0)
+        let ring = life.in_rings(0u64, 1.5, 1.0)
+        let strewn = life.strewn(0u64, 40u64, 3.0)
+        let aside = life.beside((0.0, 0.0), (1.0, 0.0), 5.0, 2.0)
+        sum += at.0 + heads.1 + ring.0 + aside.0 + life.over_ground(3.0, 0.0)
+    }
+    assert p.long() == 20.0
+    let at = p.at(5.0)
+    assert at.0 == 5.0 && at.1 == 0.0
+    let heads = p.heads(15.0)
+    assert heads.0 == 0.0 && heads.1 == 0.5
+    assert life.over_ground(0.0, 1.0) == 2.0 && life.over_ground(3.0, 0.0) == 3.0
+    let aside = life.beside((0.0, 0.0), (1.0, 0.0), 5.0, 2.0)
+    assert aside.0 == 5.0 && aside.1 == 1.0
+    let ring = life.in_rings(0u64, 1.5, 1.0)
+    assert ring.0 == 1.5 && ring.1 == 0.0
+    let strewn = life.strewn(0u64, 40u64, 3.0)
+    assert strewn.0 == 0.0 && strewn.1 == 0.0
+    let blocks = life.Blocks { left: 0i64, top: 0i64, wide: 4u64, solid: Vec.filled<bool>(16u64, false), posts: [] }
+    blocks.solid[5u64] = true
+    assert blocks.at(1i64, 1i64) && !blocks.at(0i64, 0i64) && !blocks.at(9i64, 0i64)
+    assert sum > 0.0
+}

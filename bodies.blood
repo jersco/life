@@ -27,6 +27,7 @@ pub struct Body {
 /// `left`, `top`. `posts` are round things that stand among them: where their middle is and how thick they are.
 pub struct Blocks { pub left: i64 = 0, pub top: i64 = 0, pub wide: u64 = 0, pub solid: Vec<bool> = [], pub posts: Vec<(f32, f32, f32)> = [] }
 
+@budget(max_heap_allocs: 0)
 pub fn Blocks.at(b: life.Blocks, x: i64, y: i64) -> bool {
     let (i, j) = (x - b.left, y - b.top)
     if i < 0i64 || j < 0i64 || i >= b.wide.to_i64() { return false }

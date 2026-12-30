@@ -4,5 +4,6 @@
 Package {
     name: "life.draw"
     entry: "life.draw.main"
+    caps: [.Fs, .Env, .Stdio, .Scheduler]
     deps: [Dep { name: "life.craft" }, Dep { name: "image", source: .Blood }]
 }

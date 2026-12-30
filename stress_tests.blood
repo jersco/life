@@ -1,0 +1,118 @@
+/// A seeded storm through steering, bodies and ways: random but valid places, targets and blocks, checked at every
+/// step. Nothing may become NaN, stand in what is solid or leave the world, and the same seed must land the same.
+namespace life.stress_tests
+
+/// The next number from 0 up to 1, from a seed of our own: the same on every machine, whatever the library's is.
+@overflow(wrap)
+priv fn next_roll(mut at: u64) -> f32 {
+    at = at + 0x9E3779B97F4A7C15u64
+    let z = at
+    z = (z ^ (z >> 30u32)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27u32)) * 0x94D049BB133111EBu64
+    z = z ^ (z >> 31u32)
+    (z >> 40u32).to_u32().to_f32() / 16777216.0
+}
+
+/// A number between `lo` and `hi` from the seed.
+priv fn in_range(mut at: u64, lo: f32, hi: f32) -> f32 { lo + next_roll(mut at) * (hi - lo) }
+
+/// Whether `x` is a number a body could have: not NaN, not endless, not runaway.
+priv fn sound(x: f32) -> bool { x == x && std.f32.abs(x) < 1000000.0 }
+
+/// One seeded run of bodies going their random ways among random blocks and posts: every step is checked as it goes.
+/// Says where everybody ended, as one number.
+priv fn scenario(seed: u64) -> f32 {
+    let dice = seed
+    let solid: Vec<bool> = Vec.filled<bool>(576u64, false)
+    for i in 0..576u64 {
+        let (x, y) = (i % 24u64, i / 24u64)
+        // The rim stays open, so that there is always a way round.
+        if x > 0u64 && y > 0u64 && x < 23u64 && y < 23u64 && next_roll(mut dice) < 0.12 { solid[i] = true }
+    }
+    let posts: Vec<(f32, f32, f32)> = [(in_range(mut dice, 3.0, 21.0), in_range(mut dice, 3.0, 21.0), 0.3) for _ in 0..4u64]
+    let blocks = life.Blocks { left: 0i64, top: 0i64, wide: 24u64, solid, posts }
+    let bodies: Vec<life.Body> = []
+    let targets: Vec<(f32, f32)> = []
+    let paces: Vec<f32> = []
+    for _ in 0..36u64 {
+        let (x, y) = (in_range(mut dice, 1.0, 23.0), in_range(mut dice, 1.0, 23.0))
+        // Begin where nobody already stands in something solid.
+        for _try in 0..20u64 {
+            let stuck = blocks.at(std.f32.floor(x + 0.5).to_i64(), std.f32.floor(y + 0.5).to_i64())
+            for (px, py, thick) in blocks.posts {
+                let (dx, dy) = (x - px, y - py)
+                if dx * dx + dy * dy < (thick + 0.4) * (thick + 0.4) { stuck = true }
+            }
+            if !stuck { break }
+            x = in_range(mut dice, 1.0, 23.0)
+            y = in_range(mut dice, 1.0, 23.0)
+        }
+        bodies.push(life.Body { x, y, vx: in_range(mut dice, 0.0 - 1.0, 1.0), vy: in_range(mut dice, 0.0 - 1.0, 1.0), wide: in_range(mut dice, 0.15, 0.3), weight: in_range(mut dice, 0.5, 2.0) })
+        targets.push((in_range(mut dice, 1.0, 23.0), in_range(mut dice, 1.0, 23.0)))
+        paces.push(in_range(mut dice, 1.0, 3.0))
+    }
+    for step in 0..180u64 {
+        if step % 60u64 == 59u64 {
+            for i in 0..targets.len() { targets[i] = (in_range(mut dice, 1.0, 23.0), in_range(mut dice, 1.0, 23.0)) }
+        }
+        let wants: Vec<(f32, f32)> = []
+        for i in 0..bodies.len() {
+            let want = life.arrives((bodies[i].x, bodies[i].y), targets[i], paces[i])
+            let past = life.goes_past(bodies, i, want)
+            assert(sound(past.0) && sound(past.1))
+            wants.push(past)
+        }
+        life.go_on(mut bodies, wants, 0.016666668, blocks)
+        for b in bodies {
+            assert(sound(b.x) && sound(b.y) && sound(b.vx) && sound(b.vy))
+            assert(b.x > 0.0 - 2.0 && b.x < 26.0 && b.y > 0.0 - 2.0 && b.y < 26.0)
+            assert(!blocks.at(std.f32.floor(b.x + 0.5).to_i64(), std.f32.floor(b.y + 0.5).to_i64()))
+            for (px, py, thick) in blocks.posts {
+                let (dx, dy) = (b.x - px, b.y - py)
+                assert(dx * dx + dy * dy >= (thick + b.wide * 0.6 - 0.05) * (thick + b.wide * 0.6 - 0.05) || b.out)
+            }
+        }
+    }
+    // The ways: random places, walked along, followed and joined, at every distance and past both ends.
+    let places: Vec<(f32, f32)> = [(in_range(mut dice, 0.0, 24.0), in_range(mut dice, 0.0, 24.0)) for _ in 0..7u64]
+    let (lo_x, hi_x, lo_y, hi_y) = (24.0f32, 0.0f32, 24.0f32, 0.0f32)
+    for p in places {
+        lo_x = std.num.min<f32>(lo_x, p.0)
+        hi_x = std.num.max<f32>(hi_x, p.0)
+        lo_y = std.num.min<f32>(lo_y, p.1)
+        hi_y = std.num.max<f32>(hi_y, p.1)
+    }
+    let path = life.Path.new(places.clone(), 1.0)
+    let long = path.long()
+    assert(sound(long) && long > 0.0)
+    for k in 0..200u64 {
+        let far = 0.0 - 5.0 + k.to_f32() * (long + 10.0) / 199.0
+        let at = path.at(far)
+        assert(sound(at.0) && sound(at.1) && at.0 >= lo_x - 0.01 && at.0 <= hi_x + 0.01 && at.1 >= lo_y - 0.01 && at.1 <= hi_y + 0.01)
+        let heads = path.heads(far)
+        assert(sound(heads.0) && sound(heads.1) && std.f32.abs(heads.0 * heads.0 + heads.1 * heads.1 - 1.0) < 0.01)
+    }
+    let followed = life.follow_on(places.clone(), 5.0, path, long * 0.5, 70.0, 1.0)
+    for k in 0..50u64 {
+        let at = followed.at(k.to_f32() * followed.long() / 49.0)
+        assert(sound(at.0) && sound(at.1))
+    }
+    let lane: Vec<(f32, f32, f32)> = [(0.0, 0.0, 0.0), (20.0, 0.0, 5.0), (20.0, 20.0, 9.0)]
+    // Whoever has no clear way to their lane keeps it as it is; over open ground they set out from where they stand.
+    let joined = life.joins(lane, (3.0, 4.0), 0.0, 20.0, blocks, 0.3, 1.0)
+    let open = life.joins(lane, (3.0, 4.0), 0.0, 20.0, life.Blocks { left: 0i64, top: 0i64, wide: 24u64, solid: Vec.filled<bool>(576u64, false), posts: [] }, 0.3, 1.0)
+    assert(open.len() >= 2u64 && open[0u64].0 == 3.0 && open[0u64].1 == 4.0)
+    for p in open { assert(sound(p.0) && sound(p.1) && sound(p.2)) }
+    assert(joined.len() >= 2u64)
+    for p in joined { assert(sound(p.0) && sound(p.1) && sound(p.2)) }
+    let sum = 0.0f32
+    for b in bodies { sum += b.x * 3.0 + b.y * 7.0 + b.vx }
+    sum + path.at(long * 0.5).0
+}
+
+test "a seeded storm of bodies and ways stays sound, and the same seed lands the same twice" {
+    let first = scenario(777u64)
+    let again = scenario(777u64)
+    assert(first == again)
+    assert(scenario(778u64) != first)
+}

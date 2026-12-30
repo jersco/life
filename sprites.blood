@@ -914,17 +914,24 @@ pub fn Walk.going(walk: life.Walk, world: life.World, since: f64, now: f64) -> G
     Going { x: at.x, y: at.y, lift: at.lift, vx, vy, legs: at.cut.y.to_f32() / 65535.0, faces: at.cut.x.to_f32() / 65535.0, goes: at.goes }
 }
 
+/// How a walk goes on from the draw that says its `done`: its pace is that from here, never that of the ground before.
+/// Somebody whose way ends just here had a pace a moment ago and has none any more.
+priv fn Walk.sets_off(walk: life.Walk, world: life.World, now: f64) -> Going {
+    let (here, next) = (walk.going(world, 0.0, now), walk.going(world, GLANCE, now + GLANCE))
+    Going { vx: next.vx, vy: next.vy, ..here }
+}
+
 /// This walk, taken up at `now` by somebody who was seen going so: they are where they were, at the pace they had, in the
 /// same step, and turn and hurry from there to where it has them, but never faster than people run. The one place for that, whoever walks: draw a land anew
 /// as often as you like, and nobody jumps, slides or stumbles. `secs` is how long they may take to catch up; a walk that has
 /// them so already is left as it is.
 pub fn Walk.goes_on(walk: life.Walk, world: life.World, was: Going, now: f64, secs: f32 = 0.5) -> life.Walk {
-    let mine = walk.going(world, 0.0, now)
+    let mine = walk.sets_off(world, now)
     let out = walk
     let (dx, dy) = (was.x - mine.x, was.y - mine.y)
     if life.over_ground(dx, dy) > 0.05 || life.over_ground(was.vx - mine.vx, was.vy - mine.vy) > 1.5 || std.f32.abs(was.goes - mine.goes) > 0.05 {
         // From the way itself: what it still had to catch up with is part of where they are.
-        let plain = life.Walk { off_secs: 0.0, ..walk }.going(world, 0.0, now)
+        let plain = life.Walk { off_secs: 0.0, ..walk }.sets_off(world, now)
         out = life.Walk { off_x: was.x - plain.x, off_y: was.y - plain.y, off_lift: was.lift - plain.lift, off_vx: was.vx - plain.vx, off_vy: was.vy - plain.vy, off_goes: was.goes, off_since: now, off_secs: std.num.max<f32>(secs, 1.5 * life.over_ground(was.x - plain.x, was.y - plain.y) / RUNS), ..out }
     }
     if std.f32.abs(life.round_to(mine.faces, was.faces)) > 0.004 { out.faced = was.faces; out.faced_at = now }
@@ -1049,16 +1056,17 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     if walk.off_secs <= 0.0 { return s }
     let t = std.num.max<f32>(((now - walk.off_since) / walk.off_secs.to_f64()).to_f32(), 0.0)
     if t >= 1.0 { return s }
-    // At the pace they had at first, at that of their way at the end.
+    // At the pace they had at first, at that of their way at the end: and let go of soon, so that who turns round has little
+    // to make up for.
     let secs = walk.off_secs
     let left = 1.0 - t * t * (3.0 - 2.0 * t)
-    let (own, closes) = (secs * t * (1.0 - t) * (1.0 - t), 6.0 * t * (1.0 - t) / secs)
+    let (own, closes) = (secs * t * (1.0 - t) * (1.0 - t) * (1.0 - t), 6.0 * t * (1.0 - t) / secs)
     let out = life.Sprite { x: s.x + walk.off_x * left + walk.off_vx * own, y: s.y + walk.off_y * left + walk.off_vy * own, lift: s.lift + walk.off_lift * left, ..s }
     if s.cut.figure == 0u8 { return out }
     out.yields = walk.yields
     out.goes = std.num.max<f32>(s.goes, std.num.clamp<f32>(std.num.min<f32>(t, 1.0 - t) * walk.off_secs / 0.6, 0.0, 1.0))
     if walk.off_goes >= 0.0 { out.goes += (walk.off_goes - out.goes) * left }
-    let fades = (1.0 - t) * (1.0 - 3.0 * t)
+    let fades = (1.0 - t) * (1.0 - t) * (1.0 - 4.0 * t)
     let (ex, ey) = (walk.off_vx * fades - walk.off_x * closes, 2.0 * (walk.off_vy * fades - walk.off_y * closes))
     let (vx, vy) = (ex, ey)
     let going = going && on.whole >= 1.0

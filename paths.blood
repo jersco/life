@@ -6,9 +6,11 @@
 namespace life
 
 /// How far it is over the ground of a land, in its points.
+@budget(max_heap_allocs: 0)
 pub fn over_ground(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + 4.0 * dy * dy) }
 
 /// `ahead` of a place and `aside` to the right of it, for one who looks along `looks`, a step long over the ground.
+@budget(max_heap_allocs: 0)
 pub fn beside(at: (f32, f32), looks: (f32, f32), ahead: f32, aside: f32, slant: f32 = 2.0) -> (f32, f32) {
     (at.0 + looks.0 * ahead - slant * looks.1 * aside, at.1 + looks.1 * ahead + looks.0 / slant * aside)
 }
@@ -29,9 +31,11 @@ pub fn Path.new(move places: Vec<(f32, f32)>, slant: f32 = 2.0) -> life.Path {
 pub fn Path.again(p: life.Path) -> life.Path { life.Path { places: p.places.clone(), slant: p.slant, far: p.far.clone() } }
 
 /// How long it is.
+@budget(max_heap_allocs: 0)
 pub fn Path.long(p: life.Path) -> f32 { if p.far.len() == 0u64 { 0.0 } else { p.far[p.far.len() - 1u64] } }
 
 /// The place so far along it: its beginning before that, and its end after.
+@budget(max_heap_allocs: 0)
 pub fn Path.at(p: life.Path, far: f32) -> (f32, f32) {
     if p.places.len() < 2u64 { return p.places[0u64] }
     let i = p.leg(far)
@@ -41,6 +45,7 @@ pub fn Path.at(p: life.Path, far: f32) -> (f32, f32) {
 }
 
 /// Which way it goes there, a step long over the ground. With `about` a corner is taken in a curve that long.
+@budget(max_heap_allocs: 0)
 pub fn Path.heads(p: life.Path, far: f32, about: f32 = 0.0) -> (f32, f32) {
     if p.places.len() < 2u64 { return (0.0, 1.0 / p.slant) }
     if about > 0.0 {

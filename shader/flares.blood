@@ -486,7 +486,7 @@ pub fn fs(
             let own = bgpu.v2(k.to_f32() * 3.1, seed * 41.0)
             let turn = life.shader.dice(own) * 6.2831853
             let out = bgpu.v2(turn.cos(), turn.sin())
-            let d = q - out.scale((0.60 + 0.34 * life.shader.dice(own + 5.0)) * wide)
+            let d = q - out * ((0.60 + 0.34 * life.shader.dice(own + 5.0)) * wide)
             let small = 0.014 + 0.050 * life.shader.dice(own + 9.0).pow(2.5)
             let e = bgpu.len2(bgpu.v2(bgpu.dot2(d, out) / 2.1, bgpu.dot2(d, bgpu.v2(-bgpu.py(out), bgpu.px(out))))) / small
             on = on.max(1.0 - bgpu.smoothstep(0.70, 1.0 + fine / small, e))

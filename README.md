@@ -760,3 +760,13 @@ Signs, bars and spots that are meant to be flat are functions of the place, pack
 
 What moves is told in keys, and `life.craft.along([(0.0, 0.1), (0.3, 0.9), (1.0, 0.1)], t)` goes through them without a stop at any and
 never past one.
+
+## Speed
+
+What a step of bodies and a walk along a way cost is kept as a ledger in `bench/`: `bench/baseline.tsv` is the saved
+run to compare against.
+
+```sh
+blood bench life.bench --compare bench/baseline.tsv
+blood bench life.bench --save bench/baseline.tsv   # after a change you mean to keep
+```

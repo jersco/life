@@ -1,4 +1,5 @@
 Package {
     name: "life_example"
+    caps: []
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "vein", allow_ffi: true }, Dep { name: "native", allow_ffi: true }, Dep { name: "testing", allow_ffi: true }, Dep { name: "life", allow_ffi: true }, Dep { name: "life.ways" }, Dep { name: "bgpu", source: .Git { url: "https://github.com/jersco/bgpu.git", rev: "f3ed6fbc092ee935086d517b67072c85f500f376" } }]
 }
