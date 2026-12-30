@@ -20,6 +20,9 @@ pub struct Packed {
     pending: Vec<u64> = []
     /// Who walks where in it, as it was said last (`Packed.says`).
     said: Vec<u8> = []
+    /// The lists and sums a `Packed.stood` works with, kept so they are emptied and not made anew.
+    stood_found: Vec<Vec<u32>> = []
+    stood_keys: Vec<u64> = []
     /// And when that was, on the clock of `Layer.at`: what has changed since then is only the time.
     said_at: Option<f64> = .None
 }
@@ -145,35 +148,57 @@ pub fn Packed.grown(mut p: Packed, at: u64, key: u64, from: u64, many: u64, move
 
 /// The rest of the world's sprites, those after `from`: all of them, in a land that has none of its own.
 pub fn Packed.stood(mut p: Packed, world: life.World, from: u64 = 0) {
-    p.pending = []
-    let found: Vec<Vec<u32>> = []
-    let keys: Vec<u64> = Vec.filled<u64>(SQUARES, 1469598103934665603u64)
-    for k in 0..SQUARES { found.push([]); p.plots[SQUARES + k].folk = [] }
+    p.pending.truncate(0u64)
+    if p.stood_found.len() != SQUARES {
+        p.stood_found = []
+        p.stood_keys = Vec.filled<u64>(SQUARES, 1469598103934665603u64)
+        for _ in 0..SQUARES { p.stood_found.push([]) }
+    }
+    for k in 0..SQUARES {
+        p.stood_found[k].truncate(0u64)
+        p.stood_keys[k] = 1469598103934665603u64
+        p.plots[SQUARES + k].folk.truncate(0u64)
+    }
     for i in from..world.sprites.len() {
         let k = life.square(world.wide, world.high, world.sprites[i].x, world.sprites[i].y)
         let own = (i - from).to_u32()
         if world.sprites[i].cut.figure > 0u8 { if world.sprites[i].cut.w != 0u16 { p.plots[SQUARES + k].folk.push(own) }; continue }
-        found[k].push(own)
-        keys[k] = sum_of(keys[k], world.sprites[i])
+        p.stood_found[k].push(own)
+        p.stood_keys[k] = sum_of(p.stood_keys[k], world.sprites[i])
     }
     for k in 0..SQUARES {
         let at = SQUARES + k
         // A square in which nothing changed stays as it is packed: only the numbers of its sprites may be others now.
-        if p.plots[at].key == keys[k] && p.plots[at].members.len() == found[k].len() {
+        if p.plots[at].key == p.stood_keys[k] && p.plots[at].members.len() == p.stood_found[k].len() {
             p.plots[at].from = from.to_u32()
-            if p.plots[at].members != found[k] {
+            if p.plots[at].members != p.stood_found[k] {
+                let found = std.mem.replace(mut p.stood_found[k], [])
                 let was = std.mem.replace(mut p.plots[at].members, [])
-                for i in mut p.plots[at].lying { i = found[k][place_in(was, i)] }
-                for i in mut p.plots[at].upright { i = found[k][place_in(was, i)] }
-                for one in mut p.plots[at].built { one.sprite = found[k][place_in(was, one.sprite)] }
-                p.plots[at].members = found[k].clone()
+                for i in mut p.plots[at].lying { i = found[place_in(was, i)] }
+                for i in mut p.plots[at].upright { i = found[place_in(was, i)] }
+                for one in mut p.plots[at].built { one.sprite = found[place_in(was, one.sprite)] }
+                was.truncate(0u64)
+                was.append_copy(found)
+                p.plots[at].members = was
+                p.stood_found[k] = found
             }
             continue
         }
         let folk = std.mem.replace(mut p.plots[at].folk, [])
-        p.plots[at] = Plot { key: keys[k], from: from.to_u32(), folk: move folk }
-        for own in found[k] { p.sort_in(world, at, from + own.to_u64()) }
-        p.plots[at].members = found[k].clone()
+        // The lists of a changed square are filled again, not made anew.
+        let members = std.mem.replace(mut p.plots[at].members, [])
+        let lying = std.mem.replace(mut p.plots[at].lying, [])
+        let upright = std.mem.replace(mut p.plots[at].upright, [])
+        let built = std.mem.replace(mut p.plots[at].built, [])
+        let found = std.mem.replace(mut p.stood_found[k], [])
+        lying.truncate(0u64)
+        upright.truncate(0u64)
+        built.truncate(0u64)
+        p.plots[at] = Plot { key: p.stood_keys[k], from: from.to_u32(), folk: move folk, lying, upright, built, members: move members }
+        for own in found { p.sort_in(world, at, from + own.to_u64()) }
+        p.plots[at].members.truncate(0u64)
+        p.plots[at].members.append_copy(found)
+        p.stood_found[k] = found
     }
 }
 
@@ -555,6 +580,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let lights: Vec<Vec<f32>> = []
     let moved: Vec<[u32; 3]> = []
     let notes: Vec<Vec<u8>> = []
+    let sizes: Vec<u32> = []
     let still: Vec<Vec<u8>> = []
     // People stand or go.
     let crowd = life.Folk.of(packed.walkers.len())
@@ -590,7 +616,8 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         let px = show.layers[i].sheet.px
         // Its still ones, far to near.
         let r = life.Round.of(camera.turn.x)
-        let order: Vec<(f32, u64)> = []
+        let depths: Vec<f32> = []
+        let ids: Vec<u32> = []
         let lying: Vec<u8> = []
         let same = show.layers[i].sheet.source == sheet.source
         let built: Vec<Stands> = []
@@ -603,7 +630,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
                 .Shape(one) => built.push(one)
                 .Cloth => { let n = built.len(); if n > 0u64 { built[n - 1u64].own = s.tint } }
                 .Nothing => {}
-                .Picture => order.push((r.on(s.x, s.y).1, j))
+                .Picture => { depths.push(r.on(s.x, s.y).1); ids.push(j.to_u32()) }
             }
         }
         for one in built {
@@ -611,9 +638,9 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
             if s.begun > 0.0 { moves = true }
             piles.put(packed.shapes, show.layers[i].world, one, 1.0, hiding[life.square(world.wide, world.high, s.x, s.y)])
         }
-        order.sort_by({ a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { std.Ordering.Less } else { std.Ordering.Greater } })
-        let up: Vec<u8> = Vec.with_capacity<u8>(order.len() * RECORD)
-        for (_, j) in order { life.record(mut up, show.layers[i].world.sprites[j], px) }
+        // Far to near, as sorting by depth and number gives: these were gathered in number order.
+        let up: Vec<u8> = Vec.with_capacity<u8>(depths.len() * RECORD)
+        for k in life.by_depth(depths) { life.record(mut up, show.layers[i].world.sprites[ids[k.to_u64()].to_u64()], px) }
         still.push(move up)
         if same { life.bear(mut borne, packed.shapes, show.layers[i].world) }
         let at: [u32; 3] = [NONE, NONE, NONE]
@@ -625,8 +652,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         if show.layers[i].world.walks.len() > 0u64 && (made_out || life.others_walk(show.layers[i].world)) {
             at[1u64] = 0u32
             moves = true
-            notes.push(if show.layers[i].said && packed.said.len() > 0u64 { packed.said.clone() } else { life.note_of(show.layers[i].world, px, 0.0, 0.0, show.layers[i].sheet.strides) })
-        } else { notes.push([]) }
+            // What was said once is copied into the note below, not into a list of its own first.
+            if show.layers[i].said && packed.said.len() > 0u64 { notes.push([]); sizes.push(packed.said.len().to_u32()) }
+            else { let built = life.note_of(show.layers[i].world, px, 0.0, 0.0, show.layers[i].sheet.strides); sizes.push(built.len().to_u32()); notes.push(built) }
+        } else { notes.push([]); sizes.push(0u32) }
         moved.push(at)
         flats.push(move lying)
         lights.push(move own)
@@ -727,11 +756,13 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let begun: Vec<f64> = [if l.said && packed.said.len() > 0u64 { packed.said_at ?? l.at } else { l.at } for l in show.layers]
     let note: Vec<u8> = []
     for x in [LAND, shadows, people, cast.len().to_u32(), count.to_u32(), if walk { bodies.len().to_u32() } else { 0u32 }, glares, seen.to_bits(), chunks, fallen, borne.len().to_u32()] { note.push_u32_le(x) }
-    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], notes[i].len().to_u32(), (if show.layers[i].sheet.source == sheet.source { 1u32 } else { 0u32 }) | (if show.layers[i].said { SAID } else { 0u32 }), (begun[i].to_bits() & 0xFFFFFFFFu64).to_u32(), (begun[i].to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
+    for i in 0..count { for x in [moved[i][0u64], moved[i][1u64], moved[i][2u64], sizes[i], (if show.layers[i].sheet.source == sheet.source { 1u32 } else { 0u32 }) | (if show.layers[i].said { SAID } else { 0u32 }), (begun[i].to_bits() & 0xFFFFFFFFu64).to_u32(), (begun[i].to_bits() >> 32u64).to_u32()] { note.push_u32_le(x) } }
     if walk { for j in 0..bodies.len() { for x in [if bodies[j] != NONE { bodies[j] } else { others[j] }, under[j], faded[j]] { note.push_u32_le(x) } } }
     for b in borne { for x in [b.cut, b.shape, b.whole, b.faded] { note.push_u32_le(x) } }
     note.append_copy(cast)
-    for n in notes { note.append_copy(n) }
+    for i in 0..count {
+        if show.layers[i].said && packed.said.len() > 0u64 { note.append_copy(packed.said) } else { note.append_copy(notes[i]) }
+    }
     if show.next is .Some(next) { life.goes_on(mut draws, show.light, next) }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws: move draws, camera: .Some(camera), wide: world.wide, high: world.high * life.DEEP, moving: if show.rate > 0u32 { show.rate } else if moves || live { 60u32 } else { 30u32 }
@@ -881,12 +912,14 @@ fn frame_land(mut f: ui.Frame, i: u64, packed: life.Packed, put: |mut Vec<Vec<u8
 
 /// Where everybody who walks is, those in view and from the far end to the near: who lies on the ground, who stands, and
 /// what is a cloud of dust. What `borne` has a shape for goes to that one's records in `loads`.
-priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now: f64, mut crowd: life.Folk, scale: f32, people: bool, borne: Vec<life.Borne>, mut loads: Vec<(Vec<u8>, Vec<u8>)>, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now: f64, mut crowd: life.Folk, scale: f32, people: bool, borne: Vec<life.Borne>, mut loads: Vec<(Vec<u8>, Vec<u8>)>, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let world = n.stage(note)
     let r = life.Round.of(view.turn)
     // So small, nobody sees who is before whom.
     let tiny = view.zoom < SEEN
-    let all: Vec<(f32, u32, life.Sprite)> = []
+    let depths: Vec<f32> = []
+    let sprites: Vec<life.Sprite> = []
+    let (flat_n, dust_n) = (0u64, 0u64)
     let somebody: Vec<life.Sprite> = []
     let solid: Vec<(u64, life.Sprite, ui.Color)> = []
     for i in 0..n.walks {
@@ -911,7 +944,9 @@ priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now
             else if borne[k].shape != WINDOWS { solid.push((k, s, PLAIN)) }
             continue
         }
-        all.push((if tiny { 0.0 } else { r.on(s.x, s.y).1 }, i.to_u32(), s))
+        if !tiny { depths.push(r.on(s.x, s.y).1) }
+        sprites.push(s)
+        if s.flat { flat_n += 1u64 } else if s.dusty { dust_n += 1u64 }
     }
     for (k, s, own) in solid {
         let red = borne[k].shape >= RED
@@ -919,10 +954,18 @@ priv fn on_the_way(n: life.Notes, note: [u8], view: ui.DoorView, since: f64, now
     }
     if !tiny { life.give_way(mut somebody) }
     for s in somebody { life.put_one(mut crowd, s, scale, put) }
-    if !tiny { all.sort_by({ a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { std.Ordering.Less } else { std.Ordering.Greater } }) }
-    let (flat, up, dust): (Vec<u8>, Vec<u8>, Vec<u8>) = ([], [], [])
-    for (_, _, s) in all {
-        if s.flat { life.record(mut flat, s, n.px) } else if s.dusty { life.record(mut dust, s, n.px) } else { life.record(mut up, s, n.px) }
+    // From the far end to the near, as sorting by depth and number gives: these were gathered in number order,
+    // and `by_depth` keeps those level in the order they stand.
+    let (flat, up, dust): (Vec<u8>, Vec<u8>, Vec<u8>) = (Vec.with_capacity<u8>(flat_n * RECORD), Vec.with_capacity<u8>((sprites.len() - flat_n - dust_n) * RECORD), Vec.with_capacity<u8>(dust_n * RECORD))
+    if tiny {
+        for s in sprites {
+            if s.flat { life.record(mut flat, s, n.px) } else if s.dusty { life.record(mut dust, s, n.px) } else { life.record(mut up, s, n.px) }
+        }
+    } else {
+        for k in life.by_depth(depths) {
+            let s = sprites[k.to_u64()]
+            if s.flat { life.record(mut flat, s, n.px) } else if s.dusty { life.record(mut dust, s, n.px) } else { life.record(mut up, s, n.px) }
+        }
     }
     (flat, up, dust)
 }

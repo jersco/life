@@ -530,6 +530,36 @@ pub fn frame_said(mut f: ui.Frame, packed: life.Packed, put: |mut Vec<Vec<u8>>, 
     }
 }
 
+/// The box a walk is never seen outside of, and the lifts it may have there: the corners of its way widened by how far
+/// it strays to the side, catches up and falls. Wherever `walker` puts it, it is in this box; outside it, nobody can
+/// name it, so a rectangle and a tap need not work out those walks at all.
+priv fn walk_box(w: life.Walk, world: life.World) -> [f32; 6] {
+    let s = w.sprite
+    let (x0, x1) = (std.num.min<f32>(s.x, w.to_x), std.num.max<f32>(s.x, w.to_x))
+    let (y0, y1) = (std.num.min<f32>(s.y, w.to_y), std.num.max<f32>(s.y, w.to_y))
+    let (llo, lhi) = (std.num.min<f32>(s.lift, w.to_lift), std.num.max<f32>(s.lift, w.to_lift))
+    for i in 0..life.bends_of(w, world) {
+        let b = world.bends[w.bend.to_u64() + i]
+        x0 = std.num.min<f32>(x0, b.x); x1 = std.num.max<f32>(x1, b.x)
+        y0 = std.num.min<f32>(y0, b.y); y1 = std.num.max<f32>(y1, b.y)
+        llo = std.num.min<f32>(llo, b.lift); lhi = std.num.max<f32>(lhi, b.lift)
+    }
+    let m = std.f32.abs(w.aside) + 1.5 * std.f32.abs(w.loose) + std.num.max<f32>(std.f32.abs(w.off_x), std.f32.abs(w.off_y)) + 0.125 * std.num.max<f32>(std.f32.abs(w.off_vx), std.f32.abs(w.off_vy)) * std.num.max<f32>(w.off_secs, 0.0) + 2.0
+    let l = std.f32.abs(w.drop) + std.f32.abs(w.off_lift) + 2.0
+    [x0 - m, y0 - m, x1 + m, y1 + m, llo - l, lhi + l]
+}
+
+/// The box `b` turned by `r`, by its least and greatest corners.
+priv fn turned_box(r: life.Round, b: [f32; 4]) -> [f32; 4] {
+    let (x0, y0, x1, y1) = (std.f32.MAX, std.f32.MAX, 0.0f32 - std.f32.MAX, 0.0f32 - std.f32.MAX)
+    for (x, y) in [(b[0], b[1]), (b[0], b[3]), (b[2], b[1]), (b[2], b[3])] {
+        let (a, c) = r.on(x, y)
+        x0 = std.num.min<f32>(x0, a); x1 = std.num.max<f32>(x1, a)
+        y0 = std.num.min<f32>(y0, c); y1 = std.num.max<f32>(y1, c)
+    }
+    [x0, y0, x1, y1]
+}
+
 /// Which sprites and walks of `w` stand in the rectangle from `x0`, `y0` to `x1`, `y1` of the world, as ground turned `turn`
 /// degrees has it on the screen (`Round.on`), numbered as a tap
 /// reports them: by their places in `World.sprites` and `World.walks`. What lies flat is the ground and is not named. A
@@ -542,6 +572,9 @@ pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64
     let sprites: Vec<u64> = []
     let walks: Vec<u64> = []
     let r = life.Round.of(turn)
+    // A rectangle over the whole land tucks no walk away: working them out is the only way, as before.
+    let land = life.turned_box(r, [0.0, 0.0, w.wide, w.high])
+    let everywhere = left <= land[0] && right >= land[2] && top <= land[1] && bottom >= land[3]
     for i in 0..w.sprites.len() {
         let s = w.sprites[i]
         let (sx, sy) = r.on(s.x, s.y)
@@ -550,6 +583,11 @@ pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64
     }
     for i in 0..w.walks.len() {
         if life.of_nothing(w.walks[i], w) { continue }
+        if !everywhere {
+            let b = life.walk_box(w.walks[i], w)
+            let t = life.turned_box(r, [b[0], b[1], b[2], b[3]])
+            if t[2] < left || t[0] > right || t[3] - b[4] < top || t[1] - b[5] > bottom { continue }
+        }
         let s = life.walker(w.walks[i], w, since, time)
         let (sx, sy) = r.on(s.x, s.y)
         let foot = sy - s.lift
@@ -1240,48 +1278,6 @@ priv const AHEAD: f32 = 30.0
 priv const BEHIND: f32 = 12.0
 priv const BESIDE: f32 = 12.0
 
-/// Has everybody who is under way step aside for those they meet, come up to or pass: to the side they are on already, and
-/// to the right where they would walk into each other. It is worked out anew for each picture from where all of them are,
-/// and changes as smoothly as they go, so that nothing is kept and nobody jumps. Every picture of a land does it; whoever
-/// asks `life.walker` where people are, and wants them where they are seen, does it too.
-pub fn give_way(mut all: Vec<life.Sprite>) {
-    let n = all.len()
-    let asides: Vec<(u64, f32, f32)> = []
-    for i in 0..n {
-        let me = all[i]
-        if me.yields <= 0.0 || me.goes <= 0.0 || me.tint.a <= 0.0 || me.size <= 0.0 { continue }
-        let turn = me.cut.x.to_f32() / 65535.0 * 6.28318548
-        // A step ahead and one to the right, over the ground.
-        let (hx, hy) = (std.f32.cos(turn), std.f32.sin(turn))
-        let off = 0.0f32
-        for k in 0..n {
-            let (dx, dy) = (all[k].x - me.x, 2.0 * (all[k].y - me.y))
-            if dx > AHEAD || dx < 0.0 - AHEAD || dy > AHEAD || dy < 0.0 - AHEAD || k == i { continue }
-            let (along, side) = (dx * hx + dy * hy, dy * hx - dx * hy)
-            let far = if along > 0.0 { along / AHEAD } else { along / BEHIND }
-            let (a, b) = (1.0 - far * far, 1.0 - side * side / (BESIDE * BESIDE))
-            if a <= 0.0 || b <= 0.0 { continue }
-            // Who goes the same way is passed more closely, and one who makes way too leaves half of it to do.
-            let other = all[k]
-            let theirs = other.cut.x.to_f32() / 65535.0 * 6.28318548
-            let alike = if other.goes > 0.0 { (std.f32.cos(theirs) * hx + std.f32.sin(theirs) * hy) * other.goes } else { 0.0 }
-            let same = std.num.max<f32>(alike, 0.0)
-            let much = (1.0 - 0.25 * same) * (if other.yields > 0.0 { 1.0 - 0.4 * other.goes } else { 1.0 })
-            // Two who meet both keep right and are past each other. Two who go the same way would keep right side by side for
-            // ever, one in the other: of these always the same one goes left.
-            let right: f32 = if me.seed > other.seed || me.seed == other.seed && i > k { 1.0 } else { -1.0 }
-            let to = 3.0 * (1.0 - same + right * same) - side
-            // Nobody makes way for those who are not seen, or have gone indoors.
-            off += (if other.size > 0.0 { other.tint.a } else { 0.0 }) * a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
-        }
-        if off == 0.0 { continue }
-        // However many there are, no farther than they would.
-        off = me.yields * me.goes * off / (1.0 + std.f32.abs(off) * 0.55)
-        asides.push((i, 0.0 - hy * off, hx * off * 0.5))
-    }
-    for (i, x, y) in asides { all[i].x += x; all[i].y += y }
-}
-
 /// The angle of `x`, `y` as a share of a turn, from the first toward the second.
 fn angle(x: f32, y: f32) -> f32 {
     let (ax, ay) = (std.f32.abs(x), std.f32.abs(y))
@@ -1316,7 +1312,19 @@ fn tapped(shapes: life.Shapes, stands: life.World, world: life.World, px: f32, x
             tap.sprite = .Some(i)
         }
     }
+    // How far anything walking can reach from where it is: the widest piece there is. A tap farther than that
+    // from a walk's box cannot be on it, so that walk need not be worked out.
+    let reach = 0.0f32
+    for c in world.cuts { reach = std.num.max<f32>(reach, std.num.max<f32>(across(c), std.f32.abs(c.foot_x.to_f32()))) }
     for i in 0..world.walks.len() {
+        if px > 0.0 {
+            let w = world.walks[i]
+            let b = life.walk_box(w, world)
+            let t = life.turned_box(r, [b[0], b[1], b[2], b[3]])
+            let widest = std.num.max<f32>(reach, std.num.max<f32>(across(w.sprite.cut), std.f32.abs(w.sprite.cut.foot_x.to_f32())))
+            let e = 1.1 * widest * px * std.num.max<f32>(w.sprite.size, 1.0) * std.num.max<f32>(w.swell, 1.0) + 2.0
+            if tx < t[0] - e || tx > t[2] + e || ty < t[1] - b[5] - e || ty > t[3] - b[4] + e { continue }
+        }
         let s = life.walker(world.walks[i], world, since, time)
         let (sx, sy) = r.on(s.x, s.y)
         if (sy > front || how == .Beside) && life.holds(s, px, tx - sx, ty - sy + s.lift) {

@@ -31,10 +31,12 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
     }
     // Where the bends say when they are passed, that is how far it is to them.
     let told = along.clone()
+    // How far each piece reaches, worked out once for all the walks that show it.
+    let cut_wide: Vec<f32> = [life.across(c) for c in world.cuts]
     for i in shown {
         let w = world.walks[i.to_u64()]
         let s = w.sprite
-        for x in life.box_of(w, world, px) { out.push_u32_le(x.to_bits()) }
+        for x in life.box_wide(w, world, px, cut_wide) { out.push_u32_le(x.to_bits()) }
         let far = life.lengths(w, world, along)
         if life.timed(w, world) { for k in w.bend.to_u64()..(w.bend + w.bends).to_u64() { told[k] = world.bends[k].at * far[1u64] } }
         for x in far { out.push_u32_le(x.to_bits()) }
@@ -82,13 +84,19 @@ priv fn wide_at(world: life.World, at: u32) -> u16 { if at.to_u64() < world.cuts
 /// The box of the ground a walk is never seen outside of, whatever part of its way it is on: left, top, right and bottom.
 /// What is out of view by it need not be worked out at all.
 fn box_of(w: life.Walk, world: life.World, px: f32) -> [f32; 4] {
+    let cut_wide: Vec<f32> = [life.across(c) for c in world.cuts]
+    life.box_wide(w, world, px, cut_wide)
+}
+
+/// The same, with how far each piece reaches already worked out.
+fn box_wide(w: life.Walk, world: life.World, px: f32, cut_wide: Vec<f32>) -> [f32; 4] {
     let s = w.sprite
     let (x0, x1) = (std.num.min<f32>(s.x, w.to_x), std.num.max<f32>(s.x, w.to_x))
     let (y0, y1) = (std.num.min<f32>(s.y, w.to_y), std.num.max<f32>(s.y, w.to_y))
     let lift = std.num.max<f32>(std.f32.abs(s.lift), std.f32.abs(w.to_lift))
     let back = w.back ?? w.first
-    let size = life.widest(world, w.first, w.steps, std.num.max<f32>(life.across(s.cut), life.widest(world, back, w.steps, 0.0)))
-    if w.stay + w.rest > 0.0 { size = life.widest(world, w.work, 1u32, life.widest(world, w.idle, 1u32, size)) }
+    let size = life.widest(world, cut_wide, w.first, w.steps, std.num.max<f32>(life.across(s.cut), life.widest(world, cut_wide, back, w.steps, 0.0)))
+    if w.stay + w.rest > 0.0 { size = life.widest(world, cut_wide, w.work, 1u32, life.widest(world, cut_wide, w.idle, 1u32, size)) }
     for i in 0..life.bends_of(w, world) {
         let b = world.bends[w.bend.to_u64() + i]
         x0 = std.num.min<f32>(x0, b.x)
@@ -96,7 +104,7 @@ fn box_of(w: life.Walk, world: life.World, px: f32) -> [f32; 4] {
         y0 = std.num.min<f32>(y0, b.y)
         y1 = std.num.max<f32>(y1, b.y)
         lift = std.num.max<f32>(lift, std.f32.abs(b.lift))
-        size = life.widest(world, b.first, w.steps, life.widest(world, b.back, w.steps, size))
+        size = life.widest(world, cut_wide, b.first, w.steps, life.widest(world, cut_wide, b.back, w.steps, size))
     }
     lift += std.f32.abs(w.drop) + std.f32.abs(w.off_lift)
     let m = 40.0 + std.f32.abs(w.aside) + 1.5 * w.loose + 2.0 * lift + size * px * s.size * std.num.max<f32>(w.swell, 1.0)
@@ -110,9 +118,13 @@ priv fn across(c: life.Cut) -> f32 {
     let (l, r, above, below) = life.sides(c)
     std.num.max<f32>(std.num.max<f32>(l, r), std.num.max<f32>(above, below))
 }
-priv fn widest(world: life.World, first: u32, steps: u32, least: f32) -> f32 {
+priv fn widest(world: life.World, cut_wide: Vec<f32>, first: u32, steps: u32, least: f32) -> f32 {
     let out = least
-    for k in 0..std.num.max<u32>(steps, 1u32) { if (first + k).to_u64() < world.cuts.len() { out = std.num.max<f32>(out, life.across(world.cuts[(first + k).to_u64()])) } }
+    for k in 0..std.num.max<u32>(steps, 1u32) {
+        let at = (first + k).to_u64()
+        if at < cut_wide.len() { out = std.num.max<f32>(out, cut_wide[at]) }
+        else if at < world.cuts.len() { out = std.num.max<f32>(out, life.across(world.cuts[at])) }
+    }
     out
 }
 

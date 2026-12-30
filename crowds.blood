@@ -57,15 +57,16 @@ fn crowd_draws(mut draws: Vec<ui.Draw>, turn: Turn, crowds: Vec<life.Crowd>, fol
     let at: Vec<u32> = Vec.filled<u32>(crowds.len(), NONE)
     for k in 0..crowds.len() {
         if (crowds[k].shadow is .None) != (turn == .Rest) { continue }
-        let records = match turn { .First => folk.whole[k].clone(), .Faded => folk.faded[k].clone(), _ => folk.both(k) }
-        if if written { turn == .Faded && !fades } else { records.len() == 0u64 } { continue }
+        let len = match turn { .First => folk.whole[k].len(), .Faded => folk.faded[k].len(), _ => folk.whole[k].len() + folk.faded[k].len() }
+        if if written { turn == .Faded && !fades } else { len == 0u64 } { continue }
         let file = crowds[k].file
         let shades = turn == .Shadows
         let shader = if shades && crowds[k].shadow is .Some(own) { life.copied(own) } else { life.copied(crowds[k].shader) }
         let vertices = if crowds[k].own is .Some(own) { own.0.clone() } else { ui.Kept.asset("$file.v") }
         let indices = if crowds[k].own is .Some(own) { if shades { own.2.clone() } else { own.1.clone() } } else { ui.Kept.asset(if shades { "$file.s.i" } else { "$file.i" }) }
         at[k] = draws.len().to_u32()
-        draws.push(ui.Draw { shader, records: ui.Kept.of(records.view_of()), vertices, indices, numbers: life.own_numbers(numbers, true), written, cull_back: true, blend: turn != .First })
+        let records = match turn { .First => ui.Kept.of(folk.whole[k].view_of()), .Faded => ui.Kept.of(folk.faded[k].view_of()), _ => ui.Kept.of(folk.both(k).view_of()) }
+        draws.push(ui.Draw { shader, records, vertices, indices, numbers: life.own_numbers(numbers, true), written, cull_back: true, blend: turn != .First })
     }
     at
 }

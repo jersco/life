@@ -1,0 +1,125 @@
+/// Stepping aside: who is in whose way when people are under way, worked out from where all of them are.
+namespace life
+
+/// Has everybody who is under way step aside for those they meet, come up to or pass: to the side they are on already, and
+/// to the right where they would walk into each other. It is worked out anew for each picture from where all of them are,
+/// and changes as smoothly as they go, so that nothing is kept and nobody jumps. Every picture of a land does it; whoever
+/// asks `life.walker` where people are, and wants them where they are seen, does it too.
+pub fn give_way(mut all: Vec<life.Sprite>) {
+    let n = all.len()
+    // Nobody steps aside for nobody: then nothing changes, however many there are.
+    let any = for s in all { if s.yields > 0.0 && s.goes > 0.0 && s.tint.a > 0.0 && s.size > 0.0 { break true } } else { false }
+    if !any { return }
+    // Only those within `AHEAD` across and half that down can be in the way. A grid of that size over where
+    // all of them are holds each one's neighbours, in the order they are given, so only they are looked at:
+    // the test inside is the same one, and the terms are added in the same order as looking at everybody.
+    let sweep = n >= 64u64
+    let starts: Vec<u64> = []
+    let members: Vec<u32> = []
+    let (minx, miny, wide, high) = (0i64, 0i64, 0u64, 0u64)
+    if sweep {
+        let (maxx, maxy) = (0i64, 0i64)
+        for i in 0..n {
+            let (cx, cy) = life.cell_of(all[i].x, all[i].y)
+            if i == 0u64 { minx = cx; miny = cy; maxx = cx; maxy = cy }
+            else {
+                if cx < minx { minx = cx }
+                if cy < miny { miny = cy }
+                if cx > maxx { maxx = cx }
+                if cy > maxy { maxy = cy }
+            }
+        }
+        wide = (maxx - minx + 1i64).to_u64()
+        high = (maxy - miny + 1i64).to_u64()
+        if wide * high <= 65536u64 {
+            // Each square's people in one flat list, in the order they are given.
+            starts = Vec.filled<u64>(wide * high + 1u64, 0u64)
+            for i in 0..n {
+                let (cx, cy) = life.cell_of(all[i].x, all[i].y)
+                starts[(cy - miny).to_u64() * wide + (cx - minx).to_u64() + 1u64] += 1u64
+            }
+            for c in 0..wide * high { starts[c + 1u64] += starts[c] }
+            members = Vec.filled<u32>(n, 0u32)
+            let cur = starts.clone()
+            cur.truncate(wide * high)
+            for i in 0..n {
+                let (cx, cy) = life.cell_of(all[i].x, all[i].y)
+                let at = (cy - miny).to_u64() * wide + (cx - minx).to_u64()
+                members[cur[at]] = i.to_u32()
+                cur[at] += 1u64
+            }
+        } else { sweep = false }
+    }
+    let cand: Vec<u32> = []
+    let asides: Vec<(u64, f32, f32)> = []
+    for i in 0..n {
+        let me = all[i]
+        if me.yields <= 0.0 || me.goes <= 0.0 || me.tint.a <= 0.0 || me.size <= 0.0 { continue }
+        let turn = me.cut.x.to_f32() / 65535.0 * 6.28318548
+        // A step ahead and one to the right, over the ground.
+        let (hx, hy) = (std.f32.cos(turn), std.f32.sin(turn))
+        let use_sweep = false
+        if sweep {
+            let (cx, cy) = life.cell_of(me.x, me.y)
+            cand.truncate(0u64)
+            for ddy in -1i64..2i64 {
+                let (ny, ok_y) = (cy + ddy, cy + ddy >= miny && cy + ddy < miny + high.to_i64())
+                if !ok_y { continue }
+                for ddx in -1i64..2i64 {
+                    let (nx, ok_x) = (cx + ddx, cx + ddx >= minx && cx + ddx < minx + wide.to_i64())
+                    if !ok_x { continue }
+                    let at = (ny - miny).to_u64() * wide + (nx - minx).to_u64()
+                    for j in starts[at]..starts[at + 1u64] { cand.push(members[j]) }
+                }
+            }
+            if cand.len() * 2u64 <= n {
+                use_sweep = true
+                // In the order they are given, as in `aside_sum` over everybody: few, so a plain insertion sort.
+                for a in 1..cand.len() {
+                    let v = cand[a]
+                    let b = a
+                    while b > 0u64 && cand[b - 1u64] > v { cand[b] = cand[b - 1u64]; b -= 1u64 }
+                    cand[b] = v
+                }
+            }
+        }
+        let off = life.aside_sum(me, i, all, cand.view_of(), use_sweep, hx, hy)
+        if off == 0.0 { continue }
+        // However many there are, no farther than they would.
+        off = me.yields * me.goes * off / (1.0 + std.f32.abs(off) * 0.55)
+        asides.push((i, 0.0 - hy * off, hx * off * 0.5))
+    }
+    for (i, x, y) in asides { all[i].x += x; all[i].y += y }
+}
+
+/// The grid square somebody at `x`, `y` is in, for `give_way`: wider than twice `AHEAD` across, and than
+/// `AHEAD` down (where `dy` is doubled), so neighbours are in the same or the next square.
+priv fn cell_of(x: f32, y: f32) -> (i64, i64) { (std.f32.floor(x / 62.0).to_i64(), std.f32.floor(y / 31.0).to_i64()) }
+
+/// How far `me`, number `i` among `all`, steps aside for those of `cand`, or for everybody when `sweep` is false.
+priv fn aside_sum(me: life.Sprite, i: u64, all: Vec<life.Sprite>, cand: [u32], sweep: bool, hx: f32, hy: f32) -> f32 {
+    let off = 0.0f32
+    let many = if sweep { cand.len() } else { all.len() }
+    for j in 0..many {
+        let k = if sweep { cand[j].to_u64() } else { j }
+        let (dx, dy) = (all[k].x - me.x, 2.0 * (all[k].y - me.y))
+        if dx > AHEAD || dx < 0.0 - AHEAD || dy > AHEAD || dy < 0.0 - AHEAD || k == i { continue }
+        let (along, side) = (dx * hx + dy * hy, dy * hx - dx * hy)
+        let far = if along > 0.0 { along / AHEAD } else { along / BEHIND }
+        let (a, b) = (1.0 - far * far, 1.0 - side * side / (BESIDE * BESIDE))
+        if a <= 0.0 || b <= 0.0 { continue }
+        // Who goes the same way is passed more closely, and one who makes way too leaves half of it to do.
+        let other = all[k]
+        let theirs = other.cut.x.to_f32() / 65535.0 * 6.28318548
+        let alike = if other.goes > 0.0 { (std.f32.cos(theirs) * hx + std.f32.sin(theirs) * hy) * other.goes } else { 0.0 }
+        let same = std.num.max<f32>(alike, 0.0)
+        let much = (1.0 - 0.25 * same) * (if other.yields > 0.0 { 1.0 - 0.4 * other.goes } else { 1.0 })
+        // Two who meet both keep right and are past each other. Two who go the same way would keep right side by side for
+        // ever, one in the other: of these always the same one goes left.
+        let right: f32 = if me.seed > other.seed || me.seed == other.seed && i > k { 1.0 } else { -1.0 }
+        let to = 3.0 * (1.0 - same + right * same) - side
+        // Nobody makes way for those who are not seen, or have gone indoors.
+        off += (if other.size > 0.0 { other.tint.a } else { 0.0 }) * a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
+    }
+    off
+}

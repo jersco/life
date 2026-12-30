@@ -402,3 +402,170 @@ test "a figure on a floor has its shadow with it, or in a draw of its own" {
     // each with one beside it that has no size (`life.paired`).
     assert p.check(sizes.len() == 3u64 && sizes[0u64] == 30u64 && sizes[1u64] == 30u64 && sizes[1u64] == sizes[2u64], "${sizes.len()} runs, the first ${sizes[0u64]}, ${sizes[1u64]}, ${sizes[2u64]}")
 }
+
+/// The next place from an LCG, 0 to 1: the same land on every machine.
+priv fn seeded_rnd(mut s: u64) -> f32 {
+    s = s.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+    (s >> 33u64).to_u32().to_f32() / 4294967296.0
+}
+
+/// 8000 standing sprites strewn over a 4800 by 2400 land, most of them pictures.
+priv fn bench_stand_world() -> life.World {
+    let w = life.World { wide: 4800.0, high: 2400.0 }
+    let s = 88172645463325252u64
+    for i in 0..8000u64 {
+        let (x, y) = (seeded_rnd(mut s) * 4800.0, seeded_rnd(mut s) * 2400.0)
+        if i % 40u64 == 0u64 { w.sprites.push(life.Sprite { cut: life.person(3u8, 0.25, 0.0), x, y }) }
+        else if i % 4u64 == 0u64 { w.sprites.push(life.Sprite { cut: tree(), x, y, flat: true }) }
+        else { w.sprites.push(life.Sprite { cut: tree(), x, y }) }
+    }
+    w
+}
+
+/// A world of `n` persons walking straight ways, every fourth round two bends.
+priv fn bench_walk_world(n: u64) -> life.World {
+    let w = life.World { wide: 4800.0, high: 2400.0 }
+    for k in 0..8u64 { w.cuts.push(life.person(3u8, 0.25, k.to_f32() / 8.0)) }
+    let s = 1442695040888963407u64
+    for i in 0..n {
+        let (x, y) = (seeded_rnd(mut s) * 4800.0, seeded_rnd(mut s) * 2400.0)
+        let (dx, dy) = ((seeded_rnd(mut s) - 0.5) * 600.0, (seeded_rnd(mut s) - 0.5) * 300.0)
+        let walk = life.Walk { sprite: life.Sprite { cut: life.person(3u8, 0.25, 0.0), x, y }, to_x: x + dx, to_y: y + dy, secs: 10.0, done: seeded_rnd(mut s) * 0.9, first: 0u32, steps: 8u32, yields: 6.0 }
+        if i % 4u64 == 3u64 {
+            walk.bend = w.bends.len().to_u32()
+            walk.bends = 2u32
+            for k in 1..3u64 {
+                let f = k.to_f32() / 3.0
+                w.bends.push(life.Bend { x: x + dx * f + (seeded_rnd(mut s) - 0.5) * 80.0, y: y + dy * f + (seeded_rnd(mut s) - 0.5) * 40.0, first: 0u32 })
+            }
+        }
+        w.walks.push(walk)
+    }
+    w
+}
+
+/// A tap in the middle of a land: 8000 standing, 2000 walking.
+pub fn bench_tapped_2000(mut b: std.perf.Bencher) -> u64 {
+    let stands = bench_stand_world()
+    let walks = bench_walk_world(2000u64)
+    let shapes = life.Shapes {}
+    let acc = 0u64
+    while b.step() {
+        let tap = life.tapped(shapes, stands, walks, 1.0, 2400.0, 1200.0, 100.0, 0.0, 0.0)
+        acc = acc.wrapping_add(match tap.sprite { .Some(i) => i + 1u64, .None => 0u64 }).wrapping_add(match tap.walk { .Some(i) => (i + 1u64) * 3u64, .None => 0u64 })
+    }
+    acc
+}
+
+/// The same tap with 400 walking.
+pub fn bench_tapped_400(mut b: std.perf.Bencher) -> u64 {
+    let stands = bench_stand_world()
+    let walks = bench_walk_world(400u64)
+    let shapes = life.Shapes {}
+    let acc = 0u64
+    while b.step() {
+        let tap = life.tapped(shapes, stands, walks, 1.0, 2400.0, 1200.0, 100.0, 0.0, 0.0)
+        acc = acc.wrapping_add(match tap.sprite { .Some(i) => i + 1u64, .None => 0u64 }).wrapping_add(match tap.walk { .Some(i) => (i + 1u64) * 3u64, .None => 0u64 })
+    }
+    acc
+}
+
+/// One frame of who walks on a land (`on_the_way`): everybody in view, 2000 persons.
+pub fn bench_on_the_way_2000(mut b: std.perf.Bencher) -> u64 {
+    let walks = bench_walk_world(2000u64)
+    let note = life.note_of(walks, 1.0, 0.0, 0.0, [10.0, 10.0, 10.0, 25.0])
+    let .Some(n) = life.notes(note.view_of()) else { return 0u64 }
+    let view = ui.DoorView { x: 0.0, y: 0.0, wide: 4800.0, high: 2400.0, zoom: 1.0, turn: 0.0 }
+    let crowd = life.Folk.of(1u64)
+    let borne: Vec<life.Borne> = []
+    let loads: Vec<(Vec<u8>, Vec<u8>)> = []
+    let acc = 0u64
+    while b.step() {
+        crowd.whole[0u64].truncate(0u64)
+        crowd.faded[0u64].truncate(0u64)
+        let (flat, up, dust) = life.on_the_way(n, note.view_of(), view, 0.25, 100.0, mut crowd, 1.0, true, borne, mut loads, put)
+        acc = acc.wrapping_add(flat.len() + up.len() + dust.len() + crowd.whole[0u64].len())
+    }
+    acc
+}
+
+/// The same frame with 400 in view.
+pub fn bench_on_the_way_400(mut b: std.perf.Bencher) -> u64 {
+    let walks = bench_walk_world(400u64)
+    let note = life.note_of(walks, 1.0, 0.0, 0.0, [10.0, 10.0, 10.0, 25.0])
+    let .Some(n) = life.notes(note.view_of()) else { return 0u64 }
+    let view = ui.DoorView { x: 0.0, y: 0.0, wide: 4800.0, high: 2400.0, zoom: 1.0, turn: 0.0 }
+    let crowd = life.Folk.of(1u64)
+    let borne: Vec<life.Borne> = []
+    let loads: Vec<(Vec<u8>, Vec<u8>)> = []
+    let acc = 0u64
+    while b.step() {
+        crowd.whole[0u64].truncate(0u64)
+        crowd.faded[0u64].truncate(0u64)
+        let (flat, up, dust) = life.on_the_way(n, note.view_of(), view, 0.25, 100.0, mut crowd, 1.0, true, borne, mut loads, put)
+        acc = acc.wrapping_add(flat.len() + up.len() + dust.len() + crowd.whole[0u64].len())
+    }
+    acc
+}
+
+/// 2000 picture walkers in one frame (`on_the_way`): they are sorted and written as records.
+pub fn bench_on_the_way_pic_2000(mut b: std.perf.Bencher) -> u64 {
+    let walks = bench_pic_world(2000u64)
+    let note = life.note_of(walks, 1.0, 0.0, 0.0, [])
+    let .Some(n) = life.notes(note.view_of()) else { return 0u64 }
+    let view = ui.DoorView { x: 0.0, y: 0.0, wide: 4800.0, high: 2400.0, zoom: 1.0, turn: 0.0 }
+    let crowd = life.Folk.of(1u64)
+    let borne: Vec<life.Borne> = []
+    let loads: Vec<(Vec<u8>, Vec<u8>)> = []
+    let acc = 0u64
+    while b.step() {
+        crowd.whole[0u64].truncate(0u64)
+        crowd.faded[0u64].truncate(0u64)
+        let (flat, up, dust) = life.on_the_way(n, note.view_of(), view, 0.25, 100.0, mut crowd, 1.0, true, borne, mut loads, put)
+        acc = acc.wrapping_add(flat.len() + up.len() + dust.len())
+    }
+    acc
+}
+
+/// A world of `n` picture walkers on straight ways, flipping through eight pieces.
+priv fn bench_pic_world(n: u64) -> life.World {
+    let w = life.World { wide: 4800.0, high: 2400.0 }
+    for _ in 0..8u64 { w.cuts.push(tree()) }
+    let s = 1442695040888963407u64
+    for _ in 0..n {
+        let (x, y) = (seeded_rnd(mut s) * 4800.0, seeded_rnd(mut s) * 2400.0)
+        let (dx, dy) = ((seeded_rnd(mut s) - 0.5) * 600.0, (seeded_rnd(mut s) - 0.5) * 300.0)
+        w.walks.push(life.Walk { sprite: life.Sprite { cut: tree(), x, y }, to_x: x + dx, to_y: y + dy, secs: 10.0, done: seeded_rnd(mut s) * 0.9, first: 0u32, steps: 8u32, beat: 0.1 })
+    }
+    w
+}
+
+/// The four turns of one crowd's draws (`crowd_draws`): 2000 records, some faded.
+pub fn bench_crowd_draws(mut b: std.perf.Bencher) -> u64 {
+    let crowds: Vec<life.Crowd> = [life.Crowd { shader: life.sprites_shader(), file: "folk" }]
+    let folk = life.Folk.of(1u64)
+    folk.whole[0u64].resize_u8(48u64 * 1800u64, 7u8)
+    folk.faded[0u64].resize_u8(48u64 * 200u64, 9u8)
+    let draws: Vec<ui.Draw> = []
+    let acc = 0u64
+    while b.step() {
+        draws.truncate(0u64)
+        life.crowd_draws(mut draws, life.Turn.First, crowds, folk, true, true, [1.0])
+        life.crowd_draws(mut draws, life.Turn.Shadows, crowds, folk, true, true, [1.0])
+        life.crowd_draws(mut draws, life.Turn.Faded, crowds, folk, true, true, [1.0])
+        life.crowd_draws(mut draws, life.Turn.Rest, crowds, folk, true, true, [1.0])
+        acc = acc.wrapping_add(draws.len())
+    }
+    acc
+}
+
+/// What a layer's walks are written to each draw (`note_of`): 2000 walks.
+pub fn bench_note_2000(mut b: std.perf.Bencher) -> u64 {
+    let walks = bench_walk_world(2000u64)
+    let acc = 0u64
+    while b.step() {
+        let note = life.note_of(walks, 1.0, 0.0, 0.0, [10.0, 10.0, 10.0, 25.0])
+        acc = acc.wrapping_add(note.len())
+    }
+    acc
+}

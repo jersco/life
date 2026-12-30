@@ -19,6 +19,176 @@ pub fn bench_bodies(mut b: std.perf.Bencher) -> u64 {
     acc
 }
 
+/// The next place from an LCG, 0 to 1: the same land on every machine.
+priv fn rnd(mut s: u64) -> f32 {
+    s = s.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+    (s >> 33u64).to_u32().to_f32() / 4294967296.0
+}
+
+/// A wide land, 4800 by 2400, for the benches below.
+priv const BENCH_WIDE: f32 = 4800.0
+priv const BENCH_HIGH: f32 = 2400.0
+
+/// A cut that stands like a tree, foot by its middle.
+priv fn bench_tree() -> life.Cut { life.Cut { x: 0u16, y: 0u16, w: 20u16, h: 40u16, foot_x: 10i16, foot_y: 38i16 } }
+
+/// 8000 standing sprites strewn over the land: most pictures, some flat, some persons.
+priv fn bench_stands() -> life.World {
+    let w = life.World { wide: BENCH_WIDE, high: BENCH_HIGH }
+    let s = 88172645463325252u64
+    for i in 0..8000u64 {
+        let (x, y) = (rnd(mut s) * BENCH_WIDE, rnd(mut s) * BENCH_HIGH)
+        if i % 40u64 == 0u64 { w.sprites.push(life.Sprite { cut: life.person(3u8, 0.25, 0.0), x, y }) }
+        else if i % 4u64 == 0u64 { w.sprites.push(life.Sprite { cut: bench_tree(), x, y, flat: true }) }
+        else { w.sprites.push(life.Sprite { cut: bench_tree(), x, y }) }
+    }
+    w
+}
+
+/// A world of `n` persons walking straight ways across the land, with their pieces.
+priv fn bench_walkers(n: u64) -> life.World {
+    let w = life.World { wide: BENCH_WIDE, high: BENCH_HIGH }
+    for k in 0..8u64 { w.cuts.push(life.person(3u8, 0.25, k.to_f32() / 8.0)) }
+    let s = 1442695040888963407u64
+    for _ in 0..n {
+        let (x, y) = (rnd(mut s) * BENCH_WIDE, rnd(mut s) * BENCH_HIGH)
+        let (dx, dy) = ((rnd(mut s) - 0.5) * 600.0, (rnd(mut s) - 0.5) * 300.0)
+        w.walks.push(life.Walk { sprite: life.Sprite { cut: life.person(3u8, 0.25, 0.0), x, y }, to_x: x + dx, to_y: y + dy, secs: 10.0, done: rnd(mut s) * 0.9, first: 0u32, steps: 8u32 })
+    }
+    w
+}
+
+/// `Packed.stood` over 8000 standing sprites that have not changed: it still looks at every one.
+pub fn bench_stood(mut b: std.perf.Bencher) -> u64 {
+    let world = bench_stands()
+    let p = life.Packed.new()
+    p.stood(world)
+    let acc = 0u64
+    while b.step() {
+        p.stood(world)
+        acc = acc.wrapping_add(world.sprites[0u64].x.to_bits().to_u64()).wrapping_add(p.plots[64u64].members.len())
+    }
+    acc
+}
+
+/// `Packed.stood` where one sprite has moved since the last time.
+pub fn bench_stood_moved(mut b: std.perf.Bencher) -> u64 {
+    let world = bench_stands()
+    let p = life.Packed.new()
+    p.stood(world)
+    let acc = 0u64
+    let k = 0u64
+    while b.step() {
+        world.sprites[k].x += 7.0
+        p.stood(world)
+        acc = acc.wrapping_add(world.sprites[k].x.to_bits().to_u64())
+        k += 1u64
+        if k >= 8000u64 { k = 0u64 }
+    }
+    acc
+}
+
+/// `World.within` for a small rectangle in the middle of the land: 2000 walkers, 8000 standing.
+pub fn bench_within_2000(mut b: std.perf.Bencher) -> u64 {
+    let w = bench_stands()
+    let walkers = bench_walkers(2000u64)
+    w.walks = walkers.walks
+    w.cuts = walkers.cuts
+    let acc = 0u64
+    while b.step() {
+        let (sprites, walks) = w.within(2200.0, 1100.0, 2600.0, 1300.0, 100.0)
+        acc = acc.wrapping_add(sprites.len()).wrapping_add(walks.len() * 131u64)
+    }
+    acc
+}
+
+/// `World.within` for a small rectangle: 400 walkers.
+pub fn bench_within_400(mut b: std.perf.Bencher) -> u64 {
+    let w = bench_stands()
+    let walkers = bench_walkers(400u64)
+    w.walks = walkers.walks
+    w.cuts = walkers.cuts
+    let acc = 0u64
+    while b.step() {
+        let (sprites, walks) = w.within(2200.0, 1100.0, 2600.0, 1300.0, 100.0)
+        acc = acc.wrapping_add(sprites.len()).wrapping_add(walks.len() * 131u64)
+    }
+    acc
+}
+
+/// `World.within` for the whole land: nothing is left out.
+pub fn bench_within_all(mut b: std.perf.Bencher) -> u64 {
+    let w = bench_stands()
+    let walkers = bench_walkers(2000u64)
+    w.walks = walkers.walks
+    w.cuts = walkers.cuts
+    let acc = 0u64
+    while b.step() {
+        let (sprites, walks) = w.within(0.0, 0.0, BENCH_WIDE, BENCH_HIGH, 100.0)
+        acc = acc.wrapping_add(sprites.len()).wrapping_add(walks.len() * 131u64)
+    }
+    acc
+}
+
+/// Everybody who walks stepping aside for everybody else (`give_way` in a land's frame): 2000 in one view.
+pub fn bench_give_way_2000(mut b: std.perf.Bencher) -> u64 {
+    let all: Vec<life.Sprite> = []
+    let s = 2862933555777941757u64
+    for i in 0..2000u64 {
+        let (x, y) = (rnd(mut s) * 2400.0, rnd(mut s) * 1200.0)
+        all.push(life.Sprite { cut: life.person(1u8, rnd(mut s), 0.0), x, y, yields: 8.0, goes: 0.8, seed: i.to_u16() })
+    }
+    let acc = 0u64
+    while b.step() {
+        life.give_way(mut all)
+        acc = acc.wrapping_add(all[0u64].x.to_bits().to_u64()).wrapping_add(all[1999u64].y.to_bits().to_u64())
+    }
+    acc
+}
+
+/// Stepping aside with 400 in view.
+pub fn bench_give_way_400(mut b: std.perf.Bencher) -> u64 {
+    let all: Vec<life.Sprite> = []
+    let s = 2862933555777941757u64
+    for i in 0..400u64 {
+        let (x, y) = (rnd(mut s) * 2400.0, rnd(mut s) * 1200.0)
+        all.push(life.Sprite { cut: life.person(1u8, rnd(mut s), 0.0), x, y, yields: 8.0, goes: 0.8, seed: i.to_u16() })
+    }
+    let acc = 0u64
+    while b.step() {
+        life.give_way(mut all)
+        acc = acc.wrapping_add(all[0u64].x.to_bits().to_u64()).wrapping_add(all[399u64].y.to_bits().to_u64())
+    }
+    acc
+}
+
+/// Depths of 2000 walkers sorted far to near, as a land sorts them (`by_depth`).
+pub fn bench_depth_2000(mut b: std.perf.Bencher) -> u64 {
+    let depths: Vec<f32> = []
+    let s = 3037000493u64
+    for _ in 0..2000u64 { depths.push(rnd(mut s) * 2400.0) }
+    let acc = 0u64
+    while b.step() {
+        let order = life.by_depth(depths)
+        acc = acc.wrapping_add(order[0u64].to_u64()).wrapping_add(order[1999u64].to_u64())
+    }
+    acc
+}
+
+/// The sort a layer is given today: depth and number compared, the whole pairs moved.
+pub fn bench_sort_2000(mut b: std.perf.Bencher) -> u64 {
+    let base: Vec<(f32, u64)> = []
+    let s = 3037000493u64
+    for i in 0..2000u64 { base.push((rnd(mut s) * 2400.0, i)) }
+    let acc = 0u64
+    while b.step() {
+        let order = base.clone()
+        order.sort_by({ a, b => if a.0 < b.0 || a.0 == b.0 && a.1 < b.1 { std.Ordering.Less } else { std.Ordering.Greater } })
+        acc = acc.wrapping_add(order[0u64].1).wrapping_add(order[1999u64].1)
+    }
+    acc
+}
+
 /// A way of sixty places walked along: where it is at each distance, and which way it goes there.
 pub fn bench_path(mut b: std.perf.Bencher) -> u64 {
     let places: Vec<(f32, f32)> = [(i.to_f32() * 2.0, (i % 7u64).to_f32() * 3.0) for i in 0..60u64]
