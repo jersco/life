@@ -1,0 +1,247 @@
+/// What an eye would call wrong about how bodies move, found by looking at them picture after picture.
+///
+///     let watch = life.watch.Watch {}
+///     watch.sees(clock, all)            // each picture: everybody who is on the screen, by a number that stays theirs
+///     watch.ends()
+///     for f in watch.faults { ... }     // what, who, when, for how long, where
+namespace life.watch
+
+/// How somebody gets about. On wheels they turn slowly and never step; what rides or runs on four legs is fast.
+@derive(Copy, Eq)
+pub enum Gait { Walks, Rides, Rolls }
+
+/// One body as it is seen in one picture. Lengths are the caller's own, the same for all (`Limits` has them in tiles that are
+/// about three metres); ways are radians.
+@derive(Copy)
+pub struct Seen {
+    pub who: u64, pub x: f32, pub y: f32
+    /// Which way they look, if that is known.
+    pub way: Option<f32> = .None
+    pub gait: Gait = .Walks
+    /// How fast they would like to go, if that is known: whoever wants to and does not is stuck.
+    pub wants: Option<f32> = .None
+    /// Whether their hands are at something, and whether somebody stands near whom they ought to turn to.
+    pub busy: bool = false, pub called: bool = false
+    /// How high up they are: whoever is on another floor is not in the way.
+    pub up: f32 = 0.0
+    /// Which side they are of, and who has them in hand, for the one who looks at the faults.
+    pub side: u64 = 0, pub hand: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Wrong {
+    /// Goes the other way than they look, and not by a careful step.
+    Backwards
+    /// Changes to the other way again and again.
+    ToAndFro
+    /// Turns round and round.
+    Spins
+    /// Is somewhere else from one picture to the next; looks elsewhere from one picture to the next.
+    Jumps, Snaps
+    /// Is gone for a moment and there again.
+    Blinks
+    /// Stands with idle hands although somebody calls for them.
+    Waits
+    /// Wants to go and does not get on.
+    Stuck
+    /// Stands in somebody else.
+    Overlaps
+}
+pub fn wrongs() -> [Wrong; 9] { [.Backwards, .ToAndFro, .Spins, .Jumps, .Snaps, .Blinks, .Waits, .Stuck, .Overlaps] }
+pub fn Wrong.says(w: Wrong) -> str {
+    match w {
+        .Backwards => "goes backwards", .ToAndFro => "runs to and fro", .Spins => "spins", .Jumps => "jumps", .Snaps => "snaps round"
+        .Blinks => "is gone for a moment", .Waits => "stands idle", .Stuck => "is stuck", .Overlaps => "stands in another"
+    }
+}
+
+/// When something is wrong. What lasts is a fault from `*_secs` on.
+@derive(Copy)
+pub struct Limits {
+    pub back_pace: f32 = 0.5, pub back_secs: f32 = 0.5
+    /// So many turns about within so long, each after going at least so far.
+    pub fro_times: u64 = 3, pub fro_secs: f32 = 2.0, pub fro_far: f32 = 0.12
+    /// Radians turned within a second.
+    pub spin: f32 = 7.0
+    /// Farther than this in one picture, for whoever walks and for whoever rides; and radians in one picture.
+    pub jump: f32 = 0.10, pub jump_ride: f32 = 0.18, pub snap: f32 = 0.9
+    pub blink_secs: f32 = 3.0
+    pub wait_secs: f32 = 2.0
+    pub stuck_wants: f32 = 0.5, pub stuck_pace: f32 = 0.15, pub stuck_secs: f32 = 0.7
+    pub near: f32 = 0.28, pub near_secs: f32 = 0.8
+}
+
+/// One thing that was wrong: who, from when and for how long, how bad (tiles, radians or times, by what it is), and where.
+@derive(Copy)
+pub struct Fault { pub wrong: Wrong, pub who: u64, pub side: u64, pub from: f64, pub secs: f32, pub much: f32, pub x: f32, pub y: f32 }
+
+/// What lasts, of somebody: since when, how bad so far, and when it was last so.
+@derive(Copy)
+priv struct Lasting { since: f64 = -1.0, last: f64 = 0.0, much: f32 = 0.0, x: f32 = 0.0, y: f32 = 0.0 }
+
+/// Where somebody was: a tenth of a second apart.
+@derive(Copy)
+priv struct Trod { at: f64, x: f32, y: f32, way: f32 }
+
+priv struct Track {
+    seen: Seen, at: f64, first: f64
+    trod: Vec<Trod> = []
+    lasts: [Lasting; 9] = [Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}]
+    /// When they last turned about, and which way they went before.
+    turns: Vec<f64> = [], went: Option<(f32, f32)> = .None
+}
+
+pub struct Watch {
+    pub limits: Limits = Limits {}
+    pub faults: Vec<Fault> = []
+    /// How many were seen, and for how many seconds all of them together.
+    pub many: u64 = 0, pub secs: f64 = 0.0
+    tracks: Vec<Track> = [], at: Map<u64, u64> = Map.new<u64, u64>()
+    now: f64 = -1.0, step: f64 = -9.0
+}
+
+priv const TENTH: f64 = 0.099
+/// So long after it was last so, it is over.
+priv const LETS_GO: f64 = 0.25
+
+priv fn far(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + dy * dy) }
+/// From one way to another, the shorter way round.
+priv fn turn(from: f32, to: f32) -> f32 { let t = (to - from) / 6.2831853; (t - std.f32.floor(t + 0.5)) * 6.2831853 }
+
+fn Limits.least(l: Limits, w: Wrong) -> f32 { match w { .Backwards => l.back_secs, .Waits => l.wait_secs, .Stuck => l.stuck_secs, .Overlaps => l.near_secs, _ => 0.0 } }
+
+/// Everybody as they are at `now`, in seconds.
+pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
+    if now <= s.now { return }
+    let step = now - s.step >= TENTH
+    let before = s.now
+    for one in all {
+        let n = s.at.get_cloned(one.who) ?? 0xFFFFFFFFu64
+        if n == 0xFFFFFFFFu64 {
+            s.at.insert(one.who, s.tracks.len())
+            s.tracks.push(Track { seen: one, at: now, first: now })
+            s.many += 1u64
+            continue
+        }
+        let was = s.tracks[n].seen
+        let gone = now - s.tracks[n].at
+        let moved = far(one.x - was.x, one.y - was.y)
+        if s.tracks[n].at < before {
+            if gone <= s.limits.blink_secs.to_f64() { s.tells(.Blinks, one, now - gone, gone.to_f32(), moved) }
+            s.tracks[n].trod = []
+        } else {
+            s.secs += gone
+            // By how much a picture may take: whoever looks seldom sees them farther on.
+            let slow = std.num.max<f32>(gone.to_f32() * 60.0, 1.0)
+            if moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !swapped(s.tracks, n, one, before) { s.tells(.Jumps, one, now, 0.0, moved) }
+            if was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(a, b))) }
+        }
+        s.tracks[n].seen = one
+        s.tracks[n].at = now
+    }
+    if step {
+        s.step = now
+        for n in 0..s.tracks.len() { if s.tracks[n].at == now { s.looks_at(n, now) } }
+        s.near(now)
+    }
+    s.now = now
+}
+
+/// Whether somebody else of their side stood there a picture ago: two who changed their numbers and not their places.
+priv fn swapped(tracks: Vec<Track>, n: u64, one: Seen, before: f64) -> bool {
+    for k in 0..tracks.len() {
+        if k == n || tracks[k].seen.side != one.side || tracks[k].at < before { continue }
+        if far(tracks[k].seen.x - one.x, tracks[k].seen.y - one.y) < 0.12 { return true }
+    }
+    false
+}
+
+priv fn Watch.tells(mut s: Watch, wrong: Wrong, one: Seen, from: f64, secs: f32, much: f32) {
+    s.faults.push(Fault { wrong, who: one.who, side: one.side, from, secs, much, x: one.x, y: one.y })
+}
+
+/// `on`: whether it is so now, this badly.
+priv fn Watch.lasts(mut s: Watch, n: u64, wrong: Wrong, now: f64, on: bool, much: f32) {
+    let k = which(wrong)
+    let l = s.tracks[n].lasts[k]
+    if on {
+        if l.since < 0.0 { l = Lasting { since: now, last: now, much, x: s.tracks[n].seen.x, y: s.tracks[n].seen.y } }
+        else { l.last = now; l.much = if wrong == .Backwards { l.much + much } else { std.num.max<f32>(l.much, much) } }
+        s.tracks[n].lasts[k] = l
+    } else if l.since >= 0.0 && now - l.last > LETS_GO { s.closes(n, wrong) }
+}
+priv fn Watch.closes(mut s: Watch, n: u64, wrong: Wrong) {
+    let k = which(wrong)
+    let l = s.tracks[n].lasts[k]
+    if l.since < 0.0 { return }
+    let secs = (l.last - l.since).to_f32()
+    if secs >= s.limits.least(wrong) { let t = s.tracks[n].seen; s.faults.push(Fault { wrong, who: t.who, side: t.side, from: l.since, secs, much: l.much, x: l.x, y: l.y }) }
+    s.tracks[n].lasts[k] = Lasting {}
+}
+priv fn which(w: Wrong) -> u64 { let all = wrongs(); for k in 0u64..9u64 { if all[k] == w { return k } }; 0u64 }
+
+/// A tenth of a second on: how they went and turned lately.
+priv fn Watch.looks_at(mut s: Watch, n: u64, now: f64) {
+    let one = s.tracks[n].seen
+    s.tracks[n].trod.push(Trod { at: now, x: one.x, y: one.y, way: one.way ?? 0.0 })
+    if s.tracks[n].trod.len() > 11u64 { let _ = (try s.tracks[n].trod.remove(0u64)).ok() }
+    let trod = s.tracks[n].trod.len()
+    if trod < 4u64 { return }
+    let was = s.tracks[n].trod[trod - 4u64]
+    let secs = std.num.max<f32>((now - was.at).to_f32(), 0.01)
+    let (dx, dy) = (one.x - was.x, one.y - was.y)
+    let long = far(dx, dy)
+    let pace = long / secs
+    if one.way is .Some(way) {
+        let along = if long > 0.001 { (dx * std.f32.cos(way) + dy * std.f32.sin(way)) / long } else { 1.0 }
+        let step = s.tracks[n].trod[trod - 2u64]
+        s.lasts(n, .Backwards, now, one.gait != .Rolls && pace > s.limits.back_pace && along < -0.4, far(one.x - step.x, one.y - step.y))
+        let turned = 0.0f32
+        for k in 1..trod { turned += std.f32.abs(turn(s.tracks[n].trod[k - 1u64].way, s.tracks[n].trod[k].way)) }
+        s.lasts(n, .Spins, now, trod > 10u64 && turned > s.limits.spin, turned)
+    }
+    s.lasts(n, .Waits, now, one.called && !one.busy && pace < 0.12, 1.0)
+    s.lasts(n, .Stuck, now, (one.wants ?? 0.0) > s.limits.stuck_wants && !one.busy && pace < s.limits.stuck_pace, one.wants ?? 0.0)
+    // To and fro: each time they have gone a little way about against the way before.
+    if long >= s.limits.fro_far {
+        let to = (dx / long, dy / long)
+        if s.tracks[n].went is .Some(went) {
+            if went.0 * to.0 + went.1 * to.1 < -0.3 { s.tracks[n].turns.push(now); s.tracks[n].went = .Some(to) }
+            else { s.tracks[n].went = .Some(to) }
+        } else { s.tracks[n].went = .Some(to) }
+    }
+    while s.tracks[n].turns.len() > 0u64 && now - s.tracks[n].turns[0u64] > s.limits.fro_secs.to_f64() { let _ = (try s.tracks[n].turns.remove(0u64)).ok() }
+    let turns = s.tracks[n].turns.len()
+    s.lasts(n, .ToAndFro, now, turns >= s.limits.fro_times, turns.to_f32())
+}
+
+/// Who stands in whom.
+priv fn Watch.near(mut s: Watch, now: f64) {
+    let least: Vec<f32> = Vec.filled<f32>(s.tracks.len(), 9.0f32)
+    let here: Vec<u64> = [n for n in 0..s.tracks.len() if s.tracks[n].at == now]
+    for i in 0..here.len() {
+        let a = s.tracks[here[i]].seen
+        for j in (i + 1u64)..here.len() {
+            let b = s.tracks[here[j]].seen
+            let (dx, dy) = (a.x - b.x, a.y - b.y)
+            if std.f32.abs(dx) >= s.limits.near || std.f32.abs(dy) >= s.limits.near || std.f32.abs(a.up - b.up) >= 5.0 { continue }
+            let d = far(dx, dy)
+            least[here[i]] = std.num.min<f32>(least[here[i]], d)
+            least[here[j]] = std.num.min<f32>(least[here[j]], d)
+        }
+    }
+    for n in here { s.lasts(n, .Overlaps, now, least[n] < s.limits.near, s.limits.near - least[n]) }
+}
+
+/// Nothing more comes: what still lasts is told too.
+pub fn Watch.ends(mut s: Watch) {
+    for n in 0..s.tracks.len() { for w in wrongs() { s.closes(n, w) } }
+    s.faults.sort_by({ a, b => if a.from < b.from { std.Ordering.Less } else if a.from > b.from { std.Ordering.Greater } else { a.who.cmp(b.who) } })
+}
+
+/// How many there were of one kind, and how many seconds of it together.
+pub fn Watch.count(s: Watch, w: Wrong) -> (u64, f32) {
+    let (n, secs) = (0u64, 0.0f32)
+    for f in s.faults { if f.wrong == w { n += 1u64; secs += f.secs } }
+    (n, secs)
+}

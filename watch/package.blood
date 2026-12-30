@@ -1,0 +1,7 @@
+/// Watches how things move and says what looks wrong: who goes backwards, runs to and fro, spins, jumps, is gone for a
+/// moment, stands idle or runs against something. It knows places and times only, so it serves any game.
+Package {
+    name: "life.watch"
+    caps: []
+    deps: []
+}

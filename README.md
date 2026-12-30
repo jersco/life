@@ -497,6 +497,19 @@ if pick.who is .Some(k) { … }
 
 A table is a value: print it, change it while the game runs, give another kind another one.
 
+## What an eye would call wrong
+
+`life.watch` is a package of its own that looks at bodies picture after picture and says who goes backwards, runs to and fro, spins, jumps,
+snaps round, is gone for a moment, stands idle, is stuck, or stands in another. It knows places and times and nothing of what draws them,
+so it judges a game that runs without a screen as well as one that is played. What counts as wrong are numbers (`Limits`).
+
+```blood
+let watch = life.watch.Watch {}
+watch.sees(clock, all)      // each picture: `life.watch.Seen { who, x, y, way, gait, … }` of everybody
+watch.ends()
+for f in watch.faults { say("${f.who} ${f.wrong.says()} at ${f.from}") }
+```
+
 ## Ways, ranks and turns
 
 What moves on a land is mostly one of a few things. They are small functions without a picture, which you may use anywhere:

@@ -1,0 +1,36 @@
+namespace life.watch_tests
+
+/// Somebody who for six seconds is where `at` says, sixty pictures a second.
+priv fn watched(at: fn(f64) -> Option<life.watch.Seen>) -> life.watch.Watch {
+    let w = life.watch.Watch {}
+    for n in 0..360u64 { let t = n.to_f64() / 60.0; w.sees(t, if at(t) is .Some(one) { [one] } else { [] }) }
+    w.ends()
+    w
+}
+priv fn only(w: life.watch.Watch, wrong: life.watch.Wrong) -> bool { w.faults.len() > 0u64 && !(for f in w.faults { if f.wrong != wrong { break true } } else { false }) }
+
+test "whoever walks, stops, turns and walks on is left alone" {
+    let w = watched({ t => .Some(life.watch.Seen { who: 1, x: std.f64.min(t, 3.0).to_f32() + std.f64.max(t - 4.0, 0.0).to_f32(), y: 0.0, way: .Some(0.0) }) })
+    assert w.faults.len() == 0u64 && w.many == 1u64
+}
+
+test "what is wrong is named, with who and when" {
+    let back = watched({ t => .Some(life.watch.Seen { who: 7, x: 0.0 - t.to_f32(), y: 0.0, way: .Some(0.0) }) })
+    assert only(back, .Backwards) && back.faults.len() == 1u64 && back.faults[0u64].who == 7u64 && back.faults[0u64].secs > 5.0 && back.faults[0u64].much > 4.0
+    assert only(watched({ t => .Some(life.watch.Seen { who: 1, x: if t < 3.0 { 0.0 } else { 0.8 }, y: 0.0 }) }), .Jumps)
+    assert only(watched({ t => if t > 2.0 && t < 2.5 { .None } else { .Some(life.watch.Seen { who: 1, x: 0.0, y: 0.0 }) } }), .Blinks)
+    assert only(watched({ t => .Some(life.watch.Seen { who: 1, x: 0.0, y: 0.0, way: .Some(t.to_f32() * 9.0) }) }), .Spins)
+    assert only(watched({ t => .Some(life.watch.Seen { who: 1, x: 0.0, y: 0.0, way: .Some(if t < 3.0 { 0.0 } else { 2.0 }) }) }), .Snaps)
+    assert only(watched({ _t => .Some(life.watch.Seen { who: 1, x: 0.0, y: 0.0, called: true }) }), .Waits)
+    assert only(watched({ _t => .Some(life.watch.Seen { who: 1, x: 0.0, y: 0.0, wants: .Some(1.0) }) }), .Stuck)
+    assert only(watched({ t => .Some(life.watch.Seen { who: 1, x: std.f64.abs(std.f64.fract(t * 1.2) - 0.5).to_f32(), y: 0.0 }) }), .ToAndFro)
+}
+
+test "two who stand in one place are told, on two floors they are not" {
+    for (up, faults) in [(0.0f32, 2u64), (40.0f32, 0u64)] {
+        let w = life.watch.Watch {}
+        for n in 0..120u64 { w.sees(n.to_f64() / 60.0, [life.watch.Seen { who: 1, x: 0.0, y: 0.0 }, life.watch.Seen { who: 2, x: 0.1, y: 0.0, up }]) }
+        w.ends()
+        assert w.faults.len() == faults
+    }
+}
