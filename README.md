@@ -643,6 +643,11 @@ Somebody seen up close is a `Figure`: pieces that are grids of places (`hooped`,
 painted by a `Coat` of your own. `figure.made(1000.0)` lays all pieces out on one picture, paints them with their hollows dark and their
 worn edges bare, and gives corners, triangles and the picture. `grown_locks` and `grown_coat` grow the fur that a coat can look up.
 
+A shape that is there already can be made into another. `skin.moved(places)` puts its corners elsewhere, to lean, stretch or twist it, and
+turns the way each looks after its faces. `skin.met(from, way)` says where a line first meets it, so that a chimney can be set on a roof
+or a lantern on a wall, and `skin.join(piece, at, yaw, size)` puts it there. `life.craft.covered(places, tris, 12)` measures how high it
+stands square by square, for the `life.Outline` that fingers go by.
+
 Pictures are painted point by point, as light, with a height for every point:
 
     let p = life.craft.Paint.each(1024, 7, { seed, u, v =>

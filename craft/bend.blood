@@ -1,0 +1,64 @@
+/// A shape that is there already made into another: its places moved with its ways after them, others put to it, and lines
+/// that ask where it stands.
+namespace life.craft
+
+/// Where a line first meets a face, how far along it, and the way that face looks by the order of its corners.
+pub struct Met { near: f64, at: simd<f64, 4>, way: simd<f64, 4> }
+
+pub fn Skin.met(s: Skin, from: simd<f64, 4>, way: simd<f64, 4>) -> Option<Met> {
+    let out: Option<Met> = .None
+    let least = 1.0e30f64
+    for t in s.tris {
+        let a = s.places[t[0].to_u64()]
+        let e1 = s.places[t[1].to_u64()] - a
+        let e2 = s.places[t[2].to_u64()] - a
+        let p = cross(way, e2)
+        let det = dot(e1, p)
+        if det.abs() < 0.000000001 { continue }
+        let off = from - a
+        let f = dot(off, p) / det
+        if f < 0.0 || f > 1.0 { continue }
+        let q = cross(off, e1)
+        let g = dot(way, q) / det
+        if g < 0.0 || f + g > 1.0 { continue }
+        let far = dot(e2, q) / det
+        if far <= 0.0 || far >= least { continue }
+        least = far
+        out = .Some(Met { near: far, at: from + way * far, way: unit(cross(e1, e2)) })
+    }
+    out
+}
+
+/// What each corner's faces look like together, the larger ones more.
+priv fn faced(places: [simd<f64, 4>], tris: [[u32; 3]]) -> Vec<simd<f64, 4>> {
+    let out: Vec<simd<f64, 4>> = Vec.filled(places.len(), v(0.0, 0.0, 0.0))
+    for t in tris {
+        let a = places[t[0].to_u64()]
+        let way = cross(places[t[1].to_u64()] - a, places[t[2].to_u64()] - a)
+        for i in t { out[i.to_u64()] = out[i.to_u64()] + way }
+    }
+    out
+}
+/// Puts every corner at its new place. The way it looks turns as the faces about it did, so that what was round stays round.
+pub fn Skin.moved(mut s: Skin, move to: Vec<simd<f64, 4>>) {
+    let was = faced(s.places, s.tris)
+    let now = faced(to, s.tris)
+    for i in 0u64..to.len() {
+        let (a, b, n) = (unit(was[i]), unit(now[i]), s.ways[i])
+        if norm(a) < 0.5 || norm(b) < 0.5 { continue }
+        // The shortest turn that brings the one onto the other.
+        let c = dot(a, b)
+        let round = cross(a, b)
+        s.ways[i] = if c < -0.99 { b } else { n * c + cross(round, n) + round * (dot(round, n) / (1.0 + c)) }
+    }
+    s.places = to
+}
+/// Puts another to it: `size` as large, turned by `yaw`, and then `at` its place. Its stuffs keep the size they have.
+pub fn Skin.join(mut s: Skin, other: Skin, at: simd<f64, 4>, yaw: f64, size: f64) {
+    let first = s.places.len().to_u32()
+    for i in 0u64..other.places.len() {
+        let (a, b) = other.uv[i]
+        s.push(turned(other.places[i] * size, yaw) + at, turned(other.ways[i], yaw), (a * size, b * size), other.own[i])
+    }
+    for t in other.tris { s.tris.push([first + t[0], first + t[1], first + t[2]]) }
+}

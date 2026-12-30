@@ -1,0 +1,63 @@
+/// What a finger takes for a shape: how high it is, square by square over the ground it covers. The game's painter asks it
+/// (`life.Outline`), so that what is tapped is what is seen.
+namespace life.craft
+
+pub struct Covered {
+    x: f64
+    z: f64
+    wide: f64
+    deep: f64
+    /// Two bytes to a square, row by row: from where to where something is, 32 to a unit.
+    squares: Vec<u8>
+}
+/// Its feet in the ground are no part of what is seen.
+priv const FOOT: f64 = 0.02
+
+/// `across` squares each way. What is `grown` stands turned any way, and its crown on a thin trunk: it covers the same whichever
+/// way it is turned, and has air under it.
+pub fn covered(places: [simd<f64, 4>], tris: [[u32; 3]], across: u64, grown: bool = false) -> Covered {
+    let (x0, z0, x1, z1, far) = (1.0e30f64, 1.0e30f64, -1.0e30f64, -1.0e30f64, 0.0f64)
+    for p in places {
+        if y(p) <= FOOT { continue }
+        x0 = x0.min(x(p))
+        x1 = x1.max(x(p))
+        z0 = z0.min(z(p))
+        z1 = z1.max(z(p))
+        far = far.max(x(p).hypot(z(p)))
+    }
+    if grown { x0 = -far; z0 = -far; x1 = far; z1 = far }
+    let (wide, deep) = ((x1 - x0).max(0.05), (z1 - z0).max(0.05))
+    let n = across.to_f64()
+    let low: Vec<f64> = Vec.filled(across * across, 99.0)
+    let high: Vec<f64> = Vec.filled(across * across, 0.0)
+    let last = across.to_i64() - 1
+    let fine = wide.min(deep) / n / 2.0
+    for t in tris {
+        let a = places[t[0].to_u64()]
+        let e1 = places[t[1].to_u64()] - a
+        let e2 = places[t[2].to_u64()] - a
+        let cuts = std.num.max((norm(e1).max(norm(e2)).max(norm(e2 - e1)) / fine).ceil().to_i64(), 1i64)
+        for i in 0i64..cuts + 1 { for j in 0i64..cuts - i + 1 {
+            let p = a + e1 * (i.to_f64() / cuts.to_f64()) + e2 * (j.to_f64() / cuts.to_f64())
+            if y(p) <= FOOT { continue }
+            let out = x(p).hypot(z(p))
+            let many = if grown { std.num.max((out / wide * n * 7.0).ceil().to_i64(), 6i64) } else { 1i64 }
+            for w in 0i64..many {
+                let (s, c) = (w.to_f64() / many.to_f64() * 2.0 * PI).sin_cos()
+                let (px, pz) = if grown { (out * c, out * s) } else { (x(p), z(p)) }
+                let col = std.num.min(std.num.max(((px - x0) / wide * n).floor().to_i64(), 0i64), last)
+                let row = std.num.min(std.num.max(((pz - z0) / deep * n).floor().to_i64(), 0i64), last)
+                let k = (row * across.to_i64() + col).to_u64()
+                low[k] = low[k].min(y(p))
+                high[k] = high[k].max(y(p))
+            }
+        } }
+    }
+    let squares: Vec<u8> = []
+    for k in 0u64..high.len() {
+        // What is built stands on the ground, but for a crown.
+        squares.push(if grown && high[k] > 0.0 { (low[k] * 32.0).floor().clamp(0.0, 255.0).to_u8() } else { 0u8 })
+        squares.push((high[k] * 32.0).ceil().clamp(0.0, 255.0).to_u8())
+    }
+    Covered { x: x0, z: z0, wide, deep, squares }
+}
