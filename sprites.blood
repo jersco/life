@@ -319,6 +319,8 @@ pub struct Walk {
     /// How fast, in points a second, that changed as it began: whoever was going goes on at their own pace, and nobody jerks.
     pub off_vx: f32 = 0.0
     pub off_vy: f32 = 0.0
+    /// How much they made way for others as it began, from 0 to 1: that changes as smoothly. Below 0 for unknown.
+    pub off_goes: f32 = -1.0
     /// So much of a round of steps a person was in when this walk began: their legs go on from there. See `Walk.goes_on`.
     pub legs: f32 = 0.0
     /// The piece a person goes with who stands otherwise, while they catch up. Without it that is `first`, which may be of
@@ -327,7 +329,8 @@ pub struct Walk {
     /// Seconds a person who goes to and fro stays at the far end, at the piece `work` of `World.cuts`, and at the near one,
     /// at `idle`: they turn to it as they come and to the way back as they go, and `done` then counts on through all of
     /// that, in `secs`. `life.INDOORS` for a piece has them go in there and come out again. One who goes only one way and has a `stay` is at their piece when they are there, and not still;
-    /// with `life.INDOORS` for `work` they go in there and stay in.
+    /// with `life.INDOORS` for `work` they go in there and stay in, and with it for `idle` they are in there while they wait
+    /// to set out.
     pub stay: f32 = 0.0
     pub rest: f32 = 0.0
     pub work: u32 = 0
@@ -895,7 +898,7 @@ pub fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.
 
 /// How somebody was last seen: where, how fast they went over the world, where in their steps they were, and the way they looked.
 @derive(Copy)
-pub struct Going { pub x: f32, pub y: f32, pub lift: f32, pub vx: f32, pub vy: f32, pub legs: f32, pub faces: f32 }
+pub struct Going { pub x: f32, pub y: f32, pub lift: f32, pub vx: f32, pub vy: f32, pub legs: f32, pub faces: f32, pub goes: f32 = 0.0 }
 
 /// The most somebody hurries to where a new drawing has them, in points a second beside their own pace.
 priv const RUNS: f32 = 60.0
@@ -908,7 +911,7 @@ pub fn Walk.going(walk: life.Walk, world: life.World, since: f64, now: f64) -> G
     let (vx, vy) = ((at.x - was.x) / GLANCE.to_f32(), (at.y - was.y) / GLANCE.to_f32())
     // Somebody put elsewhere in between has no such pace.
     if life.over_ground(vx, vy) > 400.0 { vx = 0.0; vy = 0.0 }
-    Going { x: at.x, y: at.y, lift: at.lift, vx, vy, legs: at.cut.y.to_f32() / 65535.0, faces: at.cut.x.to_f32() / 65535.0 }
+    Going { x: at.x, y: at.y, lift: at.lift, vx, vy, legs: at.cut.y.to_f32() / 65535.0, faces: at.cut.x.to_f32() / 65535.0, goes: at.goes }
 }
 
 /// This walk, taken up at `now` by somebody who was seen going so: they are where they were, at the pace they had, in the
@@ -919,10 +922,10 @@ pub fn Walk.goes_on(walk: life.Walk, world: life.World, was: Going, now: f64, se
     let mine = walk.going(world, 0.0, now)
     let out = walk
     let (dx, dy) = (was.x - mine.x, was.y - mine.y)
-    if life.over_ground(dx, dy) > 0.05 || life.over_ground(was.vx - mine.vx, was.vy - mine.vy) > 1.5 {
+    if life.over_ground(dx, dy) > 0.05 || life.over_ground(was.vx - mine.vx, was.vy - mine.vy) > 1.5 || std.f32.abs(was.goes - mine.goes) > 0.05 {
         // From the way itself: what it still had to catch up with is part of where they are.
         let plain = life.Walk { off_secs: 0.0, ..walk }.going(world, 0.0, now)
-        out = life.Walk { off_x: was.x - plain.x, off_y: was.y - plain.y, off_lift: was.lift - plain.lift, off_vx: was.vx - plain.vx, off_vy: was.vy - plain.vy, off_since: now, off_secs: std.num.max<f32>(secs, 1.5 * life.over_ground(was.x - plain.x, was.y - plain.y) / RUNS), ..out }
+        out = life.Walk { off_x: was.x - plain.x, off_y: was.y - plain.y, off_lift: was.lift - plain.lift, off_vx: was.vx - plain.vx, off_vy: was.vy - plain.vy, off_goes: was.goes, off_since: now, off_secs: std.num.max<f32>(secs, 1.5 * life.over_ground(was.x - plain.x, was.y - plain.y) / RUNS), ..out }
     }
     if std.f32.abs(life.round_to(mine.faces, was.faces)) > 0.004 { out.faced = was.faces; out.faced_at = now }
     // Whoever only stands there has no step to keep.
@@ -957,7 +960,7 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
         if part < 1.0 { (part, false, false) } else { (2.0 - part, true, false) }
     } else {
         let gone = walk.done.to_f64() + since / secs
-        if gone < 0.0 && walk.sprite.cut.figure > 0u8 { return life.waiting(walk, world, now) }
+        if gone < 0.0 && walk.sprite.cut.figure > 0u8 { return life.waiting(walk, world, (0.0 - gone * secs).to_f32(), now) }
         if gone < 1.0 { (std.num.max<f64>(gone, 0.0), false, false) } else { (1.0, false, true) }
     }
     if there && walk.stay > 0.0 && walk.sprite.cut.figure > 0u8 {
@@ -1003,10 +1006,11 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
 }
 
 /// Somebody who has not set out yet: they stand at the start of their way and look along it.
-priv fn waiting(walk: life.Walk, world: life.World, now: f64) -> life.Sprite {
+priv fn waiting(walk: life.Walk, world: life.World, left: f32, now: f64) -> life.Sprite {
     let on = life.leg(walk, world, 0.0)
     let s = life.strider(walk, world, on, 0.0, false, true, now)
     s.cut = life.Cut { x: life.share(life.angle(on.bx - on.ax, 2.0 * (on.by - on.ay))), ..s.cut }
+    if walk.stay > 0.0 && walk.idle == INDOORS { s.tint = ui.Color { a: s.tint.a * std.num.clamp<f32>(1.0 - left / GOES_IN, 0.0, 1.0), ..s.tint } }
     life.led(walk, world, s, on, false, now)
 }
 
@@ -1050,6 +1054,7 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     if s.cut.figure == 0u8 { return out }
     out.yields = walk.yields
     out.goes = std.num.max<f32>(s.goes, std.num.clamp<f32>(std.num.min<f32>(t, 1.0 - t) * walk.off_secs / 0.6, 0.0, 1.0))
+    if walk.off_goes >= 0.0 { out.goes += (walk.off_goes - out.goes) * left }
     let fades = (1.0 - t) * (1.0 - 3.0 * t)
     let (ex, ey) = (walk.off_vx * fades - walk.off_x * closes, 2.0 * (walk.off_vy * fades - walk.off_y * closes))
     let (vx, vy) = (ex, ey)
@@ -1224,13 +1229,14 @@ priv const BESIDE: f32 = 12.0
 
 /// Has everybody who is under way step aside for those they meet, come up to or pass: to the side they are on already, and
 /// to the right where they would walk into each other. It is worked out anew for each picture from where all of them are,
-/// and changes as smoothly as they go, so that nothing is kept and nobody jumps.
-fn give_way(mut all: Vec<life.Sprite>) {
+/// and changes as smoothly as they go, so that nothing is kept and nobody jumps. Every picture of a land does it; whoever
+/// asks `life.walker` where people are, and wants them where they are seen, does it too.
+pub fn give_way(mut all: Vec<life.Sprite>) {
     let n = all.len()
     let asides: Vec<(u64, f32, f32)> = []
     for i in 0..n {
         let me = all[i]
-        if me.yields <= 0.0 || me.goes <= 0.0 { continue }
+        if me.yields <= 0.0 || me.goes <= 0.0 || me.tint.a <= 0.0 || me.size <= 0.0 { continue }
         let turn = me.cut.x.to_f32() / 65535.0 * 6.28318548
         // A step ahead and one to the right, over the ground.
         let (hx, hy) = (std.f32.cos(turn), std.f32.sin(turn))
@@ -1246,9 +1252,14 @@ fn give_way(mut all: Vec<life.Sprite>) {
             let other = all[k]
             let theirs = other.cut.x.to_f32() / 65535.0 * 6.28318548
             let alike = if other.goes > 0.0 { (std.f32.cos(theirs) * hx + std.f32.sin(theirs) * hy) * other.goes } else { 0.0 }
-            let much = (1.0 - 0.45 * std.num.max<f32>(alike, 0.0)) * (if other.yields > 0.0 { 1.0 - 0.4 * other.goes } else { 1.0 })
-            let to = 3.0 - side
-            off += a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
+            let same = std.num.max<f32>(alike, 0.0)
+            let much = (1.0 - 0.25 * same) * (if other.yields > 0.0 { 1.0 - 0.4 * other.goes } else { 1.0 })
+            // Two who meet both keep right and are past each other. Two who go the same way would keep right side by side for
+            // ever, one in the other: of these always the same one goes left.
+            let right: f32 = if me.seed > other.seed || me.seed == other.seed && i > k { 1.0 } else { -1.0 }
+            let to = 3.0 * (1.0 - same + right * same) - side
+            // Nobody makes way for those who are not seen, or have gone indoors.
+            off += (if other.size > 0.0 { other.tint.a } else { 0.0 }) * a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
         }
         if off == 0.0 { continue }
         // However many there are, no farther than they would.

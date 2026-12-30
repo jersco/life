@@ -355,3 +355,13 @@ test "what only rises where it is does so by the times of its bends, also when i
         assert std.f32.abs(life.walker(read.world.walks[0u64], read.world, secs, secs).lift - lift) < 0.1
     }
 }
+
+test "two who go the same way in one place come apart, and nobody makes way for who is not seen" {
+    for (size, least) in [(1.0f32, 5.0f32), (0.0f32, -1.0f32)] {
+        let one = life.Sprite { cut: life.Cut { x: 0u16, y: 0u16, w: 1u16, h: 1u16, foot_x: 0, foot_y: 0, figure: 1u8 }, x: 0.0, y: 0.0, goes: 1.0, yields: 10.0, seed: 1u16 }
+        let all: Vec<life.Sprite> = [one, life.Sprite { x: 1.0, seed: 2u16, size, ..one }]
+        life.give_way(mut all)
+        let apart = 2.0 * std.f32.abs(all[0u64].y - all[1u64].y)
+        assert if least > 0.0 { apart > least } else { apart == 0.0 }
+    }
+}

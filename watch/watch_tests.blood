@@ -52,3 +52,13 @@ test "a door that is watched tells which ways it went, which never, and that it 
     assert c.twitches.len() == 1u64 && c.passages.any({ p => !p.known && p.to == "Lost" })
     assert c.there(0u64, "Lost") == 1u64 && c.trail(0u64, 3u64).len() == 6u64
 }
+
+test "who goes indoors and comes out again has not stood in anybody meanwhile" {
+    let w = life.watch.Watch {}
+    for n in 0..1200u64 {
+        let inside = n >= 120u64 && n < 1080u64
+        w.sees(n.to_f64() / 60.0, [life.watch.Seen { who: 1, x: 0.0, y: 0.0, inside }, life.watch.Seen { who: 2, x: 0.1, y: 0.0, inside }])
+    }
+    w.ends()
+    assert w.faults.len() == 4u64 && !w.faults.any({ f => f.secs > 2.1 })
+}

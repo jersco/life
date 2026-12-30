@@ -173,12 +173,14 @@ priv fn Watch.tells(mut s: Watch, wrong: Wrong, one: Seen, from: f64, secs: f32,
 /// `on`: whether it is so now, this badly.
 priv fn Watch.lasts(mut s: Watch, n: u64, wrong: Wrong, now: f64, on: bool, much: f32) {
     let k = which(wrong)
+    // Not looked at for a while, as whoever was indoors: what was so before is over, however it is now.
+    if s.tracks[n].lasts[k].since >= 0.0 && now - s.tracks[n].lasts[k].last > LETS_GO { s.closes(n, wrong) }
     let l = s.tracks[n].lasts[k]
     if on {
         if l.since < 0.0 { l = Lasting { since: now, last: now, much, x: s.tracks[n].seen.x, y: s.tracks[n].seen.y } }
         else { l.last = now; l.much = if wrong == .Backwards { l.much + much } else { std.num.max<f32>(l.much, much) } }
         s.tracks[n].lasts[k] = l
-    } else if l.since >= 0.0 && now - l.last > LETS_GO { s.closes(n, wrong) }
+    }
 }
 priv fn Watch.closes(mut s: Watch, n: u64, wrong: Wrong) {
     let k = which(wrong)
