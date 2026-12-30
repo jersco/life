@@ -34,3 +34,11 @@ test "two who stand in one place are told, on two floors they are not" {
         assert w.faults.len() == faults
     }
 }
+
+test "who stand in each other are named by their places, whoever is indoors is not" {
+    let all = [life.watch.Seen { who: 4, x: 0.0, y: 0.0 }, life.watch.Seen { who: 5, x: 3.0, y: 0.0 }, life.watch.Seen { who: 6, x: 0.1, y: 0.0 }, life.watch.Seen { who: 7, x: 0.0, y: 0.1, inside: true }]
+    let found = life.watch.touching(all)
+    assert found.len() == 1u64
+    let (i, k, apart) = found[0u64]
+    assert i == 0u64 && k == 2u64 && apart > 0.09 && apart < 0.11
+}

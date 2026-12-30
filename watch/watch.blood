@@ -26,6 +26,8 @@ pub struct Seen {
     pub up: f32 = 0.0
     /// Whether nobody sees them, as in a house: they are in nobody's way, and how they get about in there is theirs.
     pub inside: bool = false
+    /// Whose number it is that they are at, to strike, carry or follow them, if that is known.
+    pub at: Option<u64> = .None
     /// Which side they are of, and who has them in hand, for the one who looks at the faults.
     pub side: u64 = 0, pub hand: u64 = 0
 }
@@ -223,20 +225,29 @@ priv fn Watch.looks_at(mut s: Watch, n: u64, now: f64) {
     s.lasts(n, .ToAndFro, now, turns >= s.limits.fro_times, turns.to_f32())
 }
 
-/// Who stands in whom.
+/// Who stand in each other at one moment, by their places in the list, and how far they are apart.
+pub fn touching(all: [Seen], near: f32 = 0.20) -> Vec<(u64, u64, f32)> {
+    let out: Vec<(u64, u64, f32)> = []
+    for i in 0..all.len() {
+        let a = all[i]
+        if a.inside { continue }
+        for j in (i + 1u64)..all.len() {
+            let b = all[j]
+            let (dx, dy) = (a.x - b.x, a.y - b.y)
+            if std.f32.abs(dx) >= near || std.f32.abs(dy) >= near || b.inside || std.f32.abs(a.up - b.up) >= 5.0 { continue }
+            let d = far(dx, dy)
+            if d < near { out.push((i, j, d)) }
+        }
+    }
+    out
+}
+
 priv fn Watch.near(mut s: Watch, now: f64) {
     let least: Vec<f32> = Vec.filled<f32>(s.tracks.len(), 9.0f32)
     let here: Vec<u64> = [n for n in 0..s.tracks.len() if s.tracks[n].at == now && !s.tracks[n].seen.inside]
-    for i in 0..here.len() {
-        let a = s.tracks[here[i]].seen
-        for j in (i + 1u64)..here.len() {
-            let b = s.tracks[here[j]].seen
-            let (dx, dy) = (a.x - b.x, a.y - b.y)
-            if std.f32.abs(dx) >= s.limits.near || std.f32.abs(dy) >= s.limits.near || std.f32.abs(a.up - b.up) >= 5.0 { continue }
-            let d = far(dx, dy)
-            least[here[i]] = std.num.min<f32>(least[here[i]], d)
-            least[here[j]] = std.num.min<f32>(least[here[j]], d)
-        }
+    for (i, j, d) in touching([ s.tracks[n].seen for n in here ], s.limits.near) {
+        least[here[i]] = std.num.min<f32>(least[here[i]], d)
+        least[here[j]] = std.num.min<f32>(least[here[j]], d)
     }
     for n in here { s.lasts(n, .Overlaps, now, least[n] < s.limits.near, s.limits.near - least[n]) }
 }

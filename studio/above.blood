@@ -1,0 +1,68 @@
+/// Ground seen from straight above, and everybody on it at one moment: where they are, which way they look and whom they are at.
+namespace life.studio
+
+/// `x`, `y` of the game's own lengths is in the middle of a picture `w` by `h` points, in which such a length is `by` points long.
+@derive(Copy)
+pub struct Above { pub x: f32, pub y: f32, pub by: f32, pub w: f32, pub h: f32 }
+
+/// So that all of these are in it, with `room` round them; no fewer than `least` lengths across.
+pub fn Above.fits(all: [life.watch.Seen], w: f32, h: f32, room: f32 = 1.5, least: f32 = 9.0) -> Above {
+    if all.len() == 0u64 { return Above { x: 0.0, y: 0.0, by: w / least, w, h } }
+    let (x0, y0, x1, y1) = (all[0u64].x, all[0u64].y, all[0u64].x, all[0u64].y)
+    for a in all { x0 = std.num.min<f32>(x0, a.x); y0 = std.num.min<f32>(y0, a.y); x1 = std.num.max<f32>(x1, a.x); y1 = std.num.max<f32>(y1, a.y) }
+    let by = std.num.min<f32>(w / std.num.max<f32>(x1 - x0 + 2.0 * room, least), h / std.num.max<f32>(y1 - y0 + 2.0 * room, least * h / w))
+    Above { x: (x0 + x1) / 2.0, y: (y0 + y1) / 2.0, by, w, h }
+}
+pub fn Above.at(m: Above, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: m.w / 2.0 + (x - m.x) * m.by, y: m.h / 2.0 + (y - m.y) * m.by } }
+pub fn Above.holds(m: Above, p: ui.canvas.Pt) -> bool { p.x > 0.0 && p.y > 0.0 && p.x < m.w && p.y < m.h }
+
+/// A line at every whole length, or at every tenth where those would lie too close.
+pub fn Above.grid(m: Above, mut g: ui.canvas.Ctx) {
+    let ink = ui.Color.from_rgb(0xffffffu32, 0.07)
+    let step: f32 = if m.by < 8.0 { 10.0 } else { 1.0 }
+    let (wide, high) = (m.w / m.by / 2.0, m.h / m.by / 2.0)
+    let x = std.f32.ceil((m.x - wide) / step) * step
+    while x < m.x + wide { let p = m.at(x, m.y); g.capsule(ui.canvas.Pt { x: p.x, y: 0.0 }, ui.canvas.Pt { x: p.x, y: m.h }, 1.0, ink); x += step }
+    let y = std.f32.ceil((m.y - high) / step) * step
+    while y < m.y + high { let p = m.at(m.x, y); g.capsule(ui.canvas.Pt { x: 0.0, y: p.y }, ui.canvas.Pt { x: m.w, y: p.y }, 1.0, ink); y += step }
+}
+
+/// One body: a disc as large as it is, and a stroke the way it looks.
+pub fn Above.body(m: Above, mut g: ui.canvas.Ctx, one: life.watch.Seen, ink: ui.Color) {
+    let here = m.at(one.x, one.y)
+    if !m.holds(here) { return }
+    let r = std.num.max<f32>(m.by * 0.16, 2.0)
+    g.circle(here, r, ink)
+    if one.way is .Some(a) { g.capsule(here, ui.canvas.Pt { x: here.x + std.f32.cos(a) * r * 2.1, y: here.y + std.f32.sin(a) * r * 2.1 }, std.num.min<f32>(r, 2.0), ink) }
+}
+
+/// Everybody, in the ink of their side; a line goes from each to whom they are at. Who stand in each other have a ring. The chosen
+/// one is white; pressing somebody chooses them.
+pub fn Above.everybody<M>(m: Above, mut v: ui.View<M>, e: vein.Env, key: str, all: Vec<life.watch.Seen>, inks: Vec<ui.Color>, chosen: Option<u64>, tap: fn(u64) -> M) {
+    v.stack(key, ui.Box { w: .Fixed(m.w), h: .Fixed(m.h) }) { mut v =>
+        v.canvas("ground", ui.Size { w: m.w, h: m.h }) { mut g, _t =>
+            m.grid(mut g)
+            let place: Map<u64, (f32, f32)> = Map.new()
+            for a in all { place.insert(a.who, (a.x, a.y)) }
+            for a in all {
+                let .Some(foe) = a.at else { continue }
+                let .Some((x, y)) = place.lookup(foe) else { continue }
+                let mine = chosen is .Some(who) && who == a.who
+                let (from, to) = (m.at(a.x, a.y), m.at(x, y))
+                if m.holds(from) && m.holds(to) { g.capsule(from, to, if mine { 2.0 } else { 1.0 }, if mine { ui.Color.from_rgb(0xffffffu32, 0.9) } else { ui.Color { a: 0.35, ..inks[std.num.min<u64>(a.side, inks.len() - 1u64)] } }) }
+            }
+            for (i, k, _) in life.watch.touching(all) { for n in [i, k] {
+                let here = m.at(all[n].x, all[n].y)
+                if m.holds(here) { g.circle(here, std.num.max<f32>(m.by * 0.28, 4.0), ui.Color.from_rgb(0xfb923cu32, 0.8)) }
+            } }
+            for a in all { m.body(mut g, a, if chosen is .Some(who) && who == a.who { ui.Color.from_rgb(0xffffffu32, 1.0) } else { inks[std.num.min<u64>(a.side, inks.len() - 1u64)] }) }
+        }
+        let size = std.num.max<f32>(m.by * 0.5, 12.0)
+        for a in all[0u64..std.num.min<u64>(all.len(), 300u64)] {
+            let here = m.at(a.x, a.y)
+            if !m.holds(here) { continue }
+            let pad = ui.Insets { left: std.num.max<f32>(here.x - size / 2.0, 0.0), top: std.num.max<f32>(here.y - size / 2.0, 0.0), right: 0.0, bottom: 0.0 }
+            v.col("at${a.who}", ui.Box { w: .Hug, h: .Hug, pad }) { mut v => vein.pressable(mut v, e, "one", "Number ${a.who}", ui.Box { w: .Fixed(size), h: .Fixed(size) }, tap(a.who)) { mut _v, _press => () } }
+        }
+    }
+}

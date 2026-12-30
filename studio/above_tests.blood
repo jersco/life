@@ -1,0 +1,10 @@
+namespace life.studio.above_tests
+
+test "everybody is on the picture, however far apart they are" {
+    for far in [0.0f32, 4.0, 60.0] {
+        let all = [life.watch.Seen { who: 1, x: 10.0, y: 10.0 }, life.watch.Seen { who: 2, x: 10.0 + far, y: 10.0 - far / 2.0 }]
+        let m = life.studio.Above.fits(all, 300.0, 200.0)
+        for a in all { assert m.holds(m.at(a.x, a.y)) }
+        assert m.by <= 300.0 / 9.0 + 0.01
+    }
+}

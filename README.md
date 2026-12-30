@@ -515,6 +515,15 @@ A movement can be judged by itself too, before anybody makes it in a game: `life
 a body are at `life.watch.moments(secs)` moments of it, and finds feet that slide or sink, limbs longer than they are, points that jump, and a
 round that does not close. In a model room, `room.faults` shows them beside the time, and pressing one shows the moment.
 
+`life.watch.touching(all)` says who stand in each other at one moment. `life.studio.Above` is the ground of that moment from straight above, for a
+page beside the game: everybody in the ink of their side and with the way they look, a line to whom they are at (`Seen.at`), a ring round who
+stand in each other, and a press on one chooses them:
+
+```blood
+let from = life.studio.Above.fits(all, 296.0, 260.0)        // so that all are in it
+from.everybody(mut v, e, "above", all, inks, s.chosen, { who => .Choose(who) })
+```
+
 ## A room to look at models in
 
 `life.studio` is a package of its own for the tool a game is made with: shelves of everything the game has, with a search, and one
