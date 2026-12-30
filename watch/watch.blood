@@ -28,6 +28,8 @@ pub struct Seen {
     pub inside: bool = false
     /// Whose number it is that they are at, to strike, carry or follow them, if that is known.
     pub at: Option<u64> = .None
+    /// Where what they strike at is, while they do.
+    pub aims: Option<(f32, f32)> = .None
     /// Which side they are of, and who has them in hand, for the one who looks at the faults.
     pub side: u64 = 0, pub hand: u64 = 0
 }
@@ -50,12 +52,14 @@ pub enum Wrong {
     Stuck
     /// Stands in somebody else.
     Overlaps
+    /// Strikes and looks elsewhere than at what the blow is for.
+    Astray
 }
-pub fn wrongs() -> [Wrong; 9] { [.Backwards, .ToAndFro, .Spins, .Jumps, .Snaps, .Blinks, .Waits, .Stuck, .Overlaps] }
+pub fn wrongs() -> [Wrong; 10] { [.Backwards, .ToAndFro, .Spins, .Jumps, .Snaps, .Blinks, .Waits, .Stuck, .Overlaps, .Astray] }
 pub fn Wrong.says(w: Wrong) -> str {
     match w {
         .Backwards => "goes backwards", .ToAndFro => "runs to and fro", .Spins => "spins", .Jumps => "jumps", .Snaps => "snaps round"
-        .Blinks => "is gone for a moment", .Waits => "stands idle", .Stuck => "is stuck", .Overlaps => "stands in another"
+        .Blinks => "is gone for a moment", .Waits => "stands idle", .Stuck => "is stuck", .Overlaps => "stands in another", .Astray => "strikes past it"
     }
 }
 
@@ -73,6 +77,8 @@ pub struct Limits {
     pub wait_secs: f32 = 2.0
     pub stuck_wants: f32 = 0.5, pub stuck_pace: f32 = 0.15, pub stuck_secs: f32 = 0.7
     pub near: f32 = 0.20, pub near_secs: f32 = 0.8
+    /// Radians from the way they look to what they strike at.
+    pub astray: f32 = 1.0, pub astray_secs: f32 = 0.3
 }
 
 /// One thing that was wrong: who, from when and for how long, how bad (tiles, radians or times, by what it is), and where.
@@ -92,7 +98,7 @@ priv struct Track {
     /// How they were seen before that.
     was: Seen
     trod: Vec<Trod> = []
-    lasts: [Lasting; 9] = [Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}]
+    lasts: [Lasting; 10] = [Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}]
     /// When they last turned about, and which way they went before.
     turns: Vec<f64> = [], went: Option<(f32, f32)> = .None
 }
@@ -114,7 +120,7 @@ priv fn far(dx: f32, dy: f32) -> f32 { std.f32.sqrt(dx * dx + dy * dy) }
 /// From one way to another, the shorter way round.
 priv fn turn(from: f32, to: f32) -> f32 { let t = (to - from) / 6.2831853; (t - std.f32.floor(t + 0.5)) * 6.2831853 }
 
-fn Limits.least(l: Limits, w: Wrong) -> f32 { match w { .Backwards => l.back_secs, .Waits => l.wait_secs, .Stuck => l.stuck_secs, .Overlaps => l.near_secs, _ => 0.0 } }
+fn Limits.least(l: Limits, w: Wrong) -> f32 { match w { .Backwards => l.back_secs, .Waits => l.wait_secs, .Stuck => l.stuck_secs, .Overlaps => l.near_secs, .Astray => l.astray_secs, _ => 0.0 } }
 
 /// Everybody as they are at `now`, in seconds.
 pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
@@ -191,7 +197,7 @@ priv fn Watch.closes(mut s: Watch, n: u64, wrong: Wrong) {
     if secs >= s.limits.least(wrong) { let t = s.tracks[n].seen; s.faults.push(Fault { wrong, who: t.who, side: t.side, from: l.since, secs, much: l.much, x: l.x, y: l.y }) }
     s.tracks[n].lasts[k] = Lasting {}
 }
-priv fn which(w: Wrong) -> u64 { let all = wrongs(); for k in 0u64..9u64 { if all[k] == w { return k } }; 0u64 }
+priv fn which(w: Wrong) -> u64 { let all = wrongs(); for k in 0..all.len() { if all[k] == w { return k } }; 0u64 }
 
 /// A tenth of a second on: how they went and turned lately.
 priv fn Watch.looks_at(mut s: Watch, n: u64, now: f64) {
@@ -211,6 +217,8 @@ priv fn Watch.looks_at(mut s: Watch, n: u64, now: f64) {
         s.lasts(n, .Backwards, now, one.gait != .Rolls && pace > s.limits.back_pace && along < -0.4, far(one.x - step.x, one.y - step.y))
         let turned = 0.0f32
         for k in 1..trod { turned += std.f32.abs(turn(s.tracks[n].trod[k - 1u64].way, s.tracks[n].trod[k].way)) }
+        let off = if one.aims is .Some((ax, ay)) { std.f32.abs(turn(way, std.f32.atan2(ay - one.y, ax - one.x))) } else { 0.0 }
+        s.lasts(n, .Astray, now, off > s.limits.astray, off)
         s.lasts(n, .Spins, now, trod > 10u64 && turned > s.limits.spin, turned)
     }
     s.lasts(n, .Waits, now, one.called && !one.busy && pace < 0.12, 1.0)
