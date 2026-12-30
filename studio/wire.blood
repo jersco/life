@@ -37,9 +37,9 @@ pub struct Made {
     pub facts: Vec<Fact> = []
 }
 
-/// Its name is the one it has under `assets/`, its bytes are in base64.
+/// Its name is the one it has under `assets/`, its bytes are in base64. A picture is fetched instead, from `at`.
 @derive(std.Json)
-pub struct File { pub name: str, pub bytes: str }
+pub struct File { pub name: str, pub bytes: str = "", pub at: str = "" }
 
 /// Something measured, and what it was in the game, if that is another.
 @derive(std.Json)

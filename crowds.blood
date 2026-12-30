@@ -16,6 +16,8 @@ pub struct Crowd {
     pub file: str
     /// Seen smaller than this, nobody makes them out and none is drawn. Of walkers all are drawn if one of their crowds is.
     pub least: f32 = 0.0
+    /// Its bytes, if they are to be others than the files have: the corners, the triangles and those of the shadow.
+    pub own: Option<(ui.Kept, ui.Kept, ui.Kept)> = .None
 }
 
 /// An empty pile of records for each of `n` crowds.
@@ -58,9 +60,12 @@ fn crowd_draws(mut draws: Vec<ui.Draw>, turn: Turn, crowds: Vec<life.Crowd>, fol
         let records = match turn { .First => folk.whole[k].clone(), .Faded => folk.faded[k].clone(), _ => folk.both(k) }
         if if written { turn == .Faded && !fades } else { records.len() == 0u64 } { continue }
         let file = crowds[k].file
-        let (shader, triangles) = if turn == .Shadows && crowds[k].shadow is .Some(own) { (life.copied(own), "$file.s.i") } else { (life.copied(crowds[k].shader), "$file.i") }
+        let shades = turn == .Shadows
+        let shader = if shades && crowds[k].shadow is .Some(own) { life.copied(own) } else { life.copied(crowds[k].shader) }
+        let vertices = if crowds[k].own is .Some(own) { own.0.clone() } else { ui.Kept.asset("$file.v") }
+        let indices = if crowds[k].own is .Some(own) { if shades { own.2.clone() } else { own.1.clone() } } else { ui.Kept.asset(if shades { "$file.s.i" } else { "$file.i" }) }
         at[k] = draws.len().to_u32()
-        draws.push(ui.Draw { shader, records: ui.Kept.of(records.view_of()), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset(triangles), numbers: life.own_numbers(numbers, true), written, cull_back: true, blend: turn != .First })
+        draws.push(ui.Draw { shader, records: ui.Kept.of(records.view_of()), vertices, indices, numbers: life.own_numbers(numbers, true), written, cull_back: true, blend: turn != .First })
     }
     at
 }

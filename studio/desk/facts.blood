@@ -1,11 +1,24 @@
+/// What is known of shapes as `life.craft` bakes them, `NAME.0.v` and `NAME.0.i` from near and so on.
 namespace life.studio.desk
 
-/// The facts of shapes as `life.craft` bakes them, `NAME.0.v` and `NAME.0.i` from near and so on; none of anything else.
-fn measured(files: Vec<(str, Vec<u8>)>, metres: f64) -> Vec<(str, str)> {
+/// The names under which files of these folders are shapes, each with the metres to a unit of theirs.
+priv fn shapes_among(files: Vec<(str, Vec<u8>)>, folders: Vec<(str, f64)>) -> Vec<(str, f64)> {
+    let out: Vec<(str, f64)> = []
+    for (name, _) in files { for (folder, metres) in folders { if name.starts_with("$folder/") && name.ends_with(".0.v") { out.push((name[0u64..name.len() - 4u64].clone(), metres)) } } }
+    out
+}
+
+priv fn bytes_of(files: Vec<(str, Vec<u8>)>, name: str) -> Vec<u8> {
+    for (n, bytes) in files { if n == name { return bytes.clone() } }
+    []
+}
+
+priv fn measured(files: Vec<(str, Vec<u8>)>, name: str, metres: f64) -> Vec<(str, str)> {
     let levels: Vec<life.craft.Measure> = []
-    for (name, v) in files {
-        if !name.ends_with(".v") { continue }
-        for (other, i) in files { if other == "${name[0u64..name.len() - 2u64]}.i" { if life.craft.Baked.read(v, i) is .Some(b) { levels.push(b.measure()) } } }
+    for k in 0..files.len() {
+        let v = bytes_of(files, "$name.$k.v")
+        if v.len() == 0u64 { break }
+        if life.craft.Baked.read(v, bytes_of(files, "$name.$k.i")) is .Some(b) { levels.push(b.measure()) }
     }
     if levels.len() == 0u64 { return [] }
     let near = levels[0u64]
@@ -16,9 +29,20 @@ fn measured(files: Vec<(str, Vec<u8>)>, metres: f64) -> Vec<(str, str)> {
 }
 priv fn tenth(x: f64) -> str { let n = std.f64.round(std.f64.abs(x) * 10.0).to_u64(); "${if x < 0.0 && n > 0u64 { "-" } else { "" }}${n / 10u64}.${n % 10u64}" }
 
-fn compared(now: Vec<(str, str)>, was: Vec<(str, str)>) -> Vec<life.studio.Fact> {
+/// The shapes among files made anew, beside those the game has under the same names. Of one shape everything is told, of several, each by
+/// its name, what differs.
+fn compared(ours: Vec<(str, Vec<u8>)>, games: Vec<(str, Vec<u8>)>, folders: Vec<(str, f64)>) -> Vec<life.studio.Fact> {
     let out: Vec<life.studio.Fact> = []
-    for i in 0..now.len() { out.push(life.studio.Fact { what: now[i].0.clone(), now: now[i].1.clone(), was: if i < was.len() && was[i].1 != now[i].1 { was[i].1.clone() } else { "" } }) }
+    let shapes = shapes_among(ours, folders)
+    for (name, metres) in shapes {
+        let one = shapes.len() == 1u64
+        if !one && bytes_of(ours, "$name.0.v") == bytes_of(games, "$name.0.v") { continue }
+        let (now, was) = (measured(ours, name, metres), measured(games, name, metres))
+        for i in 0..now.len() {
+            let differs = i < was.len() && was[i].1 != now[i].1
+            if one || differs { out.push(life.studio.Fact { what: if one { now[i].0.clone() } else { "${name[(name.find("/") ?? 0u64) + 1u64..name.len()]}: ${now[i].0}" }, now: now[i].1.clone(), was: if differs { was[i].1.clone() } else { "" } }) }
+        }
+    }
     out
 }
 
@@ -28,7 +52,7 @@ pub fn all_measured(folder: str, metres: f64) -> Vec<(str, Vec<(str, str)>)> nee
     for file in names_in(folder) {
         if !file.ends_with(".0.v") { continue }
         let name = file[0u64..file.len() - 4u64]
-        out.push((name.clone(), measured([("$name.0.v", std.sys.Fs.read("$folder/$name.0.v") ?? []), ("$name.0.i", std.sys.Fs.read("$folder/$name.0.i") ?? [])], metres)))
+        out.push((name.clone(), measured([("$name.0.v", std.sys.Fs.read("$folder/$name.0.v") ?? []), ("$name.0.i", std.sys.Fs.read("$folder/$name.0.i") ?? [])], name, metres)))
     }
     out
 }

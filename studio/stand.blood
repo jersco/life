@@ -7,12 +7,17 @@ pub struct Stand {
     pub packed: life.Packed
     pub models: Vec<life.Model> = []
     ground: life.Mesh
+    /// How many crowds and models the game has. After them come the same once more, in which what was made anew takes its place.
+    crowds: u64 = 0
+    figures: u64 = 0
 }
 
 /// What stands on it: shapes and people as the game puts them in a world, and figures.
 pub struct Set {
     pub world: life.World = life.World { wide: WIDE, high: HIGH }
     pub figures: Vec<life.Figure> = []
+    /// Whoever of its people stands here is of the crowds that were made anew.
+    pub changed: Option<(f32, f32)> = .None
 }
 
 /// `ground` is a mesh of yours with its pictures and the paint 0, which is laid all over the stand.
@@ -27,31 +32,52 @@ pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: 
     } }
     let on = life.Mesh { wide: WIDE, high: HIGH, ..ground }
     on.put(1u32, [life.Patch { points, triangles }])
-    Stand { sheet, packed, models, ground: on }
+    let (packed, models) = (packed, models)
+    let (crowds, figures) = (packed.walkers.len(), models.len())
+    for k in 0..crowds { let c = packed.walkers[k].clone(); packed.walkers.push(c) }
+    for k in 0..figures { let m = models[k].clone(); models.push(m) }
+    Stand { sheet, packed, models, ground: on, crowds, figures }
 }
 
-/// Shapes made anew, as files called `FILE.0.v`, `FILE.0.i` and so on from near to far: they stand beside those the game has. The answer
-/// is a cut to put each on the stand by.
-pub fn Stand.takes(mut s: Stand, files: Vec<File>) -> Vec<(str, life.Cut)> {
-    let out: Vec<(str, life.Cut)> = []
-    for f in files {
-        if !f.name.ends_with(".0.v") { continue }
-        let name = f.name[0u64..f.name.len() - 4u64]
-        let of: Vec<(ui.Kept, ui.Kept)> = []
-        for k in 0..files.len() {
-            if bytes_in(files, "$name.$k.v") is .Some(v) && bytes_in(files, "$name.$k.i") is .Some(i) { of.push((ui.Kept.of(v), ui.Kept.of(i))) } else { break }
-        }
-        out.push((name.clone(), s.packed.shapes.given(name, of)))
+/// Takes files made anew by the names they have under `assets/`: those of shapes, crowds and models find where they belong. The game's
+/// own stand beside them as they were. The answer is a cut for each shape among them, to put it on the stand by; a person is shown changed
+/// by `Set.changed`, a figure by `Stand.changed`.
+pub fn Stand.takes(mut s: Stand, files: Vec<File>) -> Vec<life.Cut> {
+    let out: Vec<life.Cut> = []
+    for (name, _, levels) in s.packed.shapes.listed() {
+        if name.starts_with("given/") || !files.any({ f => f.name.starts_with("$name.") }) { continue }
+        out.push(s.packed.shapes.given(name, [ (kept_of(files, "$name.$k.v"), kept_of(files, "$name.$k.i")) for k in 0..levels ]))
+    }
+    for k in 0..s.crowds {
+        let name = s.packed.walkers[k].file.clone()
+        let own = (kept_of(files, "$name.v"), kept_of(files, "$name.i"), kept_of(files, "$name.s.i"))
+        s.packed.walkers[s.crowds + k].own = if files.any({ f => f.name.starts_with("$name.") }) { .Some(own) } else { .None }
+    }
+    for k in 0..s.figures {
+        let m = s.models[k].clone()
+        if m.points.file != "" { m.points = kept_of(files, m.points.file); m.indices = kept_of(files, m.indices.file) }
+        for f in files { if f.at != "" && m.source == "asset:${f.name}" { m.source = f.at.clone() } }
+        s.models[s.figures + k] = m
     }
     out
 }
-priv fn bytes_in(files: Vec<File>, name: str) -> Option<Vec<u8>> {
-    for f in files { if f.name == name { return .Some(std.enc.base64_decode_vec(std.bytes.of_str(f.bytes).view_of(), .Standard) ?? []) } }
-    .None
+/// Which of `Stand.models` is `shape` of the game as it was made anew.
+pub fn Stand.changed(s: Stand, shape: u32) -> u32 { shape + s.figures.to_u32() }
+
+/// The bytes that came, or the file the game has.
+priv fn kept_of(files: Vec<File>, name: str) -> ui.Kept {
+    for f in files { if f.name == name { return ui.Kept.of(std.enc.base64_decode_vec(std.bytes.of_str(f.bytes).view_of(), .Standard) ?? []) } }
+    ui.Kept.asset(name)
 }
 
 /// Draws it. `put` adds the records of a person, as `life.land_with` wants it.
 pub fn Stand.land<Msg>(s: Stand, mut v: ui.View<Msg>, camera: ui.Zoom, move on: Set, move show: life.Show, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
     let bare = life.World { wide: WIDE, high: HIGH }
-    let _ = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, ..show }, s.models, put)
+    let (many, there) = (s.crowds, on.changed)
+    let _ = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, ..show }, s.models, { mut piles, who, scale =>
+        let own: Vec<Vec<u8>> = [ [] for _ in 0..many ]
+        put(mut own, who, scale)
+        let from = if there is .Some((x, y)) && who.x == x && who.y == y { many } else { 0u64 }
+        for k in 0..many { piles[from + k].append_copy(own[k]) }
+    })
 }

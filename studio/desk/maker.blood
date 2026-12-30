@@ -8,13 +8,15 @@ pub struct Maker {
     pub builds: Vec<str>
     pub program: str
     /// What the program is called with to make a thing; none for what it does not make. `OUT/` begins the names of folders it writes to,
-    /// which are named as those of `assets/`.
+    /// which are named as those of `assets/`; `OUT/.` is that folder itself.
     pub words: fn(str) -> Vec<str>
-    /// Metres to a unit of its shapes.
-    pub metres: f64 = 1.0
+    /// Folders of shapes as `life.craft` bakes them, which can be measured, with the metres to a unit of theirs.
+    pub measured: Vec<(str, f64)> = []
 }
 
-priv const OUT: str = "build/studio/made"
+priv fn is_picture(name: str) -> bool { name.ends_with(".webp") || name.ends_with(".png") }
+
+const OUT: str = "build/studio/made"
 
 /// Another number whenever a file of its source is another.
 pub fn Maker.state_of_source(m: Maker, root: str) -> u64 needs { std.sys.Fs } {
@@ -49,19 +51,22 @@ pub fn Maker.makes_it(m: Maker, root: str, name: str) -> (life.studio.Made, Vec<
     for f in folders { empties("$root/$OUT/$f") }
     out.wrong = runs(told)
     if out.wrong != "" { return (out, []) }
+    let files: Vec<life.studio.File> = []
     let ours: Vec<(str, Vec<u8>)> = []
     let games: Vec<(str, Vec<u8>)> = []
     for f in folders {
         for name in names_in("$root/$OUT/$f") {
             let (new, old) = (std.sys.Fs.read("$root/$OUT/$f/$name") ?? [], std.sys.Fs.read("$root/assets/$f/$name") ?? [])
-            if new != old { out.other = true }
-            ours.push(("$f/$name", new))
-            games.push(("$f/$name", old))
+            let name = if f == "." { name.clone() } else { "$f/$name" }
+            if new != old {
+                out.other = true
+                files.push(if is_picture(name) { life.studio.File { name: name.clone(), at: "http://127.0.0.1:${life.studio.PORT}/$name?${std.hash.crc32c(new)}" } } else { life.studio.File { name: name.clone(), bytes: std.enc.base64_str(new, .Standard) } })
+            }
+            ours.push((name.clone(), new))
+            games.push((name.clone(), old))
         }
     }
-    let files: Vec<life.studio.File> = []
-    if out.other { for (name, bytes) in ours { files.push(life.studio.File { name: name.clone(), bytes: std.enc.base64_str(bytes, .Standard) }) } }
-    out.facts = compared(measured(ours, m.metres), measured(games, m.metres))
+    out.facts = compared(ours, games, m.measured)
     out.ms = timer.elapsed_ns() / 1000000u64
     (out, files)
 }
@@ -92,9 +97,10 @@ priv fn runs(words: Vec<str>) -> str needs { std.sys.Process } {
     } catch { std.sys.IoError { kind, path } => "$path: ${kind.message()}" }
 }
 
+/// The files in it, not what is in folders of it.
 fn names_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
-    for f in std.sys.Fs.list(folder) ?? [] { out.push(f.name.clone()) }
+    for f in std.sys.Fs.list(folder) ?? [] { if f.name.contains(".") { out.push(f.name.clone()) } }
     out.sort()
     out
 }

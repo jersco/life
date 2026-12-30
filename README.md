@@ -538,12 +538,13 @@ life.studio.desk.lends(life.studio.desk.Desk {
     maker: .Some(life.studio.desk.Maker {
         source: ["art"], builds: ["blood", "build", "my.art.main", "-o", "build/art"], program: "build/art"
         words: { name => ["shape", "OUT/shapes", name.clone()] }     // OUT/shapes stands for assets/shapes
+        measured: [("shapes", 1.0)]                                  // and is measured, a unit being a metre
     })
 })?
 ```
 
 In the window send what `Room.on` and `Room.asks` give you down a web socket to `life.studio.PORT`, give what comes back to `Room.hears`,
-and the files that gives to `Stand.takes`. `life.studio.desk.all_measured` has the numbers of all shapes of a folder without a window,
+and the files that gives to `Stand.takes`: shapes, crowds and models find their place by their names, pictures come over the same port. `life.studio.desk.all_measured` has the numbers of all shapes of a folder without a window,
 and `life.craft.Baked.measure` those of one. The line itself, web sockets and the files of a page on one port, is `life.line`.
 
 ## Ways, ranks and turns

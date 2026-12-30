@@ -143,22 +143,23 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
 /// What the desk is to look after: ask it when the line to it opens, and when the room does.
 pub fn Room.asks(r: Room) -> Option<Ask> { if r.thing() is .Some(t) { .Some(.Stand(t.name.clone())) } else { .None } }
 
-/// Takes in what the desk says. The answer is the files of a thing that was made anew, all of them, for whoever draws it.
-pub fn Room.hears(mut r: Room, a: Answer) -> Vec<File> {
+/// Takes in what the desk says. The answer, when the thing on the stand was made anew, is for whoever draws it: those of its files that are
+/// others than the game has, or none if it is the same again.
+pub fn Room.hears(mut r: Room, a: Answer) -> Option<Vec<File>> {
     if a.note != "" { r.said = a.note.clone() }
     if a.file is .Some(f) { r.coming.push(f.clone()) }
-    let .Some(m) = a.made else { return [] }
+    let .Some(m) = a.made else { return .None }
     let files = r.coming.clone()
     r.coming = []
-    let .Some(t) = r.thing() else { return [] }
-    if m.thing != t.name { return [] }
+    let .Some(t) = r.thing() else { return .None }
+    if m.thing != t.name { return .None }
     let before = r.made is .Some(old) && old.other
     // What does not build leaves on the stand what was there.
-    if m.wrong != "" { r.made = .Some(if r.made is .Some(old) { Made { wrong: m.wrong.clone(), ..old.clone() } } else { m.clone() }); return [] }
+    if m.wrong != "" { r.made = .Some(if r.made is .Some(old) { Made { wrong: m.wrong.clone(), ..old.clone() } } else { m.clone() }); return .None }
     r.said = ""
     if m.other != before { let _ = r.on(.Seen(if m.other { .Both } else { .After })) }
     r.made = .Some(m.clone())
-    files
+    .Some(files)
 }
 
 /// Its time goes on to `time` of the engine's clock.
