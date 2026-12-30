@@ -506,6 +506,8 @@ What moves on a land is mostly one of a few things. They are small functions wit
   the staircase out of a way over squares, `life.rounded(way)` takes its corners in a curve.
 - **Those who follow** somebody who sets out anew: `life.follow_on(way, tail, was, far)` puts so much before the new way as they
   are long, along the way they came, so that a column turns as a snake does.
+- **Setting out:** `life.joins(lane, at, gone, pace, blocks)` is the way of somebody who stands anywhere when their column goes: they
+  join their lane ahead of them, at a brisk or an easy step, and never go back to where it begins.
 - **Ranks:** `life.rows` puts people into rows of `life.Place`s, `life.beside(at, looks, 0.0 - place.back, place.aside)` says where that is
   on the land; `life.in_rings` stands them all round something, `life.strewn` strews anything over a round place.
   `life.nearest_places(from, to, kinds)` says who goes to which place, so that nobody crosses another.

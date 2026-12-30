@@ -47,6 +47,24 @@ test "a place along a way is as far as one has walked, and down the picture coun
     assert at(life.beside((0.0, 0.0), (0.0, -0.5), 4.0, 6.0), 6.0, -2.0)
 }
 
+test "whoever sets out joins the column ahead of them, never behind, and not through a wall" {
+    let open = life.Blocks { left: -10i64, top: -10i64, wide: 40u64, solid: Vec.filled<bool>(1600u64, false), posts: [] }
+    let lane: Vec<(f32, f32, f32)> = [(0.0, 0.0, 0.0), (20.0, 0.0, 1.0)]
+    for x in [-3.0f32, 0.0, 2.0] {
+        let way = life.joins(lane, (x, 1.0), 0.0, 20.0, open)
+        let was = x
+        for (px, _, _) in way { assert px >= was; was = px }
+        assert way[0u64].0 == x && way[way.len() - 1u64].0 == 20.0
+        // Nobody runs for it.
+        let (dx, dy) = (way[1u64].0 - x, way[1u64].1 - 1.0)
+        assert std.f32.sqrt(dx * dx + dy * dy) <= way[1u64].2 * 20.0 * 1.31
+    }
+    // Shut from 5 to 6 on their side: they join before it or beyond it, by a line that is open.
+    let shut = life.Blocks { left: -10i64, top: -10i64, wide: 40u64, solid: Vec.from_fn<bool>(1600u64, { k => k % 40u64 == 15u64 && k / 40u64 >= 11u64 }), posts: [] }
+    let way = life.joins(lane, (3.0, 3.0), 0.0, 20.0, shut)
+    assert shut.clear(3.0, 3.0, way[1u64].0, way[1u64].1, 0.3) || way[0u64].1 == 0.0
+}
+
 test "those behind go on along the way the first came, and turn about where they are when sent back" {
     let was = life.Path.new([(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)])
     let on = life.follow_on([(150.0, 0.0), (150.0, 100.0)], 80.0, was, 150.0)
