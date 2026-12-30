@@ -39,6 +39,10 @@ struct Lit {
     grid: simd<f32, 4>
     /// For each of 12 by 12 patches the lamps that reach it, counted from 1, four to a number.
     near: [simd<f32, 4>; 144]
+    /// For each lamp how high over the ground it burns, four to one of these.
+    hangs: [simd<f32, 4>; 10]
+    /// How large all they light is seen, beside a land.
+    size: simd<f32, 4>
 }
 
 /// For what only asks for the hour: flames, and the shadows of broken pieces.
@@ -140,10 +144,6 @@ struct StageNumbers {
     /// Where the sun stands, and how wide a square of the shadows is, in meters.
     sun: simd<f32, 4>
 }
-
-/// For the fronts of rooms: how wide and high their sheet is, and its pixels to a point.
-@repr(C, nopad) @derive(life.Told, Copy)
-struct ForeNumbers { sheet: simd<f32, 4> }
 
 /// For figures, whose shaders are the app's: `life.Shine` says what the first three are. `mist` is the colour of the air and how
 /// thick it is at the feet: none so far.

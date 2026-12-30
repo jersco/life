@@ -519,11 +519,11 @@ let (x, y) = life.beside(road.at(LONG + gone), road.heads(LONG + gone, 12.0), 0.
 
 ## Under a roof
 
-`life.party` shows who is in some painted rooms. The rooms are pictures (`life.sprites`) under it; it takes figures, people
-of your crowds (`life.Guest`: where from and to, what they do and did before) and, for each room, what somebody may go
-behind (`life.Front` with a `life.Block` for each table, bench or barrel: its corners on the floor and how high it is).
-A block is painted once more from the room's own picture at its own depth, so people pass behind a table and sit at it, and
-nothing has to be drawn twice. `life.frame_with` moves everybody between two draws: say every quarter of a second where each
+`life.party` shows who is in some rooms. The rooms are shapes like the houses of a land, in `life.Shapes` of their own so that
+they are only read when somebody looks in; a `life.Setting` says where each stands (sprites whose cuts name them), which flames
+burn there and what light there is. With them come figures and people of your crowds (`life.Guest`: where from and to, what
+they do and did before). All of it shares one depth, so people pass behind a table and sit at it. Seen from close by, say how
+large all is (`life.Lamps.size`) and how high each lamp hangs (`life.Lamp.hangs`), and its light falls as in the land. `life.frame_with` moves everybody between two draws: say every quarter of a second where each
 of them will be a little later.
 
 ## What is drawn first

@@ -10,6 +10,6 @@ test "numbers are told in the order in which they are declared" {
     let out = life.told(life.GroundNumbers { hour: sky.hour(), art: none, looks: [look; 16], mixes: [none; 16], lit, cast: life.no_cast() })
     assert out.len() * 4u64 == std.mem.size_of<life.GroundNumbers>()
     assert out[0u64] == 1.0 && out[23u64] == 8.0 && out[28u64] == 9.0 && out[39u64] == 10.0 && out[40u64] == 9.0
-    // The last are how the shadows lie: four times four.
-    assert out[out.len() - 17u64] == 11.0
+    // After them come how high the lamps hang and how large they are seen, eleven times four, and how the shadows lie, four times four.
+    assert out[out.len() - 61u64] == 11.0
 }

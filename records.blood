@@ -192,21 +192,6 @@ struct ShadeRec {
     dark: [u8; 4]
 }
 
-/// What stands before somebody in a painted room, as `shader/fore.blood` has it: one face of it.
-@derive(Copy, life.Record)
-struct ForeRec {
-    /// two corners on the ground, from its place
-    near: simd<f32, 4>
-    /// two more; of an upright side the same two
-    far: simd<f32, 4>
-    /// how high each of the four is
-    lifts: simd<f32, 4>
-    /// the picture's place on the ground, and where that is in the sheet, in its pixels
-    place: simd<f32, 4>
-    /// unorm8
-    tint: [u8; 4]
-}
-
 /// A broken piece of something, as `shader/chunk.blood` has it.
 @derive(Copy, life.Record)
 struct ChunkRec {

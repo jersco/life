@@ -1,6 +1,6 @@
 /// A company under one roof: models (`Figure`), people of a crowd (`Crowd`), and what stands about in the room they are in,
-/// all hiding each other as they should. The room itself is a picture (`life.sprites`) under it; what of it somebody may
-/// go behind is given again as `Block`s. `life.frame_with` moves everybody between two draws.
+/// all hiding each other as they should. The rooms and what is in them are shapes (`Shapes`), and fires burn there.
+/// `life.frame_with` moves everybody between two draws.
 namespace life
 
 /// Somebody of a crowd on the way from where they are to where they will be `secs` later.
@@ -31,12 +31,25 @@ pub struct Guest {
     pub dim: f32 = 0.0
 }
 
-/// A thing in a painted room, upright on the foot `foot` (corner after corner, anticlockwise as the picture shows it, in the
-/// world's points from the place of the room's picture), from `low` to `high` points over the floor.
-pub struct Block { pub foot: Vec<(f32, f32)>, pub low: f32 = 0.0, pub high: f32 }
+/// Where a company is: rooms and things, sprites of `world` that stand for shapes, and cuts that are their cloth, as those of a land do;
+/// the flames in them; and what lies on their floors, flat sprites out of a sheet, under everybody's feet.
+pub struct Setting { pub world: life.World, pub flames: Vec<life.Flame> = [], pub light: life.Sky, pub lamps: life.Lamps, pub marks: Option<(life.Sheet, life.World)> = .None }
 
-/// What is before people in one room: the room's piece of the sheet, where that is put, how it is tinted, and its things.
-pub struct Front { pub cut: life.Cut, pub x: f32, pub y: f32, pub tint: ui.Color = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, pub blocks: Vec<life.Block> }
+/// Its shapes and their numbers, ready to be drawn.
+priv fn Setting.piles(s: life.Setting, shapes: life.Shapes) -> life.Piles {
+    let out = life.Piles.new(shapes)
+    let built: Vec<Stands> = []
+    for i in 0..s.world.sprites.len() {
+        match life.stands_for(shapes, s.world.sprites[i], i) {
+            .Shape(one) => built.push(one)
+            .Cloth => { let n = built.len(); if n > 0u64 { built[n - 1u64].own = s.world.sprites[i].tint } }
+            _ => {}
+        }
+    }
+    for one in built { out.put(shapes, s.world, one, 1.0, false) }
+    out.pair()
+    out
+}
 
 priv const PARTY: u32 = 0x59545250u32
 /// Before the crowds: whose note it is, how many draws come before the figures', how long the figures' note is, how many
@@ -80,42 +93,15 @@ priv fn seated(note: [u8], first: u64, many: u64, crowds: u64, since: f32, put: 
     piles
 }
 
-/// The faces of a block that are seen: its sides that look to the viewer, and its top.
-priv fn Block.faces(b: life.Block, f: life.Front, mut out: Vec<u8>) {
-    let n = b.foot.len()
-    if n < 3u64 { return }
-    for i in 0..n {
-        let (ax, ay) = b.foot[i]
-        let (bx, by) = b.foot[(i + 1u64) % n]
-        // Anticlockwise on the screen: a side goes to the right where it is on this side of the block.
-        if bx > ax + 0.01 { f.face(mut out, [ax, ay, bx, by, bx, by, ax, ay], [b.low, b.low, b.high, b.high]) }
-    }
-    let i = 1u64
-    while i + 1u64 < n {
-        let ((ax, ay), (bx, by), (cx, cy)) = (b.foot[0u64], b.foot[i], b.foot[i + 1u64])
-        let (dx, dy) = if i + 2u64 < n { b.foot[i + 2u64] } else { (cx, cy) }
-        f.face(mut out, [ax, ay, bx, by, cx, cy, dx, dy], [b.high, b.high, b.high, b.high])
-        i += 2u64
-    }
-}
-
-/// One face, its corners one after the other round it.
-priv fn Front.face(f: life.Front, mut out: Vec<u8>, p: [f32; 8], l: [f32; 4]) {
-    life.Record.put(life.ForeRec { near: life.four(p[0u64], p[1u64], p[2u64], p[3u64]), far: life.four(p[4u64], p[5u64], p[6u64], p[7u64]), lifts: life.four(l[0u64], l[1u64], l[2u64], l[3u64]), place: life.four(f.x, f.y, f.cut.x.to_f32() + f.cut.foot_x.to_f32(), f.cut.y.to_f32() + f.cut.foot_y.to_f32()), tint: life.color8(f.tint) }, mut out)
-}
-
-/// A box that shows who is in some painted rooms, in a world `wide` by `high` under `camera`: `figures` whose shapes are
-/// `shapes`, `guests` whom `put` puts on the piles of `crowds` as in `life.land_with`, and `fronts` cut from `sheet`, which
-/// hide who is behind them. `light` and `lamps` are for the guests, `shine` for the figures. It takes no taps.
-pub fn party<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, figures: Vec<life.Figure>, crowds: Vec<life.Crowd>, guests: Vec<life.Guest>, sheet: life.Sheet, fronts: Vec<life.Front>
-    wide: f32, high: f32, camera: ui.Zoom, shine: life.Shine, light: life.Sky, lamps: life.Lamps, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
+/// A box that shows a setting and who is on it, whose rooms are among `rooms`, under `camera`: `figures` whose shapes are `shapes`, lit by
+/// `shine`, and `guests` whom `put` puts on the piles of `crowds` as in `life.land_with`. `tilted` says that `camera` is a land's
+/// (`life.eye`). A tap says where the ground was touched, as if nothing stood on it.
+pub fn party<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Model>, figures: Vec<life.Figure>, crowds: Vec<life.Crowd>, guests: Vec<life.Guest>, rooms: life.Shapes, setting: life.Setting
+    camera: ui.Zoom, shine: life.Shine, tilted: bool, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> Option<life.Tap> {
     let draws: Vec<ui.Draw> = []
-    let faces: Vec<u8> = []
-    for f in fronts { for one in f.blocks { one.faces(f, mut faces) } }
-    if faces.len() > 0u64 {
-        draws.push(ui.Draw { shader: life.fore_shader(), records: ui.Kept.of(faces.view_of()), textures: [ui.Texture { source: sheet.source.clone(), wide: sheet.wide, high: sheet.high }]
-            numbers: life.told(life.ForeNumbers { sheet: life.four(sheet.wide.to_f32(), sheet.high.to_f32(), 1.0 / sheet.px, 0.0) }) })
-    }
+    let piles = setting.piles(rooms)
+    let land = life.land_numbers(life.Sheet { source: "", wide: 1u32, high: 1u32, px: 1.0 }, setting.light, setting.lamps, [], 1.0)
+    life.shape_draws(mut draws, rooms, piles, rooms.numbers(land, 1.0), false)
     let cast = life.note_of_figures(figures, shapes.len())
     for i in 0..shapes.len() { cast.push(if shapes[i].faded is .Some(_) { 1u8 } else { 0u8 }) }
     while cast.len() % 4u64 != 0u64 { cast.push(0u8) }
@@ -125,18 +111,28 @@ pub fn party<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, shapes: Vec<life.Mod
     for g in guests { for x in g.words() { list.push_u32_le(x) } }
     let folk = life.Folk.of(crowds.len())
     folk.whole = life.seated(list.view_of(), 0u64, guests.len(), crowds.len(), 0.0, put)
-    let numbers = life.told(life.land_numbers(sheet, light, lamps, [], 1.0))
+    let numbers = life.told(land)
     let before = draws.len()
     let bodies = life.crowd_draws(mut draws, .First, crowds, folk, false, false, numbers)
     let shadows = life.crowd_draws(mut draws, .Shadows, crowds, folk, false, false, numbers)
     for i in before..draws.len() { draws[i].written = true }
+    if setting.marks is .Some((sheet, lie)) {
+        let (flats, _, _, _) = life.records_of(sheet, lie)
+        if flats.len() > 0u64 { draws.push(ui.Draw { sheer: true, ..life.sprite_draw(sheet, ui.Kept.of(flats.view_of()), life.told(life.land_numbers(sheet, life.Sky {}, life.Lamps {}, [], 1.0)), false) }) }
+    }
+    // What is not all there yet, over what is.
+    life.faded_draws(mut draws, rooms, piles, rooms.numbers(land, 1.0))
+    if setting.flames.len() > 0u64 { draws.push(life.flames_draw(setting.flames, setting.light)) }
     let note: Vec<u8> = []
     for x in [PARTY, first.to_u32(), cast.len().to_u32(), guests.len().to_u32(), crowds.len().to_u32()] { note.push_u32_le(x) }
     for x in bodies { note.push_u32_le(x) }
     for x in shadows { note.push_u32_le(x) }
     note.append_copy(list)
     note.append_copy(cast)
-    let _ = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high: high * life.DEEP, moving: 60u32, taps: false, depth: true, note })
+    let (wide, high) = (setting.world.wide, if tilted { setting.world.high * life.DEEP } else { setting.world.high })
+    let said = ui.View.door(mut v, key, b, ui.Door { draws: move draws, camera: .Some(camera), wide, high, moving: 60u32, depth: true, note })
+    let .Some(t) = said.tap else { return .None }
+    .Some(life.Tap { x: t.x, y: if tilted { t.y / life.DEEP } else { t.y }, time: t.time, turn: camera.turn.x, mods: t.mods })
 }
 
 /// Moves the company of door `i`; false if that is something else.

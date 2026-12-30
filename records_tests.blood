@@ -11,8 +11,6 @@ test "each record lies as its shader reads it" {
     assert life.Record.layout(chunk) == life.record_read(life.chunks_shade_shader())
     let plate: Option<life.PlateRec> = .None
     assert life.Record.layout(plate) == life.record_read(life.air_shader()) && life.record_size(plate) == life.air_shader().record.to_u64()
-    let fore: Option<life.ForeRec> = .None
-    assert life.Record.layout(fore) == life.record_read(life.fore_shader()) && life.record_size(fore) == life.fore_shader().record.to_u64()
     let shade: Option<life.ShadeRec> = .None
     assert life.Record.layout(shade) == life.record_read(life.shade_shader()) && life.record_size(shade) == life.shade_shader().record.to_u64()
     let solid: Option<life.SolidRec> = .None

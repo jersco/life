@@ -2,8 +2,6 @@ namespace life.shader
 
 /// The lamps of a land.
 /// The shader says with `lamps_now()` how dark it is, 0 to 1, and how many of `numbers.lit.lamps` are lit.
-/// points over the ground that a flame burns
-pub const LAMP_HANGS: f32 = 22.0
 /// square points: how far the hot middle of its light goes
 pub const LAMP_CORE: f32 = 700.0
 /// how strong it is in that middle
@@ -78,6 +76,9 @@ pub fn along(p: simd<f32, 2>) -> simd<f32, 2> { bgpu.v2(bgpu.px(p) + 2.0 * bgpu.
 /// How dark it is for lamps: they are seen to burn from early dusk on.
 pub fn lamps_lit(dusk: simd<f32, 2>) -> f32 { bgpu.px(dusk).sqrt() }
 
+/// How high over the ground the lamp numbered `i` burns, in points of a land.
+fn lamp_hangs(i: i32, lit: life.Lit) -> f32 { bgpu.lane4(lit.hangs[(i / 4).to_u64()], (i % 4).to_u32()) }
+
 /// How much of the lamp numbered `i` at `there` reaches `here`, past what stands about it (`numbers.lit.stands`, `numbers.lit.hides`):
 /// a shadow is sharp at the foot of what throws it and softer the farther it falls. High up walls stand over it.
 pub fn unhidden(i: i32, here: simd<f32, 2>, there: simd<f32, 2>, high: f32, hour: life.Hour, lit: life.Lit) -> f32 {
@@ -86,7 +87,7 @@ pub fn unhidden(i: i32, here: simd<f32, 2>, there: simd<f32, 2>, high: f32, hour
     // The cheap way asks at corners, which are too far apart for the edge of a shadow.
     if bits == 0 || bgpu.w(hour.mood) <= 0.5 { return 1.0 }
     let way = there - here
-    let long = bgpu.len2(way)
+    let long = bgpu.len2(way) / bgpu.x(lit.size)
     let by = bgpu.v2(bgpu.select_f32(bgpu.px(way), 0.01, bgpu.px(way).abs() < 0.01), bgpu.select_f32(bgpu.py(way), 0.01, bgpu.py(way).abs() < 0.01))
     let open: f32 = 1.0
     for k in 0u32..24 {
@@ -100,7 +101,7 @@ pub fn unhidden(i: i32, here: simd<f32, 2>, there: simd<f32, 2>, high: f32, hour
         let goes = bgpu.px(one).max(bgpu.px(two)).min(bgpu.py(one).max(bgpu.py(two))).min(1.0)
         open *= 1.0 - bgpu.smoothstep(0.0, 9.0 + 0.45 * comes * long, (goes - comes) * long)
     }
-    bgpu.mix(open, 1.0, bgpu.smoothstep(26.0, 60.0, high))
+    bgpu.mix(open, 1.0, bgpu.smoothstep(26.0, 60.0, high / bgpu.x(lit.size)))
 }
 
 /// What the lamps throw on a place `high` points over the ground at `p` that faces along `n`; `narrow` is how small the
@@ -112,6 +113,7 @@ pub fn lamps_on(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, smooth_: bgpu.Vec3, na
     let near = lamps_near(p, lit)
     let here = along(p)
     let eye = to_eye(door)
+    let small = 1.0 / bgpu.x(lit.size)
     for k in 0i32..16 {
         let i = lamp_near(near, k)
         if i < 0 { break }
@@ -120,12 +122,12 @@ pub fn lamps_on(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, smooth_: bgpu.Vec3, na
         let r = bgpu.dot2(d, d) / (bgpu.z(l) * bgpu.z(l))
         if r >= 1.0 || bgpu.w(l) <= 0.0 { continue }
         let f = 1.0 - r
-        let most = f * f * bgpu.w(l) * LAMP_CORE / (LAMP_CORE + bgpu.dot2(d, d)) - LAMP_LEAST
+        let most = f * f * bgpu.w(l) * LAMP_CORE / (LAMP_CORE + bgpu.dot2(d, d) * small * small) - LAMP_LEAST
         if most <= 0.0 { continue }
         // The flame sways, and all shadows with it; as it does, it burns brighter and lower.
         let sways = bgpu.sin2(bgpu.v2(door.time * 5.3 + bgpu.x(l), door.time * 2.9 + bgpu.y(l)))
-        let there = along(bgpu.xy(l)) + sways * 1.1
-        let way = bgpu.v3p(there - here, LAMP_HANGS - high * 1.1547)
+        let there = along(bgpu.xy(l)) + sways * 1.1 * bgpu.x(lit.size)
+        let way = bgpu.v3p((there - here) * small, lamp_hangs(i, lit) - high * small * 1.1547)
         let far = way.dot(way)
         let toward = way.over((far + 0.01).sqrt())
         let square = (n.dot(toward) + 0.10) / 1.10
@@ -149,15 +151,16 @@ pub fn lamps_lightly(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, lit: life.Lit, du
     let near = lamps_near(p, lit)
     if bgpu.x(near) <= 0.0 { return bgpu.v3s(0.0) }
     let here = along(p)
-    let up = LAMP_HANGS - high * 1.1547
+    let small = 1.0 / bgpu.x(lit.size)
     let sum = bgpu.v3s(0.0)
     for k in 0i32..16 {
         let i = lamp_near(near, k)
         if i < 0 { break }
         let l = lamp_at(i, lit, door)
-        let way = bgpu.v3p(along(bgpu.xy(l)) - here, up)
+        let up = lamp_hangs(i, lit) - high * small * 1.1547
+        let way = bgpu.v3p((along(bgpu.xy(l)) - here) * small, up)
         let far = way.dot(way)
-        let f = 1.0 - (far - up * up) / (bgpu.z(l) * bgpu.z(l))
+        let f = 1.0 - (far - up * up) / (bgpu.z(l) * bgpu.z(l) * small * small)
         if f <= 0.0 { continue }
         let near_ = LAMP_CORE / (LAMP_CORE + far)
         let much = f * f * near_ * bgpu.w(l) - LAMP_LEAST
@@ -191,7 +194,7 @@ pub fn lamps_from(p: simd<f32, 2>, lit: life.Lit, dusk: simd<f32, 2>, door: bgpu
         let far = bgpu.dot2(d, d)
         let r = far / (bgpu.z(l) * bgpu.z(l))
         if r >= 1.0 { continue }
-        let much = (1.0 - r) * (1.0 - r) * LAMP_CORE / (LAMP_CORE + far) * bgpu.w(l)
+        let much = (1.0 - r) * (1.0 - r) * LAMP_CORE / (LAMP_CORE + far / (bgpu.x(lit.size) * bgpu.x(lit.size))) * bgpu.w(l)
         way = way + d / (far + 1.0).sqrt() * much * much
         sum += much
     }

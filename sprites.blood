@@ -163,6 +163,8 @@ pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32), 
 /// A light on the ground at `x`, `y`: how far it reaches, in the world's points, and how strong it is, about 1.
 @derive(Copy)
 pub struct Lamp { pub x: f32, pub y: f32, pub reach: f32, pub strong: f32 = 1.0, pub lift: f32 = 0.0
+    /// How high over the ground it burns, for a land seen as large as `Lamps.size` 1.
+    pub hangs: f32 = 22.0
     /// Somebody carries it: how far it goes in a second, from when on the engine's clock, and for how long at most. Only
     /// the first eight lamps of a world are carried. One that is `thrown` flares up when the time is over, and goes out.
     pub goes_x: f32 = 0.0, pub goes_y: f32 = 0.0, pub from: f64 = 0.0, pub secs: f32 = 0.0, pub thrown: bool = false
@@ -180,6 +182,8 @@ pub struct Lamps {
     pub night: f32 = 0.0
     /// What throws shadows in their light under a `Sky.mood`: the first 24, so give those nearest to the eye.
     pub bulks: Vec<life.Bulk> = []
+    /// How large all is that they light, beside a land where somebody is 19 points tall: 3 for a room seen from close by.
+    pub size: f32 = 1.0
 }
 
 /// As many as `shader/sprites.blood` and `shader/surface.blood` have room for.
@@ -254,8 +258,10 @@ fn Lamps.lit(lamps: life.Lamps) -> life.Lit {
     let n = std.num.min<u64>(lamps.all.len(), LAMPS)
     let sides: Vec<[f32; 4]> = [lamps.bulks[k].sides() for k in 0..std.num.min<u64>(lamps.bulks.len(), BULKS)]
     let hidden: Vec<f32> = [if i < n { hidden_by(lamps.all[i], sides).to_f32() } else { 0.0f32 } for i in 0..LAMPS]
-    let out = life.Lit { lamps: [life.four(0.0, 0.0, 1.0, 0.0); 40], stands: [none; 24], hides: [none; 10], carried: [none; 8], grid: none, near: [none; 144] }
+    let out = life.Lit { lamps: [life.four(0.0, 0.0, 1.0, 0.0); 40], stands: [none; 24], hides: [none; 10], carried: [none; 8], grid: none, near: [none; 144], hangs: [none; 10], size: life.four(lamps.size, 0.0, 0.0, 0.0) }
     for i in 0..n { let l = lamps.all[i]; out.lamps[i] = life.four(l.x, l.y, l.reach, l.strong) }
+    let high: Vec<f32> = [if i < n { lamps.all[i].hangs } else { 22.0f32 } for i in 0..LAMPS]
+    for k in 0..LAMPS / 4u64 { out.hangs[k] = life.four(high[4u64 * k], high[4u64 * k + 1u64], high[4u64 * k + 2u64], high[4u64 * k + 3u64]) }
     for k in 0..sides.len() { out.stands[k] = std.simd.f32x4.from_array(sides[k]) }
     for k in 0..LAMPS / 4u64 { out.hides[k] = life.four(hidden[4u64 * k], hidden[4u64 * k + 1u64], hidden[4u64 * k + 2u64], hidden[4u64 * k + 3u64]) }
     for i in 0..std.num.min<u64>(n, CARRIED) {

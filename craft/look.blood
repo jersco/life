@@ -73,11 +73,12 @@ fn Look.draw(mut l: Look, a: [f32; 3], b: [f32; 3], c: [f32; 3], who: u32) {
     }
 }
 
-/// The most pixels each face fills for an eye that goes round, half as high as it is far, from `sides` sides.
-pub fn shown(places: [simd<f64, 4>], tris: [[u32; 3]], sides: i64 = 32, fine: f64 = 72.0) -> Vec<u32> {
+/// The most pixels each face fills for an eye that goes round, half as high as it is far, from `sides` sides: the first is `first` of a side on from
+/// where the eye looks down x, so one side and an eighth is a land that is never turned.
+pub fn shown(places: [simd<f64, 4>], tris: [[u32; 3]], sides: i64 = 32, fine: f64 = 72.0, first: f64 = 0.37) -> Vec<u32> {
     let most: Vec<u32> = Vec.filled(tris.len(), 0u32)
     for k in 0..sides {
-        let a = 2.0 * PI * (k.to_f64() + 0.37) / sides.to_f64()
+        let a = 2.0 * PI * (k.to_f64() + first) / sides.to_f64()
         let l = Look.from(v(a.cos() * 0.8660254, 0.5, a.sin() * 0.8660254), places, tris, fine)
         let now: Vec<u32> = Vec.filled(tris.len(), 0u32)
         for w in l.who { if w != NOBODY { now[w.to_u64()] += 1u32 } }
