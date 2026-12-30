@@ -1,0 +1,58 @@
+/// A picture as WebP: colour the lossy way, what shows through (or what else the fourth number means) without a loss.
+namespace life.craft
+
+/// A picture point by point: red, green, blue and the fourth, a byte each.
+pub struct Picture { w: u64, h: u64, points: Vec<u8> }
+
+pub struct WebpOptions {
+    /// 0 to 100, of the colours.
+    quality: f64 = 82.0
+    /// The fourth number is kept in steps of this, counted from 128 so that a flat height stays flat.
+    step: i64 = 1
+}
+
+priv fn chunk(mut out: Vec<u8>, name: str, what: [u8]) {
+    for b in std.bytes.of_str(name) { out.push(b) }
+    out.push_u32_le(what.len().to_u32())
+    for b in what { out.push(b) }
+    if what.len() % 2u64 == 1u64 { out.push(0u8) }
+}
+priv fn push_24(mut out: Vec<u8>, x: u64) { out.push((x % 256u64).to_u8()); out.push(((x >> 8u64) % 256u64).to_u8()); out.push((x >> 16u64).to_u8()) }
+
+pub fn Picture.webp(p: Picture, o: WebpOptions = WebpOptions {}) -> Vec<u8> fails { image.Error } {
+    let body: Vec<u8> = []
+    let many = p.w * p.h
+    let shows = false
+    for i in 0u64..many { if p.points[i * 4u64 + 3u64] != 255u8 { shows = true; break } }
+    if shows {
+        let near: Vec<i64> = Vec.from_fn(many, { i =>
+            let a = p.points[i * 4u64 + 3u64].to_i64() - 128i64
+            byte((if a < 0i64 { 0i64 - (o.step / 2i64 - a) / o.step } else { (a + o.step / 2i64) / o.step }) * o.step + 128i64)
+        })
+        // Kept is how far each is from what its neighbours to the left and above lead one to think.
+        let grey: Vec<u8> = Vec.with_capacity(many * 4u64)
+        for i in 0u64..many {
+            let (x, y) = (i % p.w, i / p.w)
+            let left = if x > 0u64 { near[i - 1u64] } else { 0i64 }
+            let above = if y > 0u64 { near[i - p.w] } else { 0i64 }
+            let guess = if y == 0u64 { left } else if x == 0u64 { above } else { byte(left + above - near[i - p.w - 1u64]) }
+            grey.push(0u8); grey.push(((near[i] - guess + 256i64) % 256i64).to_u8()); grey.push(0u8); grey.push(255u8)
+        }
+        let whole = image.webp_encode(image.Image { w: p.w.to_u32(), h: p.h.to_u32(), pixels: grey })?
+        // The bare stream: after the file's head, the part's head and its first five bytes, which tell the size again.
+        let bare: Vec<u8> = [13u8]
+        for b in whole.view_of()[25u64..20u64 + std.bytes.load_u32_le(whole.view_of(), 16u64).to_u64()] { bare.push(b) }
+        let head: Vec<u8> = [16u8, 0u8, 0u8, 0u8]
+        push_24(mut head, p.w - 1u64)
+        push_24(mut head, p.h - 1u64)
+        chunk(mut body, "VP8X", head.view_of())
+        chunk(mut body, "ALPH", bare.view_of())
+    }
+    chunk(mut body, "VP8 ", vp8_frame(p.points.view_of(), p.w, p.h, o.quality).view_of())
+    let out: Vec<u8> = []
+    for b in std.bytes.of_str("RIFF") { out.push(b) }
+    out.push_u32_le((body.len() + 4u64).to_u32())
+    for b in std.bytes.of_str("WEBP") { out.push(b) }
+    for b in body { out.push(b) }
+    out
+}

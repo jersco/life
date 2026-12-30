@@ -2,7 +2,7 @@
 /// clock, file or network: who calls it writes down what it makes.
 Package {
     name: "life.craft"
-    version: "0.8.0"
+    version: "0.9.0"
     caps: []
-    deps: []
+    deps: [Dep { name: "image", source: .Blood }]
 }

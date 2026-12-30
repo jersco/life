@@ -609,7 +609,8 @@ MIT licence.
 
 ## The workshop: `life.craft`
 
-A package of its own, for tools and not for the running game: shapes made by code, in plain Blood. It needs nothing.
+A package of its own, for tools and not for the running game: shapes and pictures made by code, in plain Blood. It needs
+only Blood's own `image`.
 
     let m = life.craft.Shape {}
     m.lathe("planks", v(0.0, 0.0, 0.0), [(0.08, 0.0), (0.1, 0.05), (0.08, 0.18)], sides: 12)
@@ -618,3 +619,16 @@ A package of its own, for tools and not for the running game: shapes made by cod
 
 A `Shape` is a list of parts, one for each stuff. Boxes, beams, lathes, balls, limbs, rocks and cards are added to it;
 `life.craft.dice([seed])` throws the same numbers for ever, so that a shape made again is the same shape.
+
+Pictures are painted point by point, as light, with a height for every point:
+
+    let p = life.craft.Paint.each(1024, 7, { seed, u, v =>
+        let c = life.craft.cloud(seed, u, v, 9, 9, 4)
+        (c, life.craft.hue(0.4, 0.38, 0.35).mul(0.6 + 0.8 * c))
+    })
+    p.settled(1.0)                                  // hollows darker, worn edges paler
+    picture.lay(p.shrunk(256), 0, 0, 1.0)     // height goes into the fourth number, around 128
+    let bytes = picture.webp(WebpOptions { quality: 82.0, step: 12 })?
+
+`cloud`, `chance` and `strewn` repeat over the square, so that what is made of them has no seam. `Picture.webp` writes colour the
+lossy way, as small as the usual tools do at the same quality, and the fourth number exactly, in steps of `step`.

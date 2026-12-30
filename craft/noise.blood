@@ -1,0 +1,64 @@
+/// Seeded noise over a square that repeats without a seam. The hash and the smooth noise are Bloodshot's (MIT License,
+/// Copyright (c) 2026 Anomaly), so that what is painted here and there comes out alike.
+namespace life.craft
+
+@inline @overflow(wrap)
+priv fn stirred(seed: u32, a: i32, b: i32) -> u32 {
+    let h = seed ^ (a.to_u32().wrapping_mul(2654435761u32).wrapping_add(b.to_u32().wrapping_mul(2246822519u32)))
+    let s = h.wrapping_mul(747796405u32).wrapping_add(2891336453u32)
+    let m = ((s >> ((s >> 28u32) + 4u32)) ^ s).wrapping_mul(277803737u32)
+    (m >> 22u32) ^ m
+}
+/// 0 to 1, always the same for the same three numbers.
+@inline pub fn chance(seed: u32, a: u64, b: u64) -> f32 { (stirred(seed, a.to_i32(), b.to_i32()) >> 8u32).to_f32() * 0.000000059604644775390625f32 }
+
+@inline priv fn within(x: f32) -> f64 { let d = x.to_f64(); d - d.floor() }
+@inline priv fn softly(t: f32) -> f32 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+
+/// One layer of noise, 0 to 1, `px` by `py` waves over the square.
+pub fn wave_noise(seed: u32, u: f32, v: f32, px: u32, py: u32) -> f32 {
+    let (sx, sy) = (within(u) * px.to_f64(), within(v) * py.to_f64())
+    let (fx, fy) = (sx.floor(), sy.floor())
+    let (x0, y0) = (fx.to_u32() % px, fy.to_u32() % py)
+    let (x1, y1) = (if x0 + 1u32 == px { 0u32 } else { x0 + 1u32 }, if y0 + 1u32 == py { 0u32 } else { y0 + 1u32 })
+    let (ux, uy) = (softly((sx - fx).to_f32()), softly((sy - fy).to_f32()))
+    let a = chance(seed, x0.to_u64(), y0.to_u64())
+    let b = chance(seed, x1.to_u64(), y0.to_u64())
+    let c = chance(seed, x0.to_u64(), y1.to_u64())
+    let d = chance(seed, x1.to_u64(), y1.to_u64())
+    let top = a + (b - a) * ux
+    top + (c + (d - c) * ux - top) * uy
+}
+/// Layers of it, each twice as fine as the one before and `gain` as strong.
+pub fn cloud(seed: u32, u: f32, v: f32, px: u32, py: u32, octaves: u32, gain: f32 = 0.55) -> f32 {
+    let (sum, weight, amp) = (0.0f32, 0.0f32, 1.0f32)
+    let (x, y) = (px, py)
+    for o in 0u32..octaves {
+        sum += amp * wave_noise(seed ^ o.wrapping_mul(2654435761u32), u, v, x, y)
+        weight += amp
+        x *= 2u32; y *= 2u32
+        amp *= gain
+    }
+    (sum / weight).clamp(0.0, 1.0)
+}
+
+/// The two nearest of the points strewn over the square, `across` by `down` of them: the distance of the first, how much
+/// farther the second is, and which one the first is.
+pub fn strewn(seed: u32, u: f32, v: f32, across: u32, down: u32) -> (f32, f32, u64) {
+    let (w, h) = (across.to_i32(), down.to_i32())
+    let (sx, sy) = (within(u).to_f32() * across.to_f32(), within(v).to_f32() * down.to_f32())
+    let (ix, iy) = (sx.floor().to_i32(), sy.floor().to_i32())
+    let (first, second, which) = (9.0f32, 9.0f32, 0u64)
+    for j in 0i32 - 2i32..=2i32 {
+        for i in 0i32 - 2i32..=2i32 {
+            let (cx, cy) = ((ix + i + 2i32 * w) % w, (iy + j + 2i32 * h) % h)
+            let key = (cy * w + cx).to_u64()
+            let dx = (ix + i).to_f32() + 0.5 + 0.78 * (chance(seed, key, 1u64) - 0.5) - sx
+            let dy = (iy + j).to_f32() + 0.5 + 0.78 * (chance(seed, key, 2u64) - 0.5) - sy
+            // Some are larger than others.
+            let d = (dx * dx + dy * dy).sqrt() - 0.30 * chance(seed, key, 3u64)
+            if d < first { second = first; first = d; which = key } else if d < second { second = d }
+        }
+    }
+    (first, second - first, which)
+}

@@ -1,0 +1,700 @@
+/// Pictures made small the lossy way: one key frame of VP8, as WebP holds it. Every block is told ahead from its
+/// neighbours in each way the format knows, and the way that costs least for what it loses is written.
+namespace life.craft
+
+const VP8_ORDER: [u64; 16] = [0u64, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15]
+const VP8_BAND: [u64; 17] = [0u64, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0]
+const VP8_CAT1: [u32; 1] = [159u32]
+const VP8_CAT2: [u32; 2] = [165u32, 145]
+const VP8_CAT3: [u32; 3] = [173u32, 148, 140]
+const VP8_CAT4: [u32; 4] = [176u32, 155, 140, 135]
+const VP8_CAT5: [u32; 5] = [180u32, 157, 141, 134, 130]
+const VP8_CAT6: [u32; 11] = [254u32, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129]
+
+/// Writes yes and no by how likely each is.
+priv struct Odds { out: Vec<u8>, range: u64 = 255u64, low: u64 = 0u64, left: u64 = 24u64 }
+priv fn Odds.carry(mut o: Odds) {
+    let i = o.out.len()
+    while i > 0u64 {
+        i -= 1u64
+        if o.out[i] == 255u8 { o.out[i] = 0u8 } else { o.out[i] = o.out[i] + 1u8; return }
+    }
+}
+priv fn Odds.bit(mut o: Odds, chance: u32, yes: bool) {
+    let split = 1u64 + (((o.range - 1u64) * chance.to_u64()) >> 8u64)
+    if yes { o.low += split; o.range -= split } else { o.range = split }
+    while o.range < 128u64 {
+        o.range *= 2u64
+        o.low *= 2u64
+        if o.low >= 4294967296u64 { o.low -= 4294967296u64; o.carry() }
+        o.left -= 1u64
+        if o.left == 0u64 { o.out.push((o.low >> 24u64).to_u8()); o.low = o.low % 16777216u64; o.left = 8u64 }
+    }
+    // What the last additions may have carried over is seen at the next doubling.
+}
+priv fn Odds.number(mut o: Odds, x: u32, bits: u32) {
+    for k in 0u32..bits { o.bit(128u32, (x >> (bits - 1u32 - k)) & 1u32 == 1u32) }
+}
+/// Enough no's that all that was said is in the bytes.
+priv fn Odds.done(mut o: Odds) { for _ in 0u64..32u64 { o.bit(128u32, false) } }
+
+/// What a no costs by its chance, in 256ths of a bit; a yes costs what a no with the rest of the chance does.
+priv fn costs() -> Vec<i64> {
+    Vec.from_fn(257u64, { p => if p == 0u64 { 2048i64 } else { (0.0f64 - 256.0f64 * std.f64.log2(p.to_f64() / 256.0f64)).round_ties_even().to_i64() } })
+}
+
+/// A block's numbers in the order they are written.
+priv struct Block { at: [i64; 16] = [0i64; 16] }
+
+/// Everything known while a picture is written.
+priv struct Vp8 {
+    across: u64, down: u64
+    // The picture and what a reader will have of it, plane by plane: light, then the two of colour at half the size.
+    want: [Vec<u8>; 3], have: [Vec<u8>; 3]
+    // How coarse: first number and the others, of light, of the light's means, of colour.
+    first: [i64; 3], rest: [i64; 3]
+    price: Vec<i64>, odds: Vec<u32>
+    // Whether the blocks above and to the left had anything in them: four of light, two and two of colour, one of means.
+    over: Vec<bool>, beside: [bool; 9]
+    ways_over: Vec<u64>, ways_beside: [u64; 4]
+    // What a loss of one weighs against 256ths of a bit.
+    weigh: i64
+}
+/// What was settled for one square of 16.
+priv struct Settled { four: bool = false, light: u64 = 0u64, ways: [u64; 16] = [0u64; 16], colour: u64 = 0u64, blocks: Vec<[i64; 16]>, empty: bool = false }
+
+/// A point of what the reader has; outside it is what the standard says.
+@inline
+priv fn Vp8.seen(e: Vp8, plane: u64, x: i64, y: i64) -> i64 {
+    if y < 0i64 { return 127i64 }
+    if x < 0i64 { return 129i64 }
+    let wide = if plane == 0u64 { e.across * 16u64 } else { e.across * 8u64 }
+    e.have[plane][y.to_u64() * wide + x.to_u64()].to_i64()
+}
+
+@inline priv fn byte(x: i64) -> i64 { if x < 0i64 { 0i64 } else if x > 255i64 { 255i64 } else { x } }
+@inline priv fn avg2(a: i64, b: i64) -> i64 { (a + b + 1i64) >> 1i64 }
+@inline priv fn avg3(a: i64, b: i64, c: i64) -> i64 { (a + 2i64 * b + c + 2i64) >> 2i64 }
+
+/// A block of four told from its edge: `e` is the left side from below, the corner, and eight above.
+priv fn told_four(way: u64, e: [i64; 13]) -> [i64; 16] {
+    let (s, r, q, p, a, b, c, d, f) = (e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8])
+    let (g, h, i, j) = (e[9], e[10], e[11], e[12])
+    match way {
+        0 => { let m = (p + q + r + s + b + c + d + f + 4i64) >> 3i64; [m, m, m, m, m, m, m, m, m, m, m, m, m, m, m, m] }
+        1 => {
+            let out = [0i64; 16]
+            let (side, top) = ([p, q, r, s], [b, c, d, f])
+            for y in 0u64..4u64 { for x in 0u64..4u64 { out[y * 4u64 + x] = byte(side[y] + top[x] - a) } }
+            out
+        }
+        2 => {
+            let (k, l, m, n) = (avg3(a, b, c), avg3(b, c, d), avg3(c, d, f), avg3(d, f, g))
+            [k, l, m, n, k, l, m, n, k, l, m, n, k, l, m, n]
+        }
+        3 => {
+            let (k, l, m, n) = (avg3(a, p, q), avg3(p, q, r), avg3(q, r, s), avg3(r, s, s))
+            [k, k, k, k, l, l, l, l, m, m, m, m, n, n, n, n]
+        }
+        4 => {
+            let (m, n, o, t) = (avg3(p, a, b), avg3(a, b, c), avg3(b, c, d), avg3(c, d, f))
+            let (u, v, w) = (avg3(q, p, a), avg3(r, q, p), avg3(s, r, q))
+            [m, n, o, t, u, m, n, o, v, u, m, n, w, v, u, m]
+        }
+        5 => {
+            let (m, n, o, t) = (avg3(p, a, b), avg3(a, b, c), avg3(b, c, d), avg3(c, d, f))
+            let (u, v) = (avg3(q, p, a), avg3(r, q, p))
+            [avg2(a, b), avg2(b, c), avg2(c, d), avg2(d, f), m, n, o, t, u, avg2(a, b), avg2(b, c), avg2(c, d), v, m, n, o]
+        }
+        6 => {
+            let (k, l, m, n) = (avg3(b, c, d), avg3(c, d, f), avg3(d, f, g), avg3(f, g, h))
+            let (o, t, u) = (avg3(g, h, i), avg3(h, i, j), avg3(i, j, j))
+            [k, l, m, n, l, m, n, o, m, n, o, t, n, o, t, u]
+        }
+        7 => {
+            let (k, l, m, n) = (avg3(b, c, d), avg3(c, d, f), avg3(d, f, g), avg3(f, g, h))
+            let (o, t) = (avg3(g, h, i), avg3(h, i, j))
+            [avg2(b, c), avg2(c, d), avg2(d, f), avg2(f, g), k, l, m, n, avg2(c, d), avg2(d, f), avg2(f, g), o, l, m, n, t]
+        }
+        8 => {
+            let (m, n, o) = (avg3(p, a, b), avg3(a, b, c), avg3(b, c, d))
+            let (u, v, w) = (avg3(q, p, a), avg3(r, q, p), avg3(s, r, q))
+            [avg2(p, a), m, n, o, avg2(q, p), u, avg2(p, a), m, avg2(r, q), v, avg2(q, p), u, avg2(s, r), w, avg2(r, q), v]
+        }
+        _ => {
+            let (k, l, m) = (avg3(p, q, r), avg3(q, r, s), avg3(r, s, s))
+            [avg2(p, q), k, avg2(q, r), l, avg2(q, r), l, avg2(r, s), m, avg2(r, s), m, s, s, s, s, s, s]
+        }
+    }
+}
+
+/// Four by four differences as waves.
+priv fn waves(d: [i64; 16]) -> [i64; 16] {
+    let t = [0i64; 16]
+    for i in 0u64..4u64 {
+        let (a0, a1) = (d[i * 4u64] + d[i * 4u64 + 3u64], d[i * 4u64 + 1u64] + d[i * 4u64 + 2u64])
+        let (a2, a3) = (d[i * 4u64 + 1u64] - d[i * 4u64 + 2u64], d[i * 4u64] - d[i * 4u64 + 3u64])
+        t[i * 4u64] = (a0 + a1) * 8i64
+        t[i * 4u64 + 1u64] = (a2 * 2217i64 + a3 * 5352i64 + 1812i64) >> 9i64
+        t[i * 4u64 + 2u64] = (a0 - a1) * 8i64
+        t[i * 4u64 + 3u64] = (a3 * 2217i64 - a2 * 5352i64 + 937i64) >> 9i64
+    }
+    let out = [0i64; 16]
+    for i in 0u64..4u64 {
+        let (a0, a1) = (t[i] + t[12u64 + i], t[4u64 + i] + t[8u64 + i])
+        let (a2, a3) = (t[4u64 + i] - t[8u64 + i], t[i] - t[12u64 + i])
+        out[i] = (a0 + a1 + 7i64) >> 4i64
+        out[4u64 + i] = ((a2 * 2217i64 + a3 * 5352i64 + 12000i64) >> 16i64) + (if a3 != 0i64 { 1i64 } else { 0i64 })
+        out[8u64 + i] = (a0 - a1 + 7i64) >> 4i64
+        out[12u64 + i] = (a3 * 2217i64 - a2 * 5352i64 + 51000i64) >> 16i64
+    }
+    out
+}
+@inline priv fn mul1(a: i64) -> i64 { ((a * 20091i64) >> 16i64) + a }
+@inline priv fn mul2(a: i64) -> i64 { (a * 35468i64) >> 16i64 }
+/// Waves laid on what was told, as every reader does it.
+priv fn laid_on(w: [i64; 16], told: [i64; 16]) -> [i64; 16] {
+    let t = [0i64; 16]
+    for i in 0u64..4u64 {
+        let (a, b) = (w[i] + w[8u64 + i], w[i] - w[8u64 + i])
+        let (c, d) = (mul2(w[4u64 + i]) - mul1(w[12u64 + i]), mul1(w[4u64 + i]) + mul2(w[12u64 + i]))
+        t[i * 4u64] = a + d; t[i * 4u64 + 1u64] = b + c; t[i * 4u64 + 2u64] = b - c; t[i * 4u64 + 3u64] = a - d
+    }
+    let out = [0i64; 16]
+    for i in 0u64..4u64 {
+        let dc = t[i] + 4i64
+        let (a, b) = (dc + t[8u64 + i], dc - t[8u64 + i])
+        let (c, d) = (mul2(t[4u64 + i]) - mul1(t[12u64 + i]), mul1(t[4u64 + i]) + mul2(t[12u64 + i]))
+        out[i * 4u64] = byte(told[i * 4u64] + ((a + d) >> 3i64))
+        out[i * 4u64 + 1u64] = byte(told[i * 4u64 + 1u64] + ((b + c) >> 3i64))
+        out[i * 4u64 + 2u64] = byte(told[i * 4u64 + 2u64] + ((b - c) >> 3i64))
+        out[i * 4u64 + 3u64] = byte(told[i * 4u64 + 3u64] + ((a - d) >> 3i64))
+    }
+    out
+}
+priv fn means(d: [i64; 16]) -> [i64; 16] {
+    let t = [0i64; 16]
+    for i in 0u64..4u64 {
+        let k = i * 4u64
+        let (a0, a1, a2, a3) = (d[k] + d[k + 2u64], d[k + 1u64] + d[k + 3u64], d[k + 1u64] - d[k + 3u64], d[k] - d[k + 2u64])
+        t[k] = a0 + a1; t[k + 1u64] = a3 + a2; t[k + 2u64] = a3 - a2; t[k + 3u64] = a0 - a1
+    }
+    let out = [0i64; 16]
+    for i in 0u64..4u64 {
+        let (a0, a1, a2, a3) = (t[i] + t[8u64 + i], t[4u64 + i] + t[12u64 + i], t[4u64 + i] - t[12u64 + i], t[i] - t[8u64 + i])
+        out[i] = (a0 + a1) >> 1i64; out[4u64 + i] = (a3 + a2) >> 1i64; out[8u64 + i] = (a3 - a2) >> 1i64; out[12u64 + i] = (a0 - a1) >> 1i64
+    }
+    out
+}
+priv fn means_back(c: [i64; 16]) -> [i64; 16] {
+    let m = [0i64; 16]
+    for i in 0u64..4u64 {
+        let (a0, a1, a2, a3) = (c[i] + c[12u64 + i], c[4u64 + i] + c[8u64 + i], c[4u64 + i] - c[8u64 + i], c[i] - c[12u64 + i])
+        m[i] = a0 + a1; m[8u64 + i] = a0 - a1; m[4u64 + i] = a3 + a2; m[12u64 + i] = a3 - a2
+    }
+    let out = [0i64; 16]
+    for i in 0u64..4u64 {
+        let k = i * 4u64
+        let dc = m[k] + 3i64
+        let (a0, a1, a2, a3) = (dc + m[k + 3u64], m[k + 1u64] + m[k + 2u64], m[k + 1u64] - m[k + 2u64], dc - m[k + 3u64])
+        out[k] = (a0 + a1) >> 3i64; out[k + 1u64] = (a3 + a2) >> 3i64; out[k + 2u64] = (a0 - a1) >> 3i64; out[k + 3u64] = (a3 - a2) >> 3i64
+    }
+    out
+}
+
+/// Made coarse: how many steps each wave is, in the order they are written. `lean` of 256 is how early it rounds up.
+priv fn stepped(w: [i64; 16], first: i64, rest: i64, lean: i64) -> [i64; 16] {
+    let out = [0i64; 16]
+    for n in 0u64..16u64 {
+        let c = w[VP8_ORDER[n]]
+        let q = if n == 0u64 { first } else { rest }
+        let much = (if c < 0i64 { 0i64 - c } else { c }) * 256i64 + lean * q
+        let steps = std.num.min<i64>(much / (256i64 * q), 2047i64)
+        out[n] = if c < 0i64 { 0i64 - steps } else { steps }
+    }
+    out
+}
+priv fn unstepped(s: [i64; 16], first: i64, rest: i64) -> [i64; 16] {
+    let out = [0i64; 16]
+    for n in 0u64..16u64 { out[VP8_ORDER[n]] = s[n] * (if n == 0u64 { first } else { rest }) }
+    out
+}
+/// One past the last that is not nothing; `from` where there is none.
+priv fn end_of(s: [i64; 16], from: u64) -> u64 {
+    let n = 16u64
+    while n > from && s[n - 1u64] == 0i64 { n -= 1u64 }
+    n
+}
+
+@inline priv fn Vp8.no(e: Vp8, at: u64) -> i64 { e.price[e.odds[at].to_u64()] }
+@inline priv fn Vp8.yes(e: Vp8, at: u64) -> i64 { e.price[256u64 - e.odds[at].to_u64()] }
+
+/// What the bits after a large number cost, its class and what it is beyond that class's least.
+priv fn beyond(v: i64) -> (u64, i64) {
+    if v < 7i64 { (1u64, v - 5i64) } else if v < 11i64 { (2u64, v - 7i64) } else if v < 19i64 { (3u64, v - 11i64) }
+    else if v < 35i64 { (4u64, v - 19i64) } else if v < 67i64 { (5u64, v - 35i64) } else { (6u64, v - 67i64) }
+}
+priv fn class_odds(which: u64) -> Vec<u32> {
+    match which { 1 => vp8_list(VP8_CAT1), 2 => vp8_list(VP8_CAT2), 3 => vp8_list(VP8_CAT3), 4 => vp8_list(VP8_CAT4), 5 => vp8_list(VP8_CAT5), _ => vp8_list(VP8_CAT6) }
+}
+priv fn vp8_list(all: [u32]) -> Vec<u32> { let out: Vec<u32> = []; for x in all { out.push(x) }; out }
+
+/// What it costs to write a block, in 256ths of a bit. `sort`: 0 light without its mean, 1 means, 2 colour, 3 light.
+priv fn Vp8.cost(e: Vp8, s: [i64; 16], sort: u64, near: u64) -> i64 {
+    let n = if sort == 0u64 { 1u64 } else { 0u64 }
+    let end = end_of(s, n)
+    let at = ((sort * 8u64 + VP8_BAND[n]) * 3u64 + near) * 11u64
+    if end == n { return e.no(at) }
+    let sum = e.yes(at)
+    while n < end {
+        let v = if s[n] < 0i64 { 0i64 - s[n] } else { s[n] }
+        let next = 0u64
+        if v == 0i64 { sum += e.no(at + 1u64) } else {
+            sum += e.yes(at + 1u64) + 256i64
+            if v == 1i64 { sum += e.no(at + 2u64); next = 1u64 } else {
+                next = 2u64
+                sum += e.yes(at + 2u64)
+                if v < 5i64 {
+                    sum += e.no(at + 3u64)
+                    if v == 2i64 { sum += e.no(at + 4u64) } else { sum += e.yes(at + 4u64) + (if v == 3i64 { e.no(at + 5u64) } else { e.yes(at + 5u64) }) }
+                } else {
+                    sum += e.yes(at + 3u64)
+                    let (which, _) = beyond(v)
+                    if which < 3u64 { sum += e.no(at + 6u64) + (if which == 1u64 { e.no(at + 7u64) + 256i64 } else { e.yes(at + 7u64) + 500i64 }) } else {
+                        sum += e.yes(at + 6u64)
+                        if which < 5u64 { sum += e.no(at + 8u64) + (if which == 3u64 { e.no(at + 9u64) + 720i64 } else { e.yes(at + 9u64) + 960i64 }) }
+                        else { sum += e.yes(at + 8u64) + (if which == 5u64 { e.no(at + 10u64) + 1200i64 } else { e.yes(at + 10u64) + 1900i64 }) }
+                    }
+                }
+            }
+        }
+        n += 1u64
+        at = ((sort * 8u64 + VP8_BAND[n]) * 3u64 + next) * 11u64
+        if n < 16u64 && v != 0i64 { sum += if n < end { e.yes(at) } else { e.no(at) } }
+    }
+    sum
+}
+
+/// The same block as yes and no: which chance it is told by (from 2048 on the chance itself), and the answer in the last bit.
+priv fn spelled(s: [i64; 16], sort: u64, near: u64, mut out: Vec<u32>) {
+    let n = if sort == 0u64 { 1u64 } else { 0u64 }
+    let end = end_of(s, n)
+    let at = (((sort * 8u64 + VP8_BAND[n]) * 3u64 + near) * 11u64).to_u32()
+    out.push(at * 2u32 + (if end > n { 1u32 } else { 0u32 }))
+    while n < end {
+        let v = if s[n] < 0i64 { 0i64 - s[n] } else { s[n] }
+        let next = 0u64
+        if v == 0i64 { out.push((at + 1u32) * 2u32) } else {
+            out.push((at + 1u32) * 2u32 + 1u32)
+            out.push((at + 2u32) * 2u32 + (if v > 1i64 { 1u32 } else { 0u32 }))
+            next = if v > 1i64 { 2u64 } else { 1u64 }
+            if v > 1i64 {
+                out.push((at + 3u32) * 2u32 + (if v > 4i64 { 1u32 } else { 0u32 }))
+                if v < 5i64 {
+                    out.push((at + 4u32) * 2u32 + (if v > 2i64 { 1u32 } else { 0u32 }))
+                    if v > 2i64 { out.push((at + 5u32) * 2u32 + (if v > 3i64 { 1u32 } else { 0u32 })) }
+                } else {
+                    let (which, more) = beyond(v)
+                    out.push((at + 6u32) * 2u32 + (if which > 2u64 { 1u32 } else { 0u32 }))
+                    if which < 3u64 { out.push((at + 7u32) * 2u32 + (if which > 1u64 { 1u32 } else { 0u32 })) } else {
+                        out.push((at + 8u32) * 2u32 + (if which > 4u64 { 1u32 } else { 0u32 }))
+                        if which < 5u64 { out.push((at + 9u32) * 2u32 + (if which > 3u64 { 1u32 } else { 0u32 })) }
+                        else { out.push((at + 10u32) * 2u32 + (if which > 5u64 { 1u32 } else { 0u32 })) }
+                    }
+                    let odds = class_odds(which)
+                    let bits = odds.len()
+                    for k in 0u64..bits { out.push((2048u32 + odds[k]) * 2u32 + ((more >> (bits - 1u64 - k).to_i64()) & 1i64).to_u32()) }
+                }
+            }
+            out.push((2048u32 + 128u32) * 2u32 + (if s[n] < 0i64 { 1u32 } else { 0u32 }))
+        }
+        n += 1u64
+        at = (((sort * 8u64 + VP8_BAND[n]) * 3u64 + next) * 11u64).to_u32()
+        if n < 16u64 && v != 0i64 { out.push(at * 2u32 + (if n < end { 1u32 } else { 0u32 })) }
+    }
+}
+
+/// What it costs to say how a block of four is told, given the ways above and beside it.
+priv fn way_steps(way: u64) -> Vec<(u64, bool)> {
+    match way {
+        0 => [(0u64, false)]
+        1 => [(0u64, true), (1u64, false)]
+        2 => [(0u64, true), (1u64, true), (2u64, false)]
+        3 => [(0u64, true), (1u64, true), (2u64, true), (3u64, false), (4u64, false)]
+        4 => [(0u64, true), (1u64, true), (2u64, true), (3u64, false), (4u64, true), (5u64, false)]
+        5 => [(0u64, true), (1u64, true), (2u64, true), (3u64, false), (4u64, true), (5u64, true)]
+        6 => [(0u64, true), (1u64, true), (2u64, true), (3u64, true), (6u64, false)]
+        7 => [(0u64, true), (1u64, true), (2u64, true), (3u64, true), (6u64, true), (7u64, false)]
+        8 => [(0u64, true), (1u64, true), (2u64, true), (3u64, true), (6u64, true), (7u64, true), (8u64, false)]
+        _ => [(0u64, true), (1u64, true), (2u64, true), (3u64, true), (6u64, true), (7u64, true), (8u64, true)]
+    }
+}
+/// The costs of all ways of telling a block of four: a hundred neighbours by ten ways.
+priv fn way_costs(price: Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for near in 0u64..100u64 {
+        for way in 0u64..10u64 {
+            let sum = 0i64
+            for (k, yes) in way_steps(way) {
+                let p = VP8_PRED_PROB[near * 9u64 + k].to_u64()
+                sum += price[if yes { 256u64 - p } else { p }]
+            }
+            out.push(sum)
+        }
+    }
+    out
+}
+
+/// A square of `side` (16 or 8) told whole: 0 its mean, 1 along the slope, 2 from above, 3 from the side.
+priv fn Vp8.told(e: Vp8, plane: u64, way: u64, left: u64, top: u64, side: u64) -> Vec<i64> {
+    let (l, t) = (left.to_i64(), top.to_i64())
+    let above = Vec.from_fn(side, { k => e.seen(plane, l + k.to_i64(), t - 1i64) })
+    let beside = Vec.from_fn(side, { k => e.seen(plane, l - 1i64, t + k.to_i64()) })
+    let corner = e.seen(plane, l - 1i64, t - 1i64)
+    let mean = 128i64
+    if way == 0u64 && (left > 0u64 || top > 0u64) {
+        let (sum, many) = (0i64, 0i64)
+        if top > 0u64 { for x in above { sum += x }; many += side.to_i64() }
+        if left > 0u64 { for x in beside { sum += x }; many += side.to_i64() }
+        mean = (sum + many / 2i64) / many
+    }
+    let out: Vec<i64> = Vec.with_capacity(side * side)
+    for y in 0u64..side { for x in 0u64..side {
+        out.push(match way { 0 => mean, 1 => byte(beside[y] + above[x] - corner), 2 => above[x], _ => beside[y] })
+    } }
+    out
+}
+priv fn four_of(all: Vec<i64>, side: u64, bx: u64, by: u64) -> [i64; 16] {
+    let out = [0i64; 16]
+    for y in 0u64..4u64 { for x in 0u64..4u64 { out[y * 4u64 + x] = all[(by * 4u64 + y) * side + bx * 4u64 + x] } }
+    out
+}
+priv fn Vp8.wanted(e: Vp8, plane: u64, x0: u64, y0: u64) -> [i64; 16] {
+    let wide = if plane == 0u64 { e.across * 16u64 } else { e.across * 8u64 }
+    let out = [0i64; 16]
+    for y in 0u64..4u64 { for x in 0u64..4u64 { out[y * 4u64 + x] = e.want[plane][(y0 + y) * wide + x0 + x].to_i64() } }
+    out
+}
+priv fn Vp8.keep(mut e: Vp8, plane: u64, x0: u64, y0: u64, p: [i64; 16]) {
+    let wide = if plane == 0u64 { e.across * 16u64 } else { e.across * 8u64 }
+    for y in 0u64..4u64 { for x in 0u64..4u64 { e.have[plane][(y0 + y) * wide + x0 + x] = p[y * 4u64 + x].to_u8() } }
+}
+@inline priv fn less(a: [i64; 16], b: [i64; 16]) -> [i64; 16] {
+    let out = [0i64; 16]
+    for k in 0u64..16u64 { out[k] = a[k] - b[k] }
+    out
+}
+@inline priv fn lost(a: [i64; 16], b: [i64; 16]) -> i64 {
+    let sum = 0i64
+    for k in 0u64..16u64 { let d = a[k] - b[k]; sum += d * d }
+    sum
+}
+@inline priv fn one(yes: bool) -> u64 { if yes { 1u64 } else { 0u64 } }
+
+/// A square's light told as a whole, in the best of four ways: the way, what it comes to, its blocks (the means first), what is seen.
+priv struct Whole { way: u64 = 0u64, sum: i64 = 4000000000000i64, blocks: Vec<[i64; 16]>, seen: Vec<[i64; 16]>, full: [bool; 16] = [false; 16], means: bool = false }
+priv fn Vp8.whole(e: Vp8, mx: u64, my: u64) -> Whole {
+    let best = Whole { blocks: [], seen: [] }
+    for way in 0u64..4u64 {
+        let told = e.told(0u64, way, mx * 16u64, my * 16u64, 16u64)
+        let all: Vec<[i64; 16]> = []
+        let dcs = [0i64; 16]
+        for b in 0u64..16u64 {
+            let want = e.wanted(0u64, mx * 16u64 + (b % 4u64) * 4u64, my * 16u64 + (b / 4u64) * 4u64)
+            let w = waves(less(want, four_of(told, 16u64, b % 4u64, b / 4u64)))
+            dcs[b] = w[0u64]
+            all.push(w)
+        }
+        let m = stepped(means(dcs), e.first[1u64], e.rest[1u64], 100i64)
+        let back = means_back(unstepped(m, e.first[1u64], e.rest[1u64]))
+        let mode: i64 = match way { 0 => 460i64, 1 => 700i64, 2 => 580i64, _ => 700i64 }
+        let bits = mode + e.cost(m, 1u64, one(e.over[mx * 9u64 + 8u64]) + one(e.beside[8u64]))
+        let off = 0i64
+        let made = Whole { way, blocks: [m], seen: [], means: end_of(m, 0u64) > 0u64 }
+        let over = [e.over[mx * 9u64], e.over[mx * 9u64 + 1u64], e.over[mx * 9u64 + 2u64], e.over[mx * 9u64 + 3u64]]
+        let side = [e.beside[0u64], e.beside[1u64], e.beside[2u64], e.beside[3u64]]
+        for b in 0u64..16u64 {
+            let (bx, by) = (b % 4u64, b / 4u64)
+            let s = stepped(all[b], e.first[0u64], e.rest[0u64], 110i64)
+            s[0u64] = 0i64
+            bits += e.cost(s, 0u64, one(over[bx]) + one(side[by]))
+            let full = end_of(s, 1u64) > 1u64
+            over[bx] = full; side[by] = full; made.full[b] = full
+            let u = unstepped(s, e.first[0u64], e.rest[0u64])
+            u[0u64] = back[b]
+            let seen = laid_on(u, four_of(told, 16u64, bx, by))
+            off += lost(seen, e.wanted(0u64, mx * 16u64 + bx * 4u64, my * 16u64 + by * 4u64))
+            made.blocks.push(s); made.seen.push(seen)
+        }
+        made.sum = off * 256i64 + e.weigh * bits / 256i64
+        if made.sum < best.sum { best = made }
+    }
+    best
+}
+
+/// The edge a block of four is told from.
+priv fn Vp8.edge(e: Vp8, mx: u64, my: u64, b: u64) -> [i64; 13] {
+    let (bx, by) = (b % 4u64, b / 4u64)
+    let (x, y) = ((mx * 16u64 + bx * 4u64).to_i64(), (my * 16u64 + by * 4u64).to_i64())
+    let out = [0i64; 13]
+    for k in 0i64..4i64 { out[(3i64 - k).to_u64()] = e.seen(0u64, x - 1i64, y + k) }
+    for k in 0i64..5i64 { out[(4i64 + k).to_u64()] = e.seen(0u64, x - 1i64 + k, y - 1i64) }
+    // To the right of a square's last column only the row above the square is known, and nothing beyond the picture.
+    let row = if bx == 3u64 { (my * 16u64).to_i64() - 1i64 } else { y - 1i64 }
+    let beyond = bx == 3u64 && mx + 1u64 == e.across
+    for k in 0i64..4i64 { out[(9i64 + k).to_u64()] = e.seen(0u64, if beyond { x + 3i64 } else { x + 4i64 + k }, row) }
+    out
+}
+
+/// The square's light told four by four, or nothing once that comes to more than `most`.
+priv fn Vp8.by_fours(mut e: Vp8, mx: u64, my: u64, most: i64, ways: [i64]) -> Option<Settled> {
+    let sum = e.weigh * 211i64 / 256i64
+    let out = Settled { four: true, blocks: [] }
+    let over = [e.over[mx * 9u64], e.over[mx * 9u64 + 1u64], e.over[mx * 9u64 + 2u64], e.over[mx * 9u64 + 3u64]]
+    let side = [e.beside[0u64], e.beside[1u64], e.beside[2u64], e.beside[3u64]]
+    let up = [e.ways_over[mx * 4u64], e.ways_over[mx * 4u64 + 1u64], e.ways_over[mx * 4u64 + 2u64], e.ways_over[mx * 4u64 + 3u64]]
+    let along = e.ways_beside
+    for b in 0u64..16u64 {
+        let (bx, by) = (b % 4u64, b / 4u64)
+        let (x, y) = (mx * 16u64 + bx * 4u64, my * 16u64 + by * 4u64)
+        let edge = e.edge(mx, my, b)
+        let want = e.wanted(0u64, x, y)
+        let (least, best, kept, seen) = (4000000000000i64, 0u64, [0i64; 16], [0i64; 16])
+        for way in 0u64..10u64 {
+            let told = told_four(way, edge)
+            let s = stepped(waves(less(want, told)), e.first[0u64], e.rest[0u64], 110i64)
+            let made = laid_on(unstepped(s, e.first[0u64], e.rest[0u64]), told)
+            let bits = ways[(up[bx] * 10u64 + along[by]) * 10u64 + way] + e.cost(s, 3u64, one(over[bx]) + one(side[by]))
+            let here = lost(made, want) * 256i64 + e.weigh * bits / 256i64
+            if here < least { least = here; best = way; kept = s; seen = made }
+        }
+        sum += least
+        if sum >= most { return .None }
+        e.keep(0u64, x, y, seen)
+        let full = end_of(kept, 0u64) > 0u64
+        over[bx] = full; side[by] = full; up[bx] = best; along[by] = best
+        out.ways[b] = best
+        out.blocks.push(kept)
+    }
+    for k in 0u64..4u64 { e.over[mx * 9u64 + k] = over[k]; e.beside[k] = side[k]; e.ways_over[mx * 4u64 + k] = up[k] }
+    e.ways_beside = along
+    .Some(out)
+}
+
+/// Settles one square and leaves what a reader will have of it.
+priv fn Vp8.settle(mut e: Vp8, mx: u64, my: u64, ways: [i64]) -> Settled {
+    let whole = e.whole(mx, my)
+    let out: Settled = Settled { blocks: [] }
+    if e.by_fours(mx, my, whole.sum, ways) is .Some(s) { out = s } else {
+        out.light = whole.way
+        for b in 0u64..16u64 { e.keep(0u64, mx * 16u64 + (b % 4u64) * 4u64, my * 16u64 + (b / 4u64) * 4u64, whole.seen[b]) }
+        for k in 0u64..4u64 {
+            e.over[mx * 9u64 + k] = whole.full[12u64 + k]; e.beside[k] = whole.full[k * 4u64 + 3u64]
+            e.ways_over[mx * 4u64 + k] = whole.way; e.ways_beside[k] = whole.way
+        }
+        e.over[mx * 9u64 + 8u64] = whole.means; e.beside[8u64] = whole.means
+        out.blocks = whole.blocks.clone()
+    }
+    // Both planes of colour are told in one way.
+    let (least, blocks, seen) = (4000000000000i64, Vec.new<[i64; 16]>(), Vec.new<[i64; 16]>())
+    for way in 0u64..4u64 {
+        let bits: i64 = match way { 0 => 215i64, 1 => 790i64, 2 => 610i64, _ => 700i64 }
+        let off = 0i64
+        let these: Vec<[i64; 16]> = []
+        let look: Vec<[i64; 16]> = []
+        for plane in 1u64..3u64 {
+            let told = e.told(plane, way, mx * 8u64, my * 8u64, 8u64)
+            let first = 4u64 + (plane - 1u64) * 2u64
+            let over = [e.over[mx * 9u64 + first], e.over[mx * 9u64 + first + 1u64]]
+            let side = [e.beside[first], e.beside[first + 1u64]]
+            for b in 0u64..4u64 {
+                let (bx, by) = (b % 2u64, b / 2u64)
+                let want = e.wanted(plane, mx * 8u64 + bx * 4u64, my * 8u64 + by * 4u64)
+                let from_ = four_of(told, 8u64, bx, by)
+                let s = stepped(waves(less(want, from_)), e.first[2u64], e.rest[2u64], 115i64)
+                bits += e.cost(s, 2u64, one(over[bx]) + one(side[by]))
+                let full = end_of(s, 0u64) > 0u64
+                over[bx] = full; side[by] = full
+                let made = laid_on(unstepped(s, e.first[2u64], e.rest[2u64]), from_)
+                off += lost(made, want)
+                these.push(s); look.push(made)
+            }
+        }
+        let sum = off * 256i64 + e.weigh * bits / 256i64
+        if sum < least { least = sum; blocks = these; seen = look; out.colour = way }
+    }
+    for k in 0u64..8u64 {
+        let (plane, b) = (1u64 + k / 4u64, k % 4u64)
+        e.keep(plane, mx * 8u64 + (b % 2u64) * 4u64, my * 8u64 + (b / 2u64) * 4u64, seen[k])
+        out.blocks.push(blocks[k])
+        let full = end_of(blocks[k], 0u64) > 0u64
+        if b >= 2u64 { e.over[mx * 9u64 + 4u64 + (plane - 1u64) * 2u64 + b % 2u64] = full }
+        if b % 2u64 == 1u64 { e.beside[4u64 + (plane - 1u64) * 2u64 + b / 2u64] = full }
+    }
+    out.empty = !out.blocks.any({ s => end_of(s, 0u64) > 0u64 })
+    out
+}
+
+/// The square's blocks spelled out, with the neighbours a reader will know of.
+priv fn spelled_square(s: Settled, mx: u64, mut over: Vec<bool>, mut beside: [bool; 9], mut out: Vec<u32>) {
+    let k = 0u64
+    if !s.four {
+        spelled(s.blocks[0u64], 1u64, one(over[mx * 9u64 + 8u64]) + one(beside[8u64]), mut out)
+        let full = end_of(s.blocks[0u64], 0u64) > 0u64
+        over[mx * 9u64 + 8u64] = full; beside[8u64] = full
+        k = 1u64
+    }
+    for b in 0u64..24u64 {
+        let (a, c) = if b < 16u64 { (b % 4u64, b / 4u64) } else { let p = (b - 16u64) / 4u64; (4u64 + p * 2u64 + b % 2u64, 4u64 + p * 2u64 + (b % 4u64) / 2u64) }
+        let sort = if b >= 16u64 { 2u64 } else if s.four { 3u64 } else { 0u64 }
+        spelled(s.blocks[k + b], sort, one(over[mx * 9u64 + a]) + one(beside[c]), mut out)
+        let least = if sort == 0u64 { 1u64 } else { 0u64 }
+        let full = end_of(s.blocks[k + b], least) > least
+        over[mx * 9u64 + a] = full; beside[c] = full
+    }
+}
+
+/// The chances that fit what is written, each only where telling it pays.
+priv fn fitting(words: Vec<u32>, price: Vec<i64>) -> Vec<u32> {
+    let counts = Vec.filled(1056u64 * 2u64, 0i64)
+    for w in words { if w < 4096u32 { counts[w.to_u64()] = counts[w.to_u64()] + 1i64 } }
+    Vec.from_fn(1056u64, { at =>
+        let (no, yes) = (counts[at * 2u64], counts[at * 2u64 + 1u64])
+        let was = VP8_DEFAULT_TOKEN_PROB[at].to_u64()
+        let all = no + yes
+        let now = if yes == 0i64 { 255u64 } else { std.num.max<i64>(255i64 - yes * 255i64 / all, 1i64).to_u64() }
+        let flag = VP8_TOKEN_UPDATE[at].to_u64()
+        let old_cost = no * price[was] + yes * price[256u64 - was] + price[flag]
+        let new_cost = no * price[now] + yes * price[256u64 - now] + price[256u64 - flag] + 2048i64
+        if new_cost < old_cost { now.to_u32() } else { was.to_u32() }
+    })
+}
+
+/// How coarse a picture of this `quality` (0 to 100) may be, 0 to 127.
+priv fn coarseness(quality: f64) -> u64 {
+    let c = quality.clamp(0.0, 100.0) / 100.0
+    let line = if c < 0.75 { c * 2.0 / 3.0 } else { 2.0 * c - 1.0 }
+    (127.0f64 * (1.0f64 - line.pow(1.0f64 / 3.0f64))).round_ties_even().to_u64()
+}
+
+/// One key frame of `w` by `h` points, given as red, green, blue and one more that is not looked at.
+fn vp8_frame(points: [u8], w: u64, h: u64, quality: f64) -> Vec<u8> {
+    let (across, down) = ((w + 15u64) / 16u64, (h + 15u64) / 16u64)
+    let light = Vec.filled(across * down * 256u64, 0u8)
+    let (blue, red) = (Vec.filled(across * down * 64u64, 0u8), Vec.filled(across * down * 64u64, 0u8))
+    for y in 0u64..down * 16u64 { for x in 0u64..across * 16u64 {
+        let i = (std.num.min<u64>(y, h - 1u64) * w + std.num.min<u64>(x, w - 1u64)) * 4u64
+        let (r, g, b) = (points[i].to_i64(), points[i + 1u64].to_i64(), points[i + 2u64].to_i64())
+        light[y * across * 16u64 + x] = ((16839i64 * r + 33059i64 * g + 6420i64 * b + 1081344i64) >> 16i64).to_u8()
+    } }
+    for y in 0u64..down * 8u64 { for x in 0u64..across * 8u64 {
+        let (r, g, b) = (0i64, 0i64, 0i64)
+        for k in 0u64..4u64 {
+            let i = (std.num.min<u64>(y * 2u64 + k / 2u64, h - 1u64) * w + std.num.min<u64>(x * 2u64 + k % 2u64, w - 1u64)) * 4u64
+            r += points[i].to_i64(); g += points[i + 1u64].to_i64(); b += points[i + 2u64].to_i64()
+        }
+        blue[y * across * 8u64 + x] = byte((28800i64 * b - 9719i64 * r - 19081i64 * g + 33685504i64) >> 18i64).to_u8()
+        red[y * across * 8u64 + x] = byte((28800i64 * r - 24116i64 * g - 4684i64 * b + 33685504i64) >> 18i64).to_u8()
+    } }
+    let q = coarseness(quality)
+    let (dc, ac) = (VP8_DEQUANT_DC[q].to_i64(), VP8_DEQUANT_AC[q].to_i64())
+    let price = costs()
+    let ways = way_costs(price)
+    let odds: Vec<u32> = Vec.from_fn(1056u64, { k => VP8_DEFAULT_TOKEN_PROB[k].to_u32() })
+    let settled: Vec<Settled> = []
+    let words: Vec<u32> = []
+    // Once by the usual chances, once by those that fit this picture.
+    for _ in 0u64..2u64 {
+        let e = Vp8 {
+            across, down, want: [light.clone(), blue.clone(), red.clone()]
+            have: [Vec.filled(light.len(), 0u8), Vec.filled(blue.len(), 0u8), Vec.filled(red.len(), 0u8)]
+            first: [dc, dc * 2i64, std.num.min<i64>(dc, 132i64)], rest: [ac, std.num.max<i64>(ac * 155i64 / 100i64, 8i64), ac]
+            price: price.clone(), odds: odds.clone()
+            over: Vec.filled(across * 9u64, false), beside: [false; 9], ways_over: Vec.filled(across * 4u64, 0u64), ways_beside: [0u64; 4]
+            weigh: std.num.max<i64>(ac * ac * 256i64 * 3i64 / 128i64, 1i64)
+        }
+        settled = []
+        words = []
+        let over = Vec.filled(across * 9u64, false)
+        for my in 0u64..down {
+            e.beside = [false; 9]
+            e.ways_beside = [0u64; 4]
+            let beside = [false; 9]
+            for mx in 0u64..across {
+                let s = e.settle(mx, my, ways.view_of())
+                if s.empty {
+                    // A square of which nothing is written leaves nothing behind, but the means of one told by fours are as they were.
+                    for k in 0u64..8u64 { over[mx * 9u64 + k] = false; beside[k] = false }
+                    if !s.four { over[mx * 9u64 + 8u64] = false; beside[8u64] = false }
+                } else { spelled_square(s, mx, mut over, mut beside, mut words) }
+                settled.push(s)
+            }
+        }
+        odds = fitting(words, price)
+    }
+    let first = vp8_head(settled, odds, q, across, down)
+    let rest = Odds { out: Vec.with_capacity(words.len() / 6u64) }
+    for word in words {
+        let at = (word / 2u32).to_u64()
+        rest.bit(if at < 2048u64 { odds[at] } else { (at - 2048u64).to_u32() }, word % 2u32 == 1u32)
+    }
+    rest.done()
+    let out: Vec<u8> = []
+    let tag = 16u64 + first.len() * 32u64
+    out.push((tag % 256u64).to_u8()); out.push(((tag >> 8u64) % 256u64).to_u8()); out.push((tag >> 16u64).to_u8())
+    out.push(157u8); out.push(1u8); out.push(42u8)
+    out.push_u16_le(w.to_u16()); out.push_u16_le(h.to_u16())
+    for b in first { out.push(b) }
+    for b in rest.out { out.push(b) }
+    out
+}
+
+/// The first part of a frame: how coarse it is, the chances, and how every square is told.
+priv fn vp8_head(settled: Vec<Settled>, odds: Vec<u32>, q: u64, across: u64, down: u64) -> Vec<u8> {
+    let o = Odds { out: [] }
+    o.number(0u32, 2u32)
+    o.number(0u32, 1u32)
+    // The softening of edges, light: these are pictures of rough things.
+    o.number(0u32, 1u32); o.number((q / 6u64).to_u32(), 6u32); o.number(0u32, 3u32); o.number(0u32, 1u32)
+    o.number(0u32, 2u32)
+    o.number(q.to_u32(), 7u32)
+    o.number(0u32, 5u32)
+    o.number(0u32, 1u32)
+    for at in 0u64..1056u64 {
+        let new = odds[at] != VP8_DEFAULT_TOKEN_PROB[at].to_u32()
+        o.bit(VP8_TOKEN_UPDATE[at].to_u32(), new)
+        if new { o.number(odds[at], 8u32) }
+    }
+    let empty = settled.filter({ s => s.empty }).len()
+    let full = std.num.max<u64>((settled.len() - empty) * 255u64 / settled.len(), 1u64).to_u32()
+    o.number(1u32, 1u32)
+    o.number(full, 8u32)
+    let over = Vec.filled(across * 4u64, 0u64)
+    for my in 0u64..down {
+        let beside = [0u64; 4]
+        for mx in 0u64..across {
+            let s = settled[my * across + mx]
+            o.bit(full, s.empty)
+            o.bit(145u32, !s.four)
+            if s.four {
+                for b in 0u64..16u64 {
+                    let near = over[mx * 4u64 + b % 4u64] * 10u64 + beside[b / 4u64]
+                    for (k, yes) in way_steps(s.ways[b]) { o.bit(VP8_PRED_PROB[near * 9u64 + k].to_u32(), yes) }
+                    over[mx * 4u64 + b % 4u64] = s.ways[b]
+                    beside[b / 4u64] = s.ways[b]
+                }
+            } else {
+                o.bit(156u32, s.light == 1u64 || s.light == 3u64)
+                if s.light == 0u64 || s.light == 2u64 { o.bit(163u32, s.light == 2u64) } else { o.bit(128u32, s.light == 1u64) }
+                for k in 0u64..4u64 { over[mx * 4u64 + k] = s.light; beside[k] = s.light }
+            }
+            o.bit(142u32, s.colour != 0u64)
+            if s.colour != 0u64 {
+                o.bit(114u32, s.colour != 2u64)
+                if s.colour != 2u64 { o.bit(183u32, s.colour == 1u64) }
+            }
+        }
+    }
+    o.done()
+    o.out
+}

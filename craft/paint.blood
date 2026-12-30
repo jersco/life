@@ -1,0 +1,109 @@
+/// A square of some stuff while it is painted: how high it is and what colour, as light, point by point. It repeats.
+namespace life.craft
+
+/// A colour as light: 0 none, 1 all of it.
+@derive(Copy)
+pub struct Hue { r: f32, g: f32, b: f32 }
+@inline pub fn hue(r: f32, g: f32, b: f32) -> Hue { Hue { r, g, b } }
+@inline pub fn Hue.mul(c: Hue, k: f32) -> Hue { Hue { r: c.r * k, g: c.g * k, b: c.b * k } }
+@inline pub fn Hue.by(c: Hue, o: Hue) -> Hue { Hue { r: c.r * o.r, g: c.g * o.g, b: c.b * o.b } }
+@inline pub fn Hue.add(c: Hue, o: Hue) -> Hue { Hue { r: c.r + o.r, g: c.g + o.g, b: c.b + o.b } }
+@inline pub fn blend(a: Hue, b: Hue, t: f32) -> Hue { a.mul(1.0 - t).add(b.mul(t)) }
+@inline pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+/// 0 at `a`, 1 at `b`, soft at both ends; `a` may be the larger.
+@inline pub fn ramp(x: f32, a: f32, b: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+/// As light, of a byte as a screen shows it, and back.
+pub fn as_light(b: u8) -> f32 { (b.to_f32() / 255.0).pow(2.2) }
+pub fn as_shown(x: f32) -> u8 { (255.0f32 * x.clamp(0.0, 1.0).pow(1.0f32 / 2.2f32)).round().to_u8() }
+
+pub struct Paint { side: u64, high: Vec<f32>, hues: Vec<Hue> }
+
+pub fn Paint.new(side: u64) -> Paint { Paint { side, high: Vec.filled(side * side, 0.0f32), hues: Vec.filled(side * side, hue(0.0, 0.0, 0.0)) } }
+/// Every point by itself: `at` is given the seed and where it is, 0 to 1, and tells how high and what colour.
+pub fn Paint.each(side: u64, seed: u32, at: fn(u32, f32, f32) -> (f32, Hue)) -> Paint {
+    let p = Paint.new(side)
+    for y in 0u64..side { for x in 0u64..side {
+        let (h, c) = at(seed, (x.to_f32() + 0.5) / side.to_f32(), (y.to_f32() + 0.5) / side.to_f32())
+        p.high[y * side + x] = h
+        p.hues[y * side + x] = c
+    } }
+    p
+}
+
+/// The heights blurred by `sigma` points, around the edges too.
+pub fn Paint.blurred(p: Paint, sigma: f32) -> Vec<f32> {
+    let r = (3.0f32 * sigma).ceil().to_u64()
+    let w: Vec<f32> = Vec.from_fn(r + 1u64, { k => (0.0f32 - (k * k).to_f32() / (2.0f32 * sigma * sigma)).exp() })
+    let all = w[0]
+    for k in 1u64..=r { all += 2.0 * w[k] }
+    let n = p.side
+    let once = Vec.filled(n * n, 0.0f32)
+    for y in 0u64..n { for x in 0u64..n {
+        let sum = p.high[y * n + x] * w[0]
+        for k in 1u64..=r { sum += w[k] * (p.high[y * n + (x + k) % n] + p.high[y * n + (x + 4u64 * n - k) % n]) }
+        once[y * n + x] = sum / all
+    } }
+    let out = Vec.filled(n * n, 0.0f32)
+    for y in 0u64..n {
+        for x in 0u64..n { out[y * n + x] = once[y * n + x] * w[0] }
+        for k in 1u64..=r {
+            let (a, b) = ((y + k) % n * n, (y + 4u64 * n - k) % n * n)
+            for x in 0u64..n { out[y * n + x] = out[y * n + x] + w[k] * (once[a + x] + once[b + x]) }
+        }
+        for x in 0u64..n { out[y * n + x] = out[y * n + x] / all }
+    }
+    out
+}
+
+/// Darkens hollows, brightens worn edges and what looks up; `deep` is how much of it.
+pub fn Paint.settled(mut p: Paint, deep: f32) {
+    let n = p.side
+    let near = p.blurred(n.to_f32() * 0.0048828125)
+    let wide = p.blurred(n.to_f32() * 0.01953125)
+    let step = std.num.max<u64>(n / 256u64, 1u64)
+    for y in 0u64..n { for x in 0u64..n {
+        let i = y * n + x
+        let up = p.high[(y + step) % n * n + x] - p.high[(y + n - step) % n * n + x]
+        let hollow = (p.high[i] - near[i]) * 1.5 + (p.high[i] - wide[i]) * 1.1
+        let f = (1.0 + hollow * deep).clamp(0.22, 1.55) * (1.0 + (up * 0.9 * deep).clamp(0.0f32 - 0.30, 0.34))
+        p.hues[i] = p.hues[i].mul(f)
+    } }
+}
+
+/// Drawn together to `side` points.
+pub fn Paint.shrunk(p: Paint, side: u64) -> Paint {
+    let by = p.side / side
+    let out = Paint.new(side)
+    let part = 1.0 / (by * by).to_f32()
+    for y in 0u64..side { for x in 0u64..side {
+        let (h, c) = (0.0f32, hue(0.0, 0.0, 0.0))
+        for b in 0u64..by { for a in 0u64..by { let k = (y * by + b) * p.side + x * by + a; h += p.high[k]; c = c.add(p.hues[k]) } }
+        out.high[y * side + x] = h * part
+        out.hues[y * side + x] = c.mul(part)
+    } }
+    out
+}
+/// The colour of the whole.
+pub fn Paint.mean(p: Paint) -> Hue {
+    let c = hue(0.0, 0.0, 0.0)
+    for one in p.hues { c = c.add(one) }
+    c.mul(1.0 / p.hues.len().to_f32())
+}
+/// The same with other colour on the whole.
+pub fn Paint.toned(mut p: Paint, to: Hue) {
+    let is_ = p.mean()
+    let by = hue(to.r / is_.r, to.g / is_.g, to.b / is_.b)
+    for i in 0u64..p.hues.len() { p.hues[i] = p.hues[i].by(by) }
+}
+/// Laid into a picture with its corner at `left`, `top`; its height goes into the fourth number around 128, `rise` of 1 fills it.
+pub fn Picture.lay(mut to: Picture, p: Paint, left: u64, top: u64, rise: f32) {
+    let (low, most) = (9.0f32, 0.0f32 - 9.0f32)
+    for h in p.high { low = low.min(h); most = most.max(h) }
+    let span = (most - low).max(0.000001)
+    for y in 0u64..p.side { for x in 0u64..p.side {
+        let i = ((top + y) * to.w + left + x) * 4u64
+        let c = p.hues[y * p.side + x]
+        to.points[i] = as_shown(c.r); to.points[i + 1u64] = as_shown(c.g); to.points[i + 2u64] = as_shown(c.b)
+        to.points[i + 3u64] = (128.0f32 + 254.0f32 * rise * ((p.high[y * p.side + x] - low) / span - 0.5)).to_u8()
+    } }
+}
