@@ -96,10 +96,17 @@ fn quarter_sun(three: u32, quarters: u32) -> f32 {
 fn vs(s_: Standing, shape: Corner) -> Varying {
     let c = shape;
     var s = s_;
-    let quarters = u32(s.more.x / 8.0 + 0.01);
-    s.more.x -= 8.0 * f32(quarters);
+    let steps = u32(s.more.x / 8.0 + 0.01);
+    s.more.x -= 8.0 * f32(steps);
+    let quarters = (steps / 256u) % 4u;
+    let rest = steps % 256u;
     var p = turned_quarters(vec3<f32>(c.p.xyz) / 4096.0 * s.place.w, quarters);
     var n = turned_quarters(c.n.xyz, quarters);
+    if (rest > 0u) {
+        let a = f32(rest) * 0.00613592315;
+        p = turned_so(p, vec2<f32>(cos(a), sin(a)));
+        n = turned_so(n, vec2<f32>(cos(a), sin(a)));
+    }
     let grows = s.more.x > 1.5;
     let leaf = (c.b.z & 240u) == 16u;
     if (grows) {

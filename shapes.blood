@@ -140,6 +140,8 @@ struct Stands { shape: u32, sprite: u32, own: ui.Color }
 /// From how large on the first of a shape's two files is drawn, if nothing else is said.
 priv const NEAR: f32 = 0.8
 
+/// In so many steps something built goes round, as shapes.part.wgsl has it.
+priv const ROUND_IN: f32 = 1024.0
 priv fn halved(c: f32) -> f32 { std.num.min<f32>(c * 0.5, 1.0) }
 
 /// How much of a shape is gone, from 0 to 2, as a whole number up to 200.
@@ -153,9 +155,10 @@ fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left
     let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
         // How much was gone and is to be, both in one number.
         .Breaks(was, is, high) => (if s.glows { 7.0f32 } else { 6.0f32 }, life.hundredths(was) + 256.0 * life.hundredths(is), if s.rooms { 0.0 - high } else { high }) } }
-    // What is built is turned by quarters. What sways is grown, and may be left out from afar: leaves.part.wgsl.
-    let quarters = if s.sways { 0.0f32 } else { std.f32.floor(s.turn * 4.0 + 0.5) - 4.0 * std.f32.floor((std.f32.floor(s.turn * 4.0 + 0.5)) / 4.0) }
-    let kind: f32 = 8.0 * quarters + if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
+    // What is built is turned in steps so small that a door swings smoothly. What sways is grown, and may be left out from afar: leaves.part.wgsl.
+    let turns = std.f32.floor(s.turn * ROUND_IN + 0.5)
+    let steps = if s.sways { 0.0f32 } else { turns - ROUND_IN * std.f32.floor(turns / ROUND_IN) }
+    let kind: f32 = 8.0 * steps + if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }
     life.Record.put(life.StandingRec { place: life.four(s.x, s.y, s.lift, s.size), when: life.four(s.begun, s.spread, way, s.ahead), tint, own: own8, more: life.four(kind, answers, across, down) }, mut out)
 }
 

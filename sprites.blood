@@ -91,7 +91,7 @@ pub struct Sprite {
     /// Which of many it is: people of the same kind differ by it in face, hair and what they wear.
     pub seed: u16 = 0
     /// How far it is turned to the right, as a share of a whole turn: about its foot, or about its middle. A shape
-    /// (`Shapes`) is turned over the ground, by whole quarters: from down the land's y to up its x.
+    /// (`Shapes`) is turned over the ground, by any share of a turn: from down the land's y to up its x.
     pub turn: f32 = 0.0
     pub about_middle: bool = false
     /// Not its piece but a cloud of dust, as wide.
