@@ -72,3 +72,15 @@ test "the sample of a stuff can be read like any shape, and stands on the ground
     for p in b.places() { low = low.min(life.craft.y(p)) }
     assert low > -0.001 && low < 0.001 && b.tris.len() > 1000u64
 }
+
+test "a body that physics lets fall is at what the game says, by whatever struck it" {
+    let body = life.watch.Machine { name: "A body", start: "Stands", lines: [("Stands", "A blow", "Falls"), ("Falls", "It lies still", "Lies")], lasts: [("Falls", 1.0, "Lies")] }
+    let r = Room.new([Thing { name: "guard", shelf: "Struck", acts: [Act { name: "Sword" }, Act { name: "Arrow" }], machine: .Some(body) }])
+    assert r.take("guard", "arrow>stands>falls") && r.shown.act == 1u64
+    r.goes(0.1)
+    for n in 0..20u64 { r.tells(if n < 15u64 { "Falls" } else { "Lies" }); r.goes(0.2 + 0.1 * n.to_f64()) }
+    assert r.at_what() is .Some((is, secs)) && is == "Lies" && secs > 0.3 && secs < 0.6
+    // Another blow, and it stands there struck anew.
+    let _ = r.on(.Act(0u64))
+    assert r.at_what() is .Some((is, secs)) && is == "Falls" && secs == 0.0
+}

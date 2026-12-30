@@ -249,18 +249,24 @@ priv fn Room.playing(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing) {
     v.scroll("acts", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("all", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             if t.machine is .Some(m) { r.walks(mut v, e, m) }
+            if t.machine is .Some(_) && t.acts.len() > 0u64 { v.spacer("by", .Fill, .Fixed(8.0)) }
             for i in 0..t.acts.len() { line_key(mut v, e, "act$i", t.acts[i].name, if t.acts[i].secs > 0.0 { "${hundredths(t.acts[i].secs)} s" } else { "" }, i == act, .Act(i)) }
+            if t.machine is .Some(m) { r.pictured(mut v, e, m) }
         }
     }
 }
 
-/// What can happen to it now, each to be pressed, and its whole machine, in which any state can be pressed.
+/// What can happen to it now, each to be pressed.
 priv fn Room.walks(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: life.watch.Machine) {
     let .Some((is, _)) = r.at_what() else { return }
     for i in 0..m.lines.len() {
         let (from, on, to) = m.lines[i]
         if from == is { line_key(mut v, e, "way$i", on, to, false, .Goes(to.clone())) }
     }
+}
+/// Its whole machine, in which any state can be pressed.
+priv fn Room.pictured(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: life.watch.Machine) {
+    let .Some((is, _)) = r.at_what() else { return }
     v.spacer("space", .Fill, .Fixed(8.0))
     let .Some(course) = r.course else { return }
     machine_drawn(mut v, e, "machine", course, 0u64, r.time, RIGHT - 20.0, is, is, { one => .Goes(one.clone()) })

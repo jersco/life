@@ -14,7 +14,7 @@ pub struct Thing {
     pub name: str
     /// Things of one shelf stand together, in the order given.
     pub shelf: str
-    /// What it can be seen doing; the first when it is taken from the shelf.
+    /// What it can be seen doing; the first when it is taken from the shelf. For one with a machine: by what it comes to what it comes to.
     pub acts: Vec<Act> = []
     /// How large it is, in points of the stand: as much is shown at first.
     pub size: f32 = 60.0
@@ -150,6 +150,8 @@ pub struct Room {
     /// Which ways through its machine it was led, and the number it is watched by: another whenever it did not go but was put there.
     course: Option<life.watch.Course> = .None
     walker: u64 = 0
+    /// What the game says it is at, and at which second of the stand's time it came to that (`Room.tells`).
+    now: Option<(str, f64)> = .None
 }
 
 /// Something wrong, and at which second of the act it is to be seen.
@@ -175,15 +177,17 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
             r.coming = []
             r.open = r.things[i].shelf.clone()
             r.taken += 1u64
+            r.now = .None
             if r.things[i].machine is .Some(m) { r.shown.walked = .Some(Walked {}); r.course = .Some(life.watch.Course.new([m.clone()])); r.walker += 1u64 }
             return r.asks()
         }
-        .Act(i) => { r.shown.act = i; r.shown.secs = 0.0 }
+        .Act(i) => { r.shown.act = i; r.shown.secs = 0.0; r.now = .None; r.walker += 1u64 }
         .Goes(to) => if r.at_what() is .Some((is, _)) && r.machine() is .Some(m) {
             let all = m.states()
             let leads = m.why(is, to) != ""
             r.shown.walked = .Some(Walked { from: placed(all, if leads { is } else { to }), to: placed(all, to) })
             r.shown.secs = 0.0
+            r.now = .None
             if !leads { r.walker += 1u64 }
             r.sees()
         }
@@ -214,7 +218,14 @@ fn Room.machine(r: Room) -> Option<life.watch.Machine> { if r.thing() is .Some(t
 pub fn Room.at_what(r: Room) -> Option<(str, f64)> {
     let .Some(m) = r.machine() else { return .None }
     let .Some(w) = r.shown.walked else { return .None }
+    if r.now is .Some((is, since)) { return .Some((is.clone(), std.num.max<f64>(r.shown.secs - since, 0.0))) }
     .Some(m.later(m.states()[w.to], r.shown.secs))
+}
+/// For what does not go by the clock alone, a body that falls and lies where physics leaves it: what the thing on the stand is at just
+/// now, as the game's own code has it. Once a frame; `Machine.lasts` is only about right then.
+pub fn Room.tells(mut r: Room, is: str) {
+    if r.now is .Some((was, since)) && was == is && since <= r.shown.secs { return }
+    r.now = .Some((is.clone(), r.shown.secs))
 }
 priv fn Room.sees(mut r: Room) {
     let .Some((is, _)) = r.at_what() else { return }
@@ -223,14 +234,16 @@ priv fn Room.sees(mut r: Room) {
     course.sees(r.time, [life.watch.Being { machine: 0u64, who: r.walker, is }])
     r.course = .Some(course)
 }
-/// The seconds until time does nothing more to it by itself, and one more to look at it.
+/// The seconds until time does nothing more to it by itself for a good while, and two more to look at it.
 fn Room.settles(r: Room) -> f32 {
     let .Some(m) = r.machine() else { return 0.0 }
     let .Some(w) = r.shown.walked else { return 0.0 }
     let (now, secs) = (m.states()[w.to].clone(), 0.0f32)
-    for _ in 0..8u64 { for (from, lasts, to) in m.lasts { if from == now { secs += lasts; now = to.clone(); break } } }
+    for _ in 0..8u64 { for (from, lasts, to) in m.lasts { if from == now && lasts <= A_WHILE { secs += lasts; now = to.clone(); break } } }
     secs + 2.0
 }
+
+priv const A_WHILE: f32 = 10.0
 
 /// Whose place it is, or who stands before it as it is seen.
 priv fn Room.under(r: Room, x: f32, y: f32, turn: f32) -> Option<u64> {
@@ -288,12 +301,13 @@ pub fn Room.goes(mut r: Room, time: f64) {
 pub fn Room.thing(r: Room) -> Option<Thing> { if r.shown.thing < r.things.len() { .Some(r.things[r.shown.thing].clone()) } else { .None } }
 
 /// Takes from the shelf what is called so, and has it do what is called so; `-` stands for a space. What its machine knows can be asked for
-/// too, and a way through it: `holed>falls`. Whether there is such a thing.
+/// too, and a way through it: `holed>falls`, or `arrow>stands>falls` where there is more than one thing that brings it about. Whether there
+/// is such a thing.
 pub fn Room.take(mut r: Room, name: str, act: str = "") -> bool {
     for i in 0..r.things.len() {
         if plain(r.things[i].name) != plain(name) { continue }
         let _ = r.on(.Take(i))
-        for k in 0..r.things[i].acts.len() { if plain(r.things[i].acts[k].name) == plain(act) { let _ = r.on(.Act(k)) } }
+        for step in std.text.split(act, ">") { for k in 0..r.things[i].acts.len() { if plain(r.things[i].acts[k].name) == plain(step) { let _ = r.on(.Act(k)) } } }
         if r.machine() is .Some(m) {
             for step in std.text.split(act, ">") { for one in m.states() { if plain(one) == plain(step) { let _ = r.on(.Goes(one.clone())) } } }
         }
