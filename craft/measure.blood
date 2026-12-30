@@ -1,0 +1,114 @@
+/// A shape judged by its numbers: what a look at it may miss, or would take a hundred looks to find.
+namespace life.craft
+
+pub struct Measure {
+    pub tris: u64 = 0
+    /// Its size and its lowest point, in units.
+    pub wide: f64 = 0.0, pub deep: f64 = 0.0, pub high: f64 = 0.0, pub low: f64 = 0.0
+    pub stuffs: u64 = 0
+    /// Of how many pieces it is, and how many of them hang in the air: nothing else is near them and they do not reach the ground.
+    pub pieces: u64 = 0, pub loose: u64 = 0
+    /// Triangles that look the other way than their corners say, those that are next to nothing, and those on which their stuff is four
+    /// times larger or smaller than on most.
+    pub inward: u64 = 0, pub slivers: u64 = 0, pub stretched: u64 = 0
+}
+
+/// How near counts as touching, in units; and how narrow a triangle is a sliver.
+priv const NEAR: f64 = 0.02
+priv const NARROW: f64 = 0.0012
+priv const OUT_OF_SCALE: f64 = 4.0
+
+/// What `corner_bytes` and `tri_bytes` wrote.
+pub fn Baked.read(corners: [u8], tris: [u8]) -> Option<Baked> {
+    if corners.len() == 0u64 || corners.len() % 20u64 != 0u64 || tris.len() % 6u64 != 0u64 { return .None }
+    let b = Baked {}
+    for k in 0..corners.len() / 20u64 {
+        let at = k * 20u64
+        b.corners.push(Packed {
+            p: [i16_at(corners, at), i16_at(corners, at + 2u64), i16_at(corners, at + 4u64), i16_at(corners, at + 6u64)]
+            n: [i8_at(corners, at + 8u64), i8_at(corners, at + 9u64), i8_at(corners, at + 10u64), i8_at(corners, at + 11u64)]
+            uv: [i16_at(corners, at + 12u64), i16_at(corners, at + 14u64)], b: [corners[at + 16u64], corners[at + 17u64], corners[at + 18u64], corners[at + 19u64]]
+        })
+    }
+    for k in 0..tris.len() / 6u64 {
+        let t: [u32; 3] = [std.bytes.load_u16_le(tris, k * 6u64).to_u32(), std.bytes.load_u16_le(tris, k * 6u64 + 2u64).to_u32(), std.bytes.load_u16_le(tris, k * 6u64 + 4u64).to_u32()]
+        for i in t { if i.to_u64() >= b.corners.len() { return .None } }
+        b.tris.push(t)
+    }
+    .Some(b)
+}
+priv fn i16_at(of: [u8], at: u64) -> i16 { let x = std.bytes.load_u16_le(of, at).to_i64(); (if x > 32767 { x - 65536 } else { x }).to_i16() }
+priv fn i8_at(of: [u8], at: u64) -> i8 { let x = of[at].to_i64(); (if x > 127 { x - 256 } else { x }).to_i8() }
+
+pub fn Baked.measure(b: Baked) -> Measure {
+    let out = Measure { tris: b.tris.len() }
+    let places = b.places()
+    if places.len() == 0u64 { return out }
+    let (lo, hi) = (places[0u64], places[0u64])
+    let used: Vec<bool> = Vec.filled(256u64, false)
+    for i in 0..places.len() { lo = std.simd.f64x4.min(lo, places[i]); hi = std.simd.f64x4.max(hi, places[i]); used[b.corners[i].b[0].to_u64()] = true }
+    for u in used { if u { out.stuffs += 1u64 } }
+    out.wide = x(hi) - x(lo)
+    out.high = y(hi) - y(lo)
+    out.deep = z(hi) - z(lo)
+    out.low = y(lo)
+    let (piece, many) = pieces(places, b.tris)
+    out.pieces = many
+    // The box of each piece, and how large a repeat of its stuff is on each triangle.
+    let boxes: Vec<(simd<f64, 4>, simd<f64, 4>)> = Vec.filled(many, (v(1.0e9, 1.0e9, 1.0e9), v(-1.0e9, -1.0e9, -1.0e9)))
+    let scales: Vec<Vec<f64>> = Vec.from_fn(256u64, { _ => [] })
+    let scale: Vec<f64> = []
+    for k in 0..b.tris.len() {
+        let t = b.tris[k]
+        let (i, j, l) = (t[0].to_u64(), t[1].to_u64(), t[2].to_u64())
+        let (p, q, r) = (places[i], places[j], places[l])
+        let own = boxes[piece[k].to_u64()]
+        boxes[piece[k].to_u64()] = (std.simd.f64x4.min(std.simd.f64x4.min(own.0, p), std.simd.f64x4.min(q, r)), std.simd.f64x4.max(std.simd.f64x4.max(own.1, p), std.simd.f64x4.max(q, r)))
+        let face = cross(q - p, r - p)
+        let twice = norm(face)
+        let longest = norm(q - p).max(norm(r - q)).max(norm(p - r))
+        if twice < NARROW * longest { out.slivers += 1u64; scale.push(0.0); continue }
+        let ways = way_at(b.corners[i]) + way_at(b.corners[j]) + way_at(b.corners[l])
+        if dot(face, ways) < 0.0 { out.inward += 1u64 }
+        let (a, c, d) = (b.corners[i].uv, b.corners[j].uv, b.corners[l].uv)
+        let on = ((c[0].to_f64() - a[0].to_f64()) * (d[1].to_f64() - a[1].to_f64()) - (d[0].to_f64() - a[0].to_f64()) * (c[1].to_f64() - a[1].to_f64())).abs() / 2048.0 / 2048.0
+        let s = if on > 1.0e-9 { (twice / on).sqrt() } else { 0.0 }
+        scale.push(s)
+        if s > 0.0 { scales[b.corners[i].b[0].to_u64()].push(s) }
+    }
+    let half: Vec<f64> = []
+    for k in 0..256u64 { let all = scales[k].clone(); std.perf.stats.sort_f64(mut all); half.push(if all.is_empty() { 0.0 } else { all[all.len() / 2u64] }) }
+    for k in 0..b.tris.len() {
+        let h = half[b.corners[b.tris[k][0].to_u64()].b[0].to_u64()]
+        if scale[k] > 0.0 && (scale[k] > h * OUT_OF_SCALE || scale[k] * OUT_OF_SCALE < h) { out.stretched += 1u64 }
+    }
+    let gap = v(NEAR, NEAR, NEAR)
+    for k in 0..many {
+        let (a, c) = (boxes[k].0 - gap, boxes[k].1 + gap)
+        if y(a) <= 0.0 { continue }
+        let near = false
+        for o in 0..many {
+            if o == k { continue }
+            let (e, f) = boxes[o]
+            if x(e) <= x(c) && x(f) >= x(a) && y(e) <= y(c) && y(f) >= y(a) && z(e) <= z(c) && z(f) >= z(a) { near = true; break }
+        }
+        if !near { out.loose += 1u64 }
+    }
+    out
+}
+priv fn way_at(c: Packed) -> simd<f64, 4> { v(c.n[0].to_f64(), c.n[1].to_f64(), c.n[2].to_f64()) }
+
+test "a shape is measured from its bytes, and a piece in the air is found" {
+    let b = Baked {}
+    for (x, y) in [(0i16, 0i16), (8192i16, 8192i16)] {
+        let first = b.corners.len().to_u32()
+        for (dx, dy) in [(0i16, 0i16), (4096i16, 0i16), (0i16, 4096i16)] { b.corners.push(Packed { p: [x + dx, y + dy, 0i16, 0i16], n: [0i8, 0i8, 127i8, 0i8], uv: [dx / 2i16, dy / 2i16], b: [3u8, 0u8, 0u8, 0u8] }) }
+        b.tris.push([first, first + 1u32, first + 2u32])
+    }
+    b.tris.push([0u32, 2u32, 1u32])
+    let .Some(again) = Baked.read(b.corner_bytes(), b.tri_bytes()) else { assert false; return }
+    let m = again.measure()
+    assert m.tris == 3u64 && m.pieces == 2u64 && m.loose == 1u64 && m.inward == 1u64 && m.stuffs == 1u64 && m.stretched == 0u64
+    assert m.wide == 3.0 && m.high == 3.0 && m.low == 0.0
+    assert Baked.read([1u8, 2u8], []) is .None
+}

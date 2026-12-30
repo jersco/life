@@ -37,6 +37,10 @@ pub struct Shapes {
     low: Vec<u32> = []
     /// By place in the sheet, in order: where the cut is, and which shape it is (or what else).
     cuts: Vec<(u32, u32)> = []
+    /// Those that are in no file: `Shapes.given`.
+    own: Vec<(u64, Vec<(ui.Kept, ui.Kept)>)> = []
+    /// All are seen as this file of theirs has them, from however far: for a tool that shows how something looks from afar.
+    pub only: Option<u64> = .None
 }
 
 const CLOTH: u32 = 0xFFFF_FFFEu32
@@ -100,6 +104,7 @@ priv fn own_share(x: f32, y: f32) -> f32 {
 
 /// Which file of the `i`th shape is drawn at a scale.
 priv fn Shapes.level(s: Shapes, i: u64, scale: f32) -> u64 {
+    if s.only is .Some(k) { return std.num.min<u64>(k, s.from[i].len()) }
     let n = 0u64
     for f in s.from[i] { if scale < f { n += 1u64 } }
     n
@@ -118,12 +123,31 @@ pub fn Shapes.listed(s: Shapes) -> Vec<(str, life.Cut, u64)> {
     out
 }
 
-/// The same shapes, each from another folder of `assets/`, and each only as its file `level` has it if that is said: for a tool that
-/// shows how they were, or how they look from afar.
-pub fn Shapes.within(s: Shapes, folder: str, level: Option<u64> = .None) -> Shapes {
-    let names = [ "$folder$n" for n in s.names ]
-    let from = [ if level is .Some(k) { [if i < k { std.f32.MAX } else { 0.0 } for i in 0..f.len()] } else { f.clone() } for f in s.from ]
-    Shapes { names, from, outlines: s.outlines.clone(), shader: s.shader.clone(), cut: s.cut.clone(), source: s.source.clone(), blocks: s.blocks.clone(), leaves: s.leaves.clone(), liquids: s.liquids.clone(), low: s.low.clone(), cuts: s.cuts.clone(), ..s }
+/// Puts a shape made just now beside the one in `file`: `of` are its corners and triangles, from near to far. The answer is the cut that
+/// shows it; given once more it takes the place of the last. For a tool that shows what a change does before it is kept.
+pub fn Shapes.given(mut s: Shapes, file: str, move of: Vec<(ui.Kept, ui.Kept)>) -> life.Cut {
+    let name = "given/$file"
+    let old = 0u64
+    let at = s.names.len()
+    for i in 0..s.names.len() { if s.names[i] == file { old = i }; if s.names[i] == name { at = i } }
+    let cut = life.Cut { x: (at % 60000u64).to_u16(), y: 65535u16, w: 1u16, h: 1u16, foot_x: 0i16, foot_y: 0i16 }
+    if at == s.names.len() {
+        s.names.push(name)
+        s.from.push([])
+        if s.low.contains(old.to_u32()) { s.low.push(at.to_u32()) }
+        s.cuts.push((life.key_of(cut), at.to_u32()))
+        s.done()
+    }
+    s.from[at] = [ s.from[old][k] for k in 0..std.num.min<u64>(s.from[old].len(), of.len().saturating_sub(1u64)) ]
+    s.own.retain { one => one.0 != at }
+    s.own.push((at, of))
+    cut
+}
+
+/// Where the corners and the triangles of one of its files are.
+priv fn Shapes.file(s: Shapes, i: u64, level: u64) -> (ui.Kept, ui.Kept) {
+    for (at, of) in s.own { if at == i && level < of.len() { return (of[level].0.clone(), of[level].1.clone()) } }
+    (ui.Kept.asset("${s.names[i]}.$level.v"), ui.Kept.asset("${s.names[i]}.$level.i"))
 }
 
 /// The cut is the cloth of the shape given before it; or it is its lit windows.
@@ -314,8 +338,8 @@ fn cast_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>, s
             let at = p.first[i] + level
             for records in [p.whole[at].view_of(), p.cut[at].view_of(), p.broken[at].view_of()] {
                 if records.len() == 0u64 { continue }
-                let file = "${s.names[i]}.$level"
-                draws.push(ui.Draw { shader: life.shapes_cast_shader(), records: ui.Kept.of(records), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i"), numbers: numbers.clone(), casts: side })
+                let (vertices, indices) = s.file(i, level)
+                draws.push(ui.Draw { shader: life.shapes_cast_shader(), records: ui.Kept.of(records), vertices, indices, numbers: numbers.clone(), casts: side })
             }
         }
     }
@@ -345,9 +369,9 @@ fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
 /// `numbers` are those of `Shapes.numbers`.
 fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec<f32>, cut: bool, open: bool = false) -> ui.Draw {
     let own = life.own_numbers(numbers, ui.Kept.len(records) > 0u64)
-    let file = "${s.names[i]}.$level"
+    let (vertices, indices) = s.file(i, level)
     ui.Draw {
-        shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i")
+        shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices, indices
         textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: !open, blend: cut
     }
 }

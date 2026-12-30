@@ -1,0 +1,7 @@
+/// The desk of a studio: what needs the machine, which no window has. It lends the window the numbers of the source, and makes what is on
+/// the stand from its source whenever that changes. A game says where its source is and what makes its things (`Desk`).
+Package {
+    name: "life.studio.desk"
+    caps: [.Net, .Clock, .Fs, .Process]
+    deps: [Dep { name: "life.studio", allow_ffi: true }, Dep { name: "life.line", caps: [.Net, .Clock, .Fs] }, Dep { name: "life.craft" }]
+}

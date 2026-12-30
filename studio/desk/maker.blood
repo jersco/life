@@ -1,0 +1,106 @@
+/// What makes the things of a game out of its source: a program of the game's own, built again when that changes.
+namespace life.studio.desk
+
+pub struct Maker {
+    /// The folders its source is in.
+    pub source: Vec<str>
+    /// The command that builds it, word by word, and the program that comes of it.
+    pub builds: Vec<str>
+    pub program: str
+    /// What the program is called with to make a thing; none for what it does not make. `OUT/` begins the names of folders it writes to,
+    /// which are named as those of `assets/`.
+    pub words: fn(str) -> Vec<str>
+    /// Metres to a unit of its shapes.
+    pub metres: f64 = 1.0
+}
+
+priv const OUT: str = "build/studio/made"
+
+/// Another number whenever a file of its source is another.
+pub fn Maker.state_of_source(m: Maker, root: str) -> u64 needs { std.sys.Fs } {
+    let state = 1u64
+    for folder in m.source { state = state_of(state, "$root/$folder") }
+    state
+}
+priv fn state_of(so_far: u64, folder: str) -> u64 needs { std.sys.Fs } {
+    let state = so_far
+    for f in std.sys.Fs.list(folder) ?? [] {
+        let path = "$folder/${f.name}"
+        if f.name.ends_with(".blood") { state = state.wrapping_add(std.hash.crc32c(std.bytes.of_str(path).view_of()).to_u64().wrapping_mul(0x9E3779B97F4A7C15u64) ^ (try { std.sys.Fs.stat(path)?.modified.ns.to_u64() } catch { std.sys.IoError { .. } => 0u64 })) }
+        else if !f.name.contains(".") { state = state_of(state, path) }
+    }
+    state
+}
+
+/// Makes it, and says what came of it, with its files if they are others than the game has.
+pub fn Maker.makes_it(m: Maker, root: str, name: str) -> (life.studio.Made, Vec<life.studio.File>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let timer = std.time.Timer.start()
+    let call = m.words
+    let words = call(name)
+    let out = life.studio.Made { thing: name.clone() }
+    if words.len() == 0u64 { return (out, []) }
+    out.wrong = runs(m.builds)
+    if out.wrong != "" { return (out, []) }
+    let folders: Vec<str> = []
+    let told: Vec<str> = [m.program.clone()]
+    for w in words {
+        if w.starts_with("OUT/") { folders.push(w[4u64..w.len()].clone()); told.push("$root/$OUT/${w[4u64..w.len()]}") } else { told.push(w.clone()) }
+    }
+    for f in folders { empties("$root/$OUT/$f") }
+    out.wrong = runs(told)
+    if out.wrong != "" { return (out, []) }
+    let ours: Vec<(str, Vec<u8>)> = []
+    let games: Vec<(str, Vec<u8>)> = []
+    for f in folders {
+        for name in names_in("$root/$OUT/$f") {
+            let (new, old) = (std.sys.Fs.read("$root/$OUT/$f/$name") ?? [], std.sys.Fs.read("$root/assets/$f/$name") ?? [])
+            if new != old { out.other = true }
+            ours.push(("$f/$name", new))
+            games.push(("$f/$name", old))
+        }
+    }
+    let files: Vec<life.studio.File> = []
+    if out.other { for (name, bytes) in ours { files.push(life.studio.File { name: name.clone(), bytes: std.enc.base64_str(bytes, .Standard) }) } }
+    out.facts = compared(measured(ours, m.metres), measured(games, m.metres))
+    out.ms = timer.elapsed_ns() / 1000000u64
+    (out, files)
+}
+
+/// What was made last goes to where the game has it.
+pub fn Maker.keeps(m: Maker, root: str, name: str) -> str needs { std.sys.Fs } {
+    let many = 0u64
+    let call = m.words
+    for w in call(name) {
+        if !w.starts_with("OUT/") { continue }
+        let f = w[4u64..w.len()]
+        for file in names_in("$root/$OUT/$f") {
+            let written = try { std.sys.Fs.write_atomic("$root/assets/$f/$file", std.sys.Fs.read("$root/$OUT/$f/$file")?)?; true } catch { std.sys.IoError { .. } => false }
+            if !written { return "assets/$f/$file could not be written" }
+            many += 1u64
+        }
+    }
+    "$name is kept: $many files"
+}
+
+/// What it had to say if it did not go well.
+priv fn runs(words: Vec<str>) -> str needs { std.sys.Process } {
+    let c = std.sys.command(words[0u64])
+    for i in 1..words.len() { std.sys.arg(mut c, words[i]) }
+    try {
+        let o = std.sys.Process.run_status(c)?
+        if o.status is .Code(0) { "" } else { let said = "${o.stderr}${o.stdout}"; said[0u64..std.num.min<u64>(said.len(), 1500u64)].clone() }
+    } catch { std.sys.IoError { kind, path } => "$path: ${kind.message()}" }
+}
+
+fn names_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for f in std.sys.Fs.list(folder) ?? [] { out.push(f.name.clone()) }
+    out.sort()
+    out
+}
+/// The folder is there, with nothing in it.
+priv fn empties(folder: str) needs { std.sys.Fs } {
+    let path = ""
+    for part in std.text.split(folder, "/") { path = if path == "" { part.clone() } else { "$path/$part" }; std.sys.Fs.create_dir(path) ?? () }
+    for name in names_in(folder) { std.sys.Fs.remove("$folder/$name") ?? () }
+}

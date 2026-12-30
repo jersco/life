@@ -1,0 +1,50 @@
+/// The desk open: it answers the window, and looks after the thing on the stand.
+///
+///     life.studio.desk.lends(life.studio.desk.Desk { numbers: ["shader"], maker: .Some(…) })?
+namespace life.studio.desk
+
+pub struct Desk {
+    /// The folder of the game.
+    pub root: str = "."
+    /// Folders whose source has numbers to try.
+    pub numbers: Vec<str> = []
+    pub maker: Option<Maker> = .None
+}
+
+/// How often the source is looked at, in thousandths of a second.
+priv const LOOKS: u64 = 120u64
+
+pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    let door = life.line.open(life.studio.PORT, false, "", mut poll)?
+    std.sys.Stdio.eprintln("The desk is open: ${read_numbers(d.root, d.numbers).len()} numbers")
+    // Who asked for what is on the stand, and the state of the source it was last made from.
+    let stand: Option<(u64, str)> = .None
+    let made = 0u64
+    let open = true
+    while open {
+        for e in door.wait(mut poll, LOOKS) {
+            let .Said { id, words } = e else { continue }
+            let asked: Option<life.studio.Ask> = try std.json.decode<life.studio.Ask>(words)
+            let .Some(a) = asked else { continue }
+            let answer = match a {
+                .Numbers => life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)) }
+                .Write { number, to } => {
+                    let note = if write_number(d.root, number, to) { "In ${number.file}" } else { "Not written: ${number.file} was changed meanwhile" }
+                    life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)), note }
+                }
+                .Stand(name) => { stand = .Some((id, name.clone())); made = 0u64; continue }
+                .Keep(name) => if d.maker is .Some(m) { life.studio.Answer { note: m.keeps(d.root, name) } } else { continue }
+            }
+            door.say(mut poll, id, std.json.encode(answer))
+        }
+        if stand is .Some((id, name)) && d.maker is .Some(m) {
+            let now = m.state_of_source(d.root)
+            if now == made { continue }
+            made = now
+            let (it, files) = m.makes_it(d.root, name)
+            for f in files { door.say(mut poll, id, std.json.encode(life.studio.Answer { file: .Some(f.clone()) })) }
+            door.say(mut poll, id, std.json.encode(life.studio.Answer { made: .Some(it) }))
+        }
+    }
+}

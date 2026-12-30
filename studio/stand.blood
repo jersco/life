@@ -20,14 +20,34 @@ pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: 
     let points: Vec<life.Point> = []
     let triangles: Vec<u16> = []
     let ink = ui.Color { r: 1.0, g: 0.5, b: 0.0, a: 1.0 }
-    for j in 0..=10u16 { for i in 0..=20u16 {
-        let (x, y) = (i.to_f32() * WIDE / 20.0, j.to_f32() * HIGH / 10.0)
+    for j in 0..=15u16 { for i in 0..=30u16 {
+        let (x, y) = (i.to_f32() * WIDE / 30.0, j.to_f32() * HIGH / 15.0)
         points.push(life.Point { x, y, u: x / repeat, v: y * life.DEEP / repeat, color: ink })
-        if i < 20u16 && j < 10u16 { let a = j * 21u16 + i; for n in [a, a + 1u16, a + 21u16, a + 21u16, a + 1u16, a + 22u16] { triangles.push(n) } }
+        if i < 30u16 && j < 15u16 { let a = j * 31u16 + i; for n in [a, a + 1u16, a + 31u16, a + 31u16, a + 1u16, a + 32u16] { triangles.push(n) } }
     } }
     let on = life.Mesh { wide: WIDE, high: HIGH, ..ground }
     on.put(1u32, [life.Patch { points, triangles }])
     Stand { sheet, packed, models, ground: on }
+}
+
+/// Shapes made anew, as files called `FILE.0.v`, `FILE.0.i` and so on from near to far: they stand beside those the game has. The answer
+/// is a cut to put each on the stand by.
+pub fn Stand.takes(mut s: Stand, files: Vec<File>) -> Vec<(str, life.Cut)> {
+    let out: Vec<(str, life.Cut)> = []
+    for f in files {
+        if !f.name.ends_with(".0.v") { continue }
+        let name = f.name[0u64..f.name.len() - 4u64]
+        let of: Vec<(ui.Kept, ui.Kept)> = []
+        for k in 0..files.len() {
+            if bytes_in(files, "$name.$k.v") is .Some(v) && bytes_in(files, "$name.$k.i") is .Some(i) { of.push((ui.Kept.of(v), ui.Kept.of(i))) } else { break }
+        }
+        out.push((name.clone(), s.packed.shapes.given(name, of)))
+    }
+    out
+}
+priv fn bytes_in(files: Vec<File>, name: str) -> Option<Vec<u8>> {
+    for f in files { if f.name == name { return .Some(std.enc.base64_decode_vec(std.bytes.of_str(f.bytes).view_of(), .Standard) ?? []) } }
+    .None
 }
 
 /// Draws it. `put` adds the records of a person, as `life.land_with` wants it.

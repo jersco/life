@@ -44,6 +44,22 @@ pub struct Shown {
     pub level: Option<u64> = .None
     /// The light, by its place among `Room.lights`.
     pub light: u64 = 0
+    /// Its `Thing.size`, and which of the two it is while it is another than the game has.
+    pub size: f32 = 60.0
+    pub seen: Seen = .After
+}
+
+/// A thing that was changed: as it is now, as the game has it, or one beside the other.
+@derive(Copy, Eq)
+pub enum Seen { Before, After, Both }
+
+/// Where it is to stand on the ground, and whether it is the changed one that stands there: one place, or two beside each other on the
+/// screen.
+pub fn Shown.places(on: Shown, camera: ui.Zoom) -> Vec<(f32, f32, bool)> {
+    let (x, y) = (WIDE / 2.0, HIGH / 2.0)
+    if on.seen != .Both { return [(x, y, on.seen == .After)] }
+    let (a, b) = life.Round.of(camera.turn.x).back(on.size * 0.55, 0.0)
+    [(x - a, y - b, false), (x + a, y + b, true)]
 }
 
 pub enum Msg {
@@ -52,11 +68,14 @@ pub enum Msg {
     Side(f32), Spin(bool)
     Pause(bool), Speed(f32), To(f32), Step(f32)
     Grid(bool)
+    Seen(Seen)
+    /// What was made of it goes into the game.
+    Keep
 }
 
 /// The stand's ground, in points: what is on it stands in the middle.
-pub const WIDE: f32 = 960.0
-pub const HIGH: f32 = 480.0
+pub const WIDE: f32 = 1440.0
+pub const HIGH: f32 = 720.0
 
 pub struct Room {
     pub things: Vec<Thing> = []
@@ -75,6 +94,10 @@ pub struct Room {
     taken: u64 = 0
     spins: bool = false
     grid: bool = true
+    /// What the desk made of the thing on the stand, and its files as they come in; and what it said last.
+    pub made: Option<Made> = .None
+    coming: Vec<File> = []
+    said: str = ""
 }
 
 pub fn Room.new(move things: Vec<Thing>, move lights: Vec<str> = [], metre: f32 = 0.0) -> Room {
@@ -82,14 +105,19 @@ pub fn Room.new(move things: Vec<Thing>, move lights: Vec<str> = [], metre: f32 
     Room { things, lights, metre, open }
 }
 
-pub fn Room.on(mut r: Room, msg: Msg) {
+/// The answer is for the desk, if there is one.
+pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
     match msg {
         .Find(words) => r.find = words.clone()
         .Open(shelf) => r.open = if r.open == shelf { "" } else { shelf.clone() }
         .Take(i) => if i < r.things.len() {
-            r.shown = Shown { thing: i, light: r.shown.light }
+            r.shown = Shown { thing: i, light: r.shown.light, size: r.things[i].size }
+            r.made = .None
+            r.said = ""
+            r.coming = []
             r.open = r.things[i].shelf.clone()
             r.taken += 1u64
+            return r.asks()
         }
         .Act(i) => { r.shown.act = i; r.shown.secs = 0.0 }
         .Which(by) => { let to = r.shown.which.to_i64() + by; r.shown.which = if to < 0 { 0u64 } else { to.to_u64() } }
@@ -102,7 +130,35 @@ pub fn Room.on(mut r: Room, msg: Msg) {
         .To(secs) => { r.paused = true; r.shown.secs = secs.to_f64() }
         .Step(by) => { r.paused = true; r.shown.secs = std.num.max<f64>(r.shown.secs + by.to_f64(), 0.0) }
         .Grid(on) => r.grid = on
+        .Seen(to) => {
+            // Two need more room than one.
+            if to != r.shown.seen && (to == .Both || r.shown.seen == .Both) { r.taken += 1u64 }
+            r.shown.seen = to
+        }
+        .Keep => return if r.thing() is .Some(t) { .Some(.Keep(t.name.clone())) } else { .None }
     }
+    .None
+}
+
+/// What the desk is to look after: ask it when the line to it opens, and when the room does.
+pub fn Room.asks(r: Room) -> Option<Ask> { if r.thing() is .Some(t) { .Some(.Stand(t.name.clone())) } else { .None } }
+
+/// Takes in what the desk says. The answer is the files of a thing that was made anew, all of them, for whoever draws it.
+pub fn Room.hears(mut r: Room, a: Answer) -> Vec<File> {
+    if a.note != "" { r.said = a.note.clone() }
+    if a.file is .Some(f) { r.coming.push(f.clone()) }
+    let .Some(m) = a.made else { return [] }
+    let files = r.coming.clone()
+    r.coming = []
+    let .Some(t) = r.thing() else { return [] }
+    if m.thing != t.name { return [] }
+    let before = r.made is .Some(old) && old.other
+    // What does not build leaves on the stand what was there.
+    if m.wrong != "" { r.made = .Some(if r.made is .Some(old) { Made { wrong: m.wrong.clone(), ..old.clone() } } else { m.clone() }); return [] }
+    r.said = ""
+    if m.other != before { let _ = r.on(.Seen(if m.other { .Both } else { .After })) }
+    r.made = .Some(m.clone())
+    files
 }
 
 /// Its time goes on to `time` of the engine's clock.
@@ -118,8 +174,8 @@ pub fn Room.thing(r: Room) -> Option<Thing> { if r.shown.thing < r.things.len() 
 pub fn Room.take(mut r: Room, name: str, act: str = "") -> bool {
     for i in 0..r.things.len() {
         if plain(r.things[i].name) != plain(name) { continue }
-        r.on(.Take(i))
-        for k in 0..r.things[i].acts.len() { if plain(r.things[i].acts[k].name) == plain(act) { r.on(.Act(k)) } }
+        let _ = r.on(.Take(i))
+        for k in 0..r.things[i].acts.len() { if plain(r.things[i].acts[k].name) == plain(act) { let _ = r.on(.Act(k)) } }
         return true
     }
     false
@@ -131,6 +187,7 @@ priv fn plain(words: str) -> str { std.text.replace(std.text.lower(words), " ", 
 pub fn Room.told(r: Room) -> str {
     let .Some(t) = r.thing() else { return "{}" }
     let act = if r.shown.act < t.acts.len() { t.acts[r.shown.act].name.clone() } else { "" }
-    let ms = (r.shown.secs * 1000.0).to_u64()
-    "{\"thing\":\"${t.name}\",\"shelf\":\"${t.shelf}\",\"act\":\"$act\",\"ms\":$ms,\"which\":${r.shown.which}}"
+    std.json.encode(Told { thing: t.name.clone(), shelf: t.shelf.clone(), act, ms: (r.shown.secs * 1000.0).to_u64(), which: r.shown.which, said: r.said.clone(), made: r.made.clone() })
 }
+@derive(std.Json)
+priv struct Told { thing: str, shelf: str, act: str, ms: u64, which: u64, said: str, made: Option<Made> }

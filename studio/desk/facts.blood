@@ -1,0 +1,34 @@
+namespace life.studio.desk
+
+/// The facts of shapes as `life.craft` bakes them, `NAME.0.v` and `NAME.0.i` from near and so on; none of anything else.
+fn measured(files: Vec<(str, Vec<u8>)>, metres: f64) -> Vec<(str, str)> {
+    let levels: Vec<life.craft.Measure> = []
+    for (name, v) in files {
+        if !name.ends_with(".v") { continue }
+        for (other, i) in files { if other == "${name[0u64..name.len() - 2u64]}.i" { if life.craft.Baked.read(v, i) is .Some(b) { levels.push(b.measure()) } } }
+    }
+    if levels.len() == 0u64 { return [] }
+    let near = levels[0u64]
+    let far = ""
+    for k in 1..levels.len() { far = if far == "" { "${levels[k].tris}" } else { "$far / ${levels[k].tris}" } }
+    [("Triangles", "${near.tris}"), ("From further off", far), ("Wide, deep, high", "${tenth(near.wide * metres)} x ${tenth(near.deep * metres)} x ${tenth(near.high * metres)} m"), ("Stuffs", "${near.stuffs}")
+        ("Pieces", "${near.pieces}"), ("Pieces that touch nothing", "${near.loose}"), ("Lowest point", "${tenth(near.low * metres)} m"), ("Triangles that look inward", "${near.inward}"), ("Slivers", "${near.slivers}"), ("Texture out of scale", "${near.stretched}")]
+}
+priv fn tenth(x: f64) -> str { let n = std.f64.round(std.f64.abs(x) * 10.0).to_u64(); "${if x < 0.0 && n > 0u64 { "-" } else { "" }}${n / 10u64}.${n % 10u64}" }
+
+fn compared(now: Vec<(str, str)>, was: Vec<(str, str)>) -> Vec<life.studio.Fact> {
+    let out: Vec<life.studio.Fact> = []
+    for i in 0..now.len() { out.push(life.studio.Fact { what: now[i].0.clone(), now: now[i].1.clone(), was: if i < was.len() && was[i].1 != now[i].1 { was[i].1.clone() } else { "" } }) }
+    out
+}
+
+/// The facts of every shape in a folder of the game's, by its name: what is wrong is found without looking at each.
+pub fn all_measured(folder: str, metres: f64) -> Vec<(str, Vec<(str, str)>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Vec<(str, str)>)> = []
+    for file in names_in(folder) {
+        if !file.ends_with(".0.v") { continue }
+        let name = file[0u64..file.len() - 4u64]
+        out.push((name.clone(), measured([("$name.0.v", std.sys.Fs.read("$folder/$name.0.v") ?? []), ("$name.0.i", std.sys.Fs.read("$folder/$name.0.i") ?? [])], metres)))
+    }
+    out
+}

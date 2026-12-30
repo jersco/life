@@ -1,0 +1,46 @@
+/// What a studio's window and its desk (`life.studio.desk`) say to one another, each a line of JSON over a web socket on this machine. The
+/// window works without a desk; then it has no numbers, and nothing of it is made anew.
+namespace life.studio
+
+pub const PORT: u16 = 8411u16
+
+@derive(std.Json)
+pub enum Ask {
+    /// The numbers of the source; and one of them written into it.
+    Numbers, Write { number: Number, to: f32 }
+    /// This is on the stand: it is made from its source now, and again whenever that changes.
+    Stand(str)
+    /// What was made of it goes into the game.
+    Keep(str)
+}
+
+@derive(std.Json)
+pub struct Answer {
+    /// All of them as the source has them now, or none if nothing was asked of them.
+    pub numbers: Option<Vec<Number>> = .None
+    pub note: str = ""
+    /// The files of what was made come before it, each by itself.
+    pub file: Option<File> = .None
+    pub made: Option<Made> = .None
+}
+
+/// What the desk made of the thing on the stand.
+@derive(std.Json)
+pub struct Made {
+    pub thing: str
+    /// Thousandths of a second from the change until it was made.
+    pub ms: u64 = 0
+    /// What the compiler or the maker has against it.
+    pub wrong: str = ""
+    /// Whether it is another than the game has; only then its files are sent.
+    pub other: bool = false
+    pub facts: Vec<Fact> = []
+}
+
+/// Its name is the one it has under `assets/`, its bytes are in base64.
+@derive(std.Json)
+pub struct File { pub name: str, pub bytes: str }
+
+/// Something measured, and what it was in the game, if that is another.
+@derive(std.Json)
+pub struct Fact { pub what: str, pub now: str, pub was: str = "" }

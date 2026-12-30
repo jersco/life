@@ -51,7 +51,7 @@ priv fn Room.aims(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) 
     let kept = v.kept("aimed", 2u64)
     let (sides, taken) = (r.sides.to_f32() + 1.0, r.taken.to_f32() + 1.0)
     if kept[1u64] != taken && r.shown.thing < r.things.len() {
-        let scale = std.num.clamp<f32>(size.h * 0.62 / std.num.max<f32>(r.things[r.shown.thing].size, 1.0), 0.8, 24.0)
+        let scale = std.num.clamp<f32>(size.h * (if r.shown.seen == .Both { 0.44f32 } else { 0.62 }) / std.num.max<f32>(r.things[r.shown.thing].size, 1.0), 0.8, 24.0)
         let token = if kept[1u64] == 0.0 { motion.INSTANT } else { motion.SETTLE }
         v.slide_to(camera.scale, scale, token)
         v.slide_to(camera.x, 0.0, token)
@@ -93,6 +93,7 @@ priv fn Room.metres(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size
         }
         // How high: at the corner that is left on the screen.
         let foot = on.at(0.0 - far * round.c, far * round.s)
+        if r.shown.seen == .Both { foot.x -= r.shown.size * 0.55 * camera.scale.x }
         for i in 0..many * 2 {
             let ink = ui.Color.from_rgb(if i % 2 == 0 { 0xffffffu32 } else { 0x60a5fau32 }, 0.7)
             let (a, b) = (i.to_f32() * k * step * UP, (i + 1).to_f32() * k * step * UP)
@@ -135,6 +136,11 @@ priv fn small(style: vein.ButtonStyle = .Bordered) -> vein.ButtonSpec { vein.But
 priv fn Room.sides_row(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
     v.col("under", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.all(12.0) }) { mut v =>
         v.spacer("space", .Fill, .Fill)
+        if r.shown.seen == .Both {
+            v.row("which", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0 } }) { mut v =>
+                for (key, name) in [("was", "Before"), ("now", "After")] { v.col(key, ui.Box { w: .Fill, align: .Center }) { mut v => vein.span(mut v, e, "t", name, .Headline, .Primary) } }
+            }
+        }
         v.row("sides", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { mut v =>
             let sides: [(str, f32); 4] = [("Front", 0.0), ("3/4", 45.0), ("Side", 90.0), ("Back", 180.0)]
             for (name, turn) in sides { vein.button(mut v, e, name, name, .Side(turn), small()) }
@@ -155,6 +161,7 @@ priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
                 vein.span(mut v, e, "value", facts[i].1, .Caption, .Primary)
             }
         }
+        if r.made is .Some(m) { r.made_drawn(mut v, e, m) }
         if t.many {
             v.row("which", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
                 vein.button(mut v, e, "before", "One before", .Which(-1), vein.ButtonSpec { fill: true, ..small() })
@@ -170,6 +177,28 @@ priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
         if r.lights.len() > 1u64 { vein.picker(mut v, e, "light", r.lights, r.shown.light, { i => .Light(i) }) }
         if t.acts.len() > 0u64 { r.playing(mut v, e, t) }
     }
+}
+
+/// What the desk made of it: how it differs from what the game has, in numbers too.
+priv fn Room.made_drawn(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: Made) {
+    for i in 0..m.facts.len() {
+        let f = m.facts[i]
+        v.row("made$i", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            vein.span(mut v, e, "what", f.what, .Caption, .Secondary)
+            v.spacer("space", .Fill, .Hug)
+            if f.was != "" { vein.span(mut v, e, "was", "${f.was}  >", .Caption, .Secondary) }
+            vein.span(mut v, e, "now", f.now, .Caption, if f.was != "" { .Orange } else { .Primary })
+        }
+    }
+    if m.wrong != "" {
+        v.scroll("wrong", ui.Box { w: .Fill, h: .Fixed(150.0) }) { mut v => vein.text(mut v, e, "words", m.wrong, .Caption, .Red) }
+    }
+    if m.other {
+        vein.picker(mut v, e, "seen", ["Before", "After", "Both"], match r.shown.seen { .Before => 0u64, .After => 1u64, .Both => 2u64 }, { i => .Seen(if i == 0u64 { .Before } else if i == 1u64 { .After } else { .Both }) })
+        vein.button(mut v, e, "keep", "Keep it", .Keep, vein.ButtonSpec { fill: true, ..small(.Prominent) })
+    }
+    if r.said != "" { vein.text(mut v, e, "said", r.said, .Caption, .Secondary) }
+    else if m.ms > 0u64 { vein.span(mut v, e, "took", "Made in ${m.ms} ms", .Caption, .Secondary) }
 }
 
 /// What it does, and its time.

@@ -23,27 +23,7 @@ pub fn Model.of(move shader: ui.Shader, points: str, indices: str, source: str, 
     life.Model { shader, points: ui.Kept.of(life.bytes_of(points).view_of()), indices: ui.Kept.of(life.bytes_of(indices).view_of()), source: source.clone(), side }
 }
 
-priv fn six(c: u8) -> u32 {
-    let x = c.to_u32()
-    if x >= 97u32 { x - 71u32 } else if x >= 65u32 { x - 65u32 } else if x >= 48u32 { x + 4u32 } else if x == 43u32 { 62u32 } else { 63u32 }
-}
-
-priv fn bytes_of(text: str) -> Vec<u8> {
-    let n = text.len()
-    let out: Vec<u8> = Vec.with_capacity<u8>(n / 4u64 * 3u64 + 3u64)
-    let i = 0u64
-    while i + 3u64 < n {
-        let (c, d) = (text.byte(i + 2u64), text.byte(i + 3u64))
-        let four = (life.six(text.byte(i)) << 18u32) | (life.six(text.byte(i + 1u64)) << 12u32)
-        if c != 61u8 { four = four | (life.six(c) << 6u32) }
-        if d != 61u8 { four = four | life.six(d) }
-        out.push((four >> 16u32).to_u8())
-        if c != 61u8 { out.push(((four >> 8u32) & 255u32).to_u8()) }
-        if d != 61u8 { out.push((four & 255u32).to_u8()) }
-        i += 4u64
-    }
-    out
-}
+fn bytes_of(text: str) -> Vec<u8> { std.enc.base64_decode_vec(std.bytes.of_str(text).view_of(), .Standard) ?? [] }
 
 /// One figure on its way from where it was to where it is, as a sprite's walk is.
 @derive(Copy)

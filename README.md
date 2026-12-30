@@ -524,7 +524,27 @@ s.room.goes(f.time)                                                  // in `fram
 s.room.take("hall.2", "half-gone")                                    // by words
 ```
 
-`Shapes.listed` names all shapes a game has, and `Shapes.within` gives them as one of their files has them, or from another folder.
+`Shapes.listed` names all shapes a game has, `Shapes.only` shows them as one of their files has them, and `Shapes.given` puts one that was
+made just now beside the one in the files.
+
+**Changing a model and seeing it at once.** `life.studio.desk` is a program beside the window that has the machine: it reads the numbers of
+your source for sliders, and whenever a file of the source changes it has the thing on the stand made again and sends it into the window,
+where it stands beside the old one, with what is known of both in numbers: triangles, size, pieces that touch nothing, triangles that look
+inward, slivers, textures out of scale. The game's files stay as they are until "Keep it". Your game says what makes its things:
+
+```blood
+life.studio.desk.lends(life.studio.desk.Desk {
+    numbers: ["shader"]                       // folders whose source has numbers to try
+    maker: .Some(life.studio.desk.Maker {
+        source: ["art"], builds: ["blood", "build", "my.art.main", "-o", "build/art"], program: "build/art"
+        words: { name => ["shape", "OUT/shapes", name.clone()] }     // OUT/shapes stands for assets/shapes
+    })
+})?
+```
+
+In the window send what `Room.on` and `Room.asks` give you down a web socket to `life.studio.PORT`, give what comes back to `Room.hears`,
+and the files that gives to `Stand.takes`. `life.studio.desk.all_measured` has the numbers of all shapes of a folder without a window,
+and `life.craft.Baked.measure` those of one. The line itself, web sockets and the files of a page on one port, is `life.line`.
 
 ## Ways, ranks and turns
 
