@@ -24,6 +24,20 @@ test "a thing is found by its name, does what is asked, and its time is its own"
     assert r.told().contains("Left hand jerks")
 }
 
+test "a thing with a machine is led through it, and time does its own part, forward and back" {
+    let hut = life.watch.Machine { name: "Hut", start: "Whole", lines: [("Whole", "It is hit", "Falls"), ("Falls", "It is down", "Rubble"), ("Rubble", "Mended", "Whole")], lasts: [("Falls", 1.5, "Rubble")] }
+    let r = Room.new([Thing { name: "hut", shelf: "Built", machine: .Some(hut) }])
+    r.goes(10.0)
+    assert r.take("hut", "whole>falls") && r.shown.walked == .Some(Walked { from: 0u64, to: 1u64 }) && r.told().contains("\"is\":\"Falls\"")
+    let _ = r.on(.To(1.6))
+    assert r.at_what() is .Some((is, _)) && is == "Rubble"
+    let _ = r.on(.To(0.4))
+    assert r.at_what() is .Some((is, since)) && is == "Falls" && since > 0.39
+    // There is no way back from there: it is put there, and that is no passage.
+    let _ = r.on(.Goes("Whole"))
+    assert r.shown.walked == .Some(Walked {}) && r.course is .Some(c) && c.times(0u64, "Falls", "Whole") == 0u64
+}
+
 test "a whole shelf stands in rows, nothing on another, and whoever is tapped is taken" {
     let things: Vec<Thing> = [ Thing { name: "hut $k", shelf: if k < 30u64 { "Built" } else { "Grown" }, size: 30.0 + k.to_f32() * 3.0 } for k in 0..34u64 ]
     let r = Room.new(things)

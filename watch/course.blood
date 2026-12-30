@@ -5,13 +5,25 @@
 ///     for p in course.passages { say("${p.from} to ${p.to}: ${p.times}") }
 namespace life.watch
 
-/// A machine as its table tells it: what it begins as, and from what, when what happens, it goes over to what.
-pub struct Machine { pub name: str, pub start: str, pub lines: Vec<(str, str, str)> }
+/// A machine as its table tells it: what it begins as, and from what, when what happens, it goes over to what. `lasts` is what time
+/// does by itself: what has been that for so many seconds goes over to the third.
+pub struct Machine { pub name: str, pub start: str, pub lines: Vec<(str, str, str)>, pub lasts: Vec<(str, f32, str)> = [] }
 /// All it can be, what it begins as first.
 pub fn Machine.states(m: Machine) -> Vec<str> {
     let out: Vec<str> = [m.start.clone()]
     for (from, _, to) in m.lines { for one in [from.clone(), to.clone()] { if !out.contains(one) { out.push(one.clone()) } } }
     out
+}
+/// What it is `secs` seconds after it came to `is`, if nothing happens to it but time, and for how long it has been that.
+pub fn Machine.later(m: Machine, is: str, secs: f64) -> (str, f64) {
+    let (now, left) = (is.clone(), secs)
+    // A table that goes round and round is followed for so many of its steps.
+    for _ in 0..64u64 {
+        let passed = false
+        for (from, lasts, to) in m.lasts { if from == now && left >= lasts.to_f64() { left -= lasts.to_f64(); now = to.clone(); passed = true; break } }
+        if !passed { break }
+    }
+    (now, left)
 }
 /// What brings it from one to the other.
 pub fn Machine.why(m: Machine, from: str, to: str) -> str {

@@ -551,6 +551,11 @@ s.room.goes(f.time)                                                  // in `fram
 s.room.take("hall.2", "half-gone")                                    // by words
 ```
 
+A thing that has states instead of doings, a wall or a door, gives its table as `Thing.machine`. The room draws it, and the ways that lead out
+of what it is at now stand over it as buttons: press one, and it goes there. `Machine.lasts` says which states end by themselves, after how
+many seconds and in what. `Shown.walked` has every step so far, so your own code can play the thing up to any moment, wound back as well.
+By words: `room.take("wall.5", "holed>falls")`.
+
 `Shapes.listed` names all shapes a game has, `Shapes.only` shows them as one of their files has them, and `Shapes.given` puts one that was
 made just now beside the one in the files.
 

@@ -22,7 +22,15 @@ pub struct Thing {
     pub levels: u64 = 1
     /// No two of its kind are the same: a number says which.
     pub many: bool = false
+    /// What it can come to, and by what: it is walked through that by hand, from one state to the next. Whoever draws it finds in
+    /// `Shown.walked` where it is.
+    pub machine: Option<life.watch.Machine> = .None
 }
+
+/// A step through a machine: what the thing was at, and what it came to when the time on the stand began, by their places in
+/// `Machine.states`. Both the same is what has long been so.
+@derive(Copy, Eq)
+pub struct Walked { pub from: u64 = 0, pub to: u64 = 0 }
 
 pub struct Act {
     pub name: str
@@ -47,6 +55,8 @@ pub struct Shown {
     /// Where on the ground, and whether it is to be the one that was made anew.
     pub x: f32 = 1200.0, pub y: f32 = 800.0
     pub changed: bool = false
+    /// If it has a machine: the last step through it, `secs` seconds ago.
+    pub walked: Option<Walked> = .None
 }
 
 /// A thing that was changed: as it is now, as the game has it, or one beside the other.
@@ -94,6 +104,8 @@ priv const DOWN: f32 = 0.95
 
 pub enum Msg {
     Find(str), Open(str), Take(u64), Act(u64), Which(i64), Level(Option<u64>), Light(u64)
+    /// It comes to that, if its machine has a way there from what it is at; if not, it has long been that.
+    Goes(str)
     /// Looked at from this side, in degrees; or it goes round by itself.
     Side(f32), Spin(bool)
     Pause(bool), Speed(f32), To(f32), Step(f32)
@@ -135,6 +147,9 @@ pub struct Room {
     said: str = ""
     /// What the game found wrong in what the thing on the stand does (`life.watch.judged`).
     pub faults: Vec<Fault> = []
+    /// Which ways through its machine it was led, and the number it is watched by: another whenever it did not go but was put there.
+    course: Option<life.watch.Course> = .None
+    walker: u64 = 0
 }
 
 /// Something wrong, and at which second of the act it is to be seen.
@@ -160,9 +175,18 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
             r.coming = []
             r.open = r.things[i].shelf.clone()
             r.taken += 1u64
+            if r.things[i].machine is .Some(m) { r.shown.walked = .Some(Walked {}); r.course = .Some(life.watch.Course.new([m.clone()])); r.walker += 1u64 }
             return r.asks()
         }
         .Act(i) => { r.shown.act = i; r.shown.secs = 0.0 }
+        .Goes(to) => if r.at_what() is .Some((is, _)) && r.machine() is .Some(m) {
+            let all = m.states()
+            let leads = m.why(is, to) != ""
+            r.shown.walked = .Some(Walked { from: placed(all, if leads { is } else { to }), to: placed(all, to) })
+            r.shown.secs = 0.0
+            if !leads { r.walker += 1u64 }
+            r.sees()
+        }
         .Which(by) => { let to = r.shown.which.to_i64() + by; r.shown.which = if to < 0 { 0u64 } else { to.to_u64() } }
         .Level(n) => r.shown.level = n
         .Light(i) => r.shown.light = i
@@ -183,6 +207,29 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
         .Keep => return if r.thing() is .Some(t) { .Some(.Keep(t.name.clone())) } else { .None }
     }
     .None
+}
+
+fn Room.machine(r: Room) -> Option<life.watch.Machine> { if r.thing() is .Some(t) { t.machine.clone() } else { .None } }
+/// What the thing on the stand is at now by its machine, if it has one, and for how many seconds.
+pub fn Room.at_what(r: Room) -> Option<(str, f64)> {
+    let .Some(m) = r.machine() else { return .None }
+    let .Some(w) = r.shown.walked else { return .None }
+    .Some(m.later(m.states()[w.to], r.shown.secs))
+}
+priv fn Room.sees(mut r: Room) {
+    let .Some((is, _)) = r.at_what() else { return }
+    let .Some(course) = r.course.take() else { return }
+    let course = course
+    course.sees(r.time, [life.watch.Being { machine: 0u64, who: r.walker, is }])
+    r.course = .Some(course)
+}
+/// The seconds until time does nothing more to it by itself, and one more to look at it.
+fn Room.settles(r: Room) -> f32 {
+    let .Some(m) = r.machine() else { return 0.0 }
+    let .Some(w) = r.shown.walked else { return 0.0 }
+    let (now, secs) = (m.states()[w.to].clone(), 0.0f32)
+    for _ in 0..8u64 { for (from, lasts, to) in m.lasts { if from == now { secs += lasts; now = to.clone(); break } } }
+    secs + 2.0
 }
 
 /// Whose place it is, or who stands before it as it is seen.
@@ -235,16 +282,21 @@ pub fn Room.goes(mut r: Room, time: f64) {
     let dt = time - r.time
     r.time = time
     if !r.paused && dt > 0.0 && dt < 0.25 { r.shown.secs += dt * r.speed.to_f64() }
+    r.sees()
 }
 
 pub fn Room.thing(r: Room) -> Option<Thing> { if r.shown.thing < r.things.len() { .Some(r.things[r.shown.thing].clone()) } else { .None } }
 
-/// Takes from the shelf what is called so, and has it do what is called so; `-` stands for a space. Whether there is such a thing.
+/// Takes from the shelf what is called so, and has it do what is called so; `-` stands for a space. What its machine knows can be asked for
+/// too, and a way through it: `holed>falls`. Whether there is such a thing.
 pub fn Room.take(mut r: Room, name: str, act: str = "") -> bool {
     for i in 0..r.things.len() {
         if plain(r.things[i].name) != plain(name) { continue }
         let _ = r.on(.Take(i))
         for k in 0..r.things[i].acts.len() { if plain(r.things[i].acts[k].name) == plain(act) { let _ = r.on(.Act(k)) } }
+        if r.machine() is .Some(m) {
+            for step in std.text.split(act, ">") { for one in m.states() { if plain(one) == plain(step) { let _ = r.on(.Goes(one.clone())) } } }
+        }
         return true
     }
     false
@@ -256,7 +308,7 @@ priv fn plain(words: str) -> str { std.text.replace(std.text.lower(words), " ", 
 pub fn Room.told(r: Room) -> str {
     let .Some(t) = r.thing() else { return "{}" }
     let act = if r.shown.act < t.acts.len() { t.acts[r.shown.act].name.clone() } else { "" }
-    std.json.encode(Told { thing: t.name.clone(), shelf: t.shelf.clone(), act, ms: (r.shown.secs * 1000.0).to_u64(), which: r.shown.which, said: r.said.clone(), made: r.made.clone(), faults: r.faults.clone() })
+    std.json.encode(Told { thing: t.name.clone(), shelf: t.shelf.clone(), act, is: if r.at_what() is .Some((is, _)) { is } else { "" }, ms: (r.shown.secs * 1000.0).to_u64(), which: r.shown.which, said: r.said.clone(), made: r.made.clone(), faults: r.faults.clone() })
 }
 @derive(std.Json)
-priv struct Told { thing: str, shelf: str, act: str, ms: u64, which: u64, said: str, made: Option<Made>, faults: Vec<Fault> }
+priv struct Told { thing: str, shelf: str, act: str, is: str, ms: u64, which: u64, said: str, made: Option<Made>, faults: Vec<Fault> }

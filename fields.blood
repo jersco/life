@@ -78,8 +78,9 @@ fn between(c: Vec<f32>, wide: u64, x: f32, y: f32) -> f32 {
     (c[at] * (1.0 - fx) + c[at + 1u64] * fx) * (1.0 - fy) + (c[at + wide] * (1.0 - fx) + c[at + wide + 1u64] * fx) * fy
 }
 
-/// The kind of the tile nearest a place.
+/// The kind of the tile nearest a place, or 0 where there are none.
 pub fn Kinds.at(k: life.Kinds, x: f32, y: f32) -> u8 {
+    if k.of.len() == 0u64 { return 0u8 }
     let i = std.num.clamp<f32>(std.f32.floor(x + 0.5) - k.x.to_f32(), 0.0, (k.wide - 1u64).to_f32()).to_u64()
     let j = std.num.clamp<f32>(std.f32.floor(y + 0.5) - k.y.to_f32(), 0.0, (k.of.len() / k.wide - 1u64).to_f32()).to_u64()
     k.of[j * k.wide + i]

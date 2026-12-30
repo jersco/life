@@ -236,13 +236,13 @@ pub fn vs(
     out.on = foot + (q * reach + bgpu.v2(bgpu.px(place_), -bgpu.py(place_)) * size) * door.zoom
     out.position = bgpu.door_place(door, out.on)
     // What stands about it is in the light, not before it.
-    let before = bgpu.select_f32(bgpu.select_f32(bgpu.select_f32(10.0, size * 0.9, kind == 1), size * 0.25, kind == 14 || kind == 23), 400.0, kind == 24)
+    let before = bgpu.select_f32(bgpu.select_f32(bgpu.select_f32(10.0, size * 0.9, kind == 1), 10.0 + size * 0.25, kind == 12 || kind == 14 || kind == 23), 400.0, kind == 24)
     out.position = bgpu.with_z(out.position, (life.shader.how_deep(spot.xy(), spot.z, door) - before / life.shader.how_far(door)).clamp(0.001, 0.999))
     if kind == 2 || kind == 6 || kind == 11 || kind == 15 || kind == 22 {
         // They lie on the ground: each of their corners is as deep as the ground is there.
         out.position = bgpu.with_z(out.position, (life.shader.how_deep(spot.xy(), spot.z, door) - (bgpu.py(q) * reach + 1.5 + reach * 0.15) / life.shader.how_far(door)).clamp(0.001, 0.999))
     }
-    if kind == 14 || kind == 16 || kind == 23 || kind == 8 || kind == 19 || kind == 3 || bgpu.x(how) == 4.0 {
+    if kind == 12 || kind == 14 || kind == 16 || kind == 23 || kind == 8 || kind == 19 || kind == 3 || bgpu.x(how) == 4.0 {
         // Of what stands on the ground, what is under its foot on the screen is nearer than that.
         out.position = bgpu.with_z(out.position, (bgpu.z(out.position) - bgpu.py(q).max(0.0) * reach / life.shader.how_far(door)).clamp(0.001, 0.999))
     }

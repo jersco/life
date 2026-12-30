@@ -43,7 +43,7 @@ pub fn machine_drawn<M>(mut v: ui.View<M>, e: vein.Env, key: str, course: life.w
         }
     }
 }
-priv fn placed(all: Vec<str>, one: str) -> u64 { for i in 0..all.len() { if all[i] == one { return i } }; 0u64 }
+fn placed(all: Vec<str>, one: str) -> u64 { for i in 0..all.len() { if all[i] == one { return i } }; 0u64 }
 
 /// From row `a` to row `b`: out on one side, in where the other is, with a point at its end.
 priv fn arc(mut g: ui.canvas.Ctx, w: f32, a: u64, b: u64, rows: u64, ink: ui.Color, thick: f32) {

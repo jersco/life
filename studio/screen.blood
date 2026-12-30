@@ -195,7 +195,7 @@ priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
             vein.picker(mut v, e, "level", names, if r.shown.level is .Some(n) { n + 1u64 } else { 0u64 }, { i => .Level(if i == 0u64 { .None } else { .Some(i - 1u64) }) })
         }
         if r.lights.len() > 1u64 { vein.picker(mut v, e, "light", r.lights, r.shown.light, { i => .Light(i) }) }
-        if t.acts.len() > 0u64 { r.playing(mut v, e, t) }
+        if t.acts.len() > 0u64 || t.machine is .Some(_) { r.playing(mut v, e, t) }
     }
 }
 
@@ -223,10 +223,11 @@ priv fn Room.made_drawn(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: Made) {
 
 /// What it does, and its time.
 priv fn Room.playing(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing) {
-    let act = std.num.min<u64>(r.shown.act, t.acts.len() - 1u64)
-    let round = t.acts[act].secs
+    let act = std.num.min<u64>(r.shown.act, t.acts.len().saturating_sub(1u64))
+    // What goes through a machine does not begin again by itself.
+    let round = if t.machine is .Some(_) { r.settles() } else { t.acts[act].secs }
     if round > 0.0 {
-        let at = (r.shown.secs % round.to_f64()).to_f32()
+        let at = if t.machine is .Some(_) { std.f64.min(r.shown.secs, round.to_f64()).to_f32() } else { (r.shown.secs % round.to_f64()).to_f32() }
         v.row("time", ui.Box { w: .Fill }) { mut v =>
             vein.span(mut v, e, "at", "${hundredths(at)} s", .Caption, .Primary)
             v.spacer("space", .Fill, .Hug)
@@ -247,9 +248,22 @@ priv fn Room.playing(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing) {
     for i in 0..r.faults.len() { line_key(mut v, e, "fault$i", r.faults[i].says, "${hundredths(r.faults[i].at)} s", false, .To(r.faults[i].at), .Orange) }
     v.scroll("acts", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("all", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            if t.machine is .Some(m) { r.walks(mut v, e, m) }
             for i in 0..t.acts.len() { line_key(mut v, e, "act$i", t.acts[i].name, if t.acts[i].secs > 0.0 { "${hundredths(t.acts[i].secs)} s" } else { "" }, i == act, .Act(i)) }
         }
     }
+}
+
+/// What can happen to it now, each to be pressed, and its whole machine, in which any state can be pressed.
+priv fn Room.walks(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: life.watch.Machine) {
+    let .Some((is, _)) = r.at_what() else { return }
+    for i in 0..m.lines.len() {
+        let (from, on, to) = m.lines[i]
+        if from == is { line_key(mut v, e, "way$i", on, to, false, .Goes(to.clone())) }
+    }
+    v.spacer("space", .Fill, .Fixed(8.0))
+    let .Some(course) = r.course else { return }
+    machine_drawn(mut v, e, "machine", course, 0u64, r.time, RIGHT - 20.0, is, is, { one => .Goes(one.clone()) })
 }
 
 fn hundredths(x: f32) -> str {
