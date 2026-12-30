@@ -1,7 +1,7 @@
 Package {
     name: "life"
     version: "0.8.0"
-    deps: [Dep { name: "abi" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "motion" }, Dep { name: "bgpu", source: .Git { url: "https://github.com/jersco/bgpu.git", rev: "d7361e60e875574963e9115b191136f268d66171" } }]
+    deps: [Dep { name: "abi" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "motion" }, Dep { name: "bgpu", source: .Git { url: "https://github.com/jersco/bgpu.git", rev: "9b0342851f01f07ee06c102c40a643059972d5fb" } }]
     test_caps: [.Fs, .Stdio]
     test_deps: [Dep { name: "testing", allow_ffi: true }, Dep { name: "vein", allow_ffi: true }]
 }
