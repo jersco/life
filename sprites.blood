@@ -922,6 +922,8 @@ pub fn Walk.goes_on(walk: life.Walk, world: life.World, was: Going, now: f64, se
 }
 
 /// The same without the turn from another way.
+/// The seconds somebody takes to turn round where they arrive.
+priv const ARRIVES: f64 = 0.45
 priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.Sprite {
     let secs = std.num.max<f64>(walk.secs.to_f64(), 0.001)
     // What a person has just done, and for how long they have not any more.
@@ -958,6 +960,15 @@ priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> 
     let on = life.leg(walk, world, (if walk.swell == 1.0 { share } else { 1.0 - (1.0 - share) * (1.0 - share) }).to_f32())
     if s.cut.figure > 0u8 {
         let one = life.strider(walk, world, on, share.to_f32(), returning, there, now)
+        if there && walk.back is .None && on.whole >= 1.0 {
+            // Come to where they were bound, they turn from the way they came to how they are to stand.
+            let k = (((walk.done.to_f64() - 1.0) * secs + since) / ARRIVES).to_f32()
+            if k < 1.0 {
+                let (_, (dx, dy)) = life.course(walk, world, on)
+                let (came, stands) = (life.angle(dx, 2.0 * dy), one.cut.x.to_f32() / 65535.0)
+                one.cut.x = life.share(came + life.round_to(came, stands) * k * k * (3.0 - 2.0 * k))
+            }
+        }
         if came is .Some(c) { one.was = life.was_of(c, now, s.seed, fresh) }
         return life.led(walk, world, one, on, !there, now)
     }
