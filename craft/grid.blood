@@ -1,0 +1,101 @@
+/// Grids of places, row by row: the sheets that figures seen up close are put together from. What knows its place on a grid knows
+/// how far along and how far round it is, so paint can be laid on it.
+namespace life.craft
+
+pub struct Grid { rows: u64 = 0, cols: u64 = 0, at: Vec<simd<f64, 4>> = [] }
+
+pub fn grid(rows: [Vec<simd<f64, 4>>]) -> Grid {
+    let g = Grid { rows: rows.len(), cols: rows[0].len() }
+    for r in rows { for p in r { g.at.push(p) } }
+    g
+}
+@inline pub fn Grid.get(g: Grid, row: u64, col: u64) -> simd<f64, 4> { g.at[row * g.cols + col] }
+@inline pub fn Grid.put(mut g: Grid, row: u64, col: u64, p: simd<f64, 4>) { g.at[row * g.cols + col] = p }
+/// All of it aside by `by`.
+pub fn Grid.aside(g: Grid, by: simd<f64, 4>) -> Grid { Grid { rows: g.rows, cols: g.cols, at: g.at.map({ p => p + by }) } }
+/// Larger or smaller about a place, in each direction by itself.
+pub fn Grid.sized(g: Grid, about: simd<f64, 4>, by: simd<f64, 4>) -> Grid { Grid { rows: g.rows, cols: g.cols, at: g.at.map({ p => about + (p - about) * by }) } }
+/// Whether its last column lies on its first.
+pub fn Grid.goes_round(g: Grid) -> bool {
+    for r in 0u64..g.rows {
+        let (a, b) = (g.get(r, 0u64), g.get(r, g.cols - 1u64))
+        if !(close(x(a), x(b)) && close(y(a), y(b)) && close(z(a), z(b))) { return false }
+    }
+    true
+}
+@inline priv fn close(a: f64, b: f64) -> bool { (a - b).abs() <= 0.00000001 + 0.00001 * b.abs() }
+
+/// Two ways across the way `d`: the first as near to `side` as it can be.
+pub fn across(d: simd<f64, 4>, side: simd<f64, 4>) -> (simd<f64, 4>, simd<f64, 4>) {
+    let u = unit(d)
+    let a = unit(side - u * dot(side, u))
+    (a, cross(u, a))
+}
+
+pub struct RingAs {
+    /// The way its first half is measured in.
+    side: simd<f64, 4> = v(1.0, 0.0, 0.0)
+    /// 2 an ellipse, more a box with round corners, less a gem.
+    power: f64 = 2.0
+    /// How far round its first corner is.
+    turn: f64 = 0.0
+    /// Of a tube, whether its ends are drawn together.
+    cap: bool = true
+}
+/// `n` places round `at`, square to the way `to`, and the first of them again: `wide` along the side, `deep` along the other.
+pub fn ring(at: simd<f64, 4>, to: simd<f64, 4>, wide: f64, deep: f64, n: i64, o: RingAs = RingAs {}) -> Vec<simd<f64, 4>> {
+    let (a, b) = across(to, o.side)
+    spaced(0.0, 2.0 * PI, n + 1).map({ t =>
+        let (s, c) = (t + o.turn).sin_cos()
+        let k = (c.abs().pow(o.power) + s.abs().pow(o.power)).pow(0.0 - 1.0 / o.power)
+        at + a * (s * k * wide) + b * (c * k * deep)
+    })
+}
+
+/// A hoop of a tube: its middle, its two halves, and the way it looks, if not along the tube.
+@derive(Copy)
+pub struct Hoop { at: simd<f64, 4>, wide: f64, deep: f64, to: simd<f64, 4> = v(0.0, 0.0, 0.0) }
+@inline pub fn hoop(at: simd<f64, 4>, wide: f64, deep: f64, to: simd<f64, 4> = v(0.0, 0.0, 0.0)) -> Hoop { Hoop { at, wide, deep, to } }
+
+/// A tube of `n` sides through hoops.
+pub fn hooped(path: [Hoop], n: i64, o: RingAs = RingAs {}) -> Grid {
+    let last = path.len() - 1u64
+    let rows: Vec<Vec<simd<f64, 4>>> = []
+    for i in 0u64..=last {
+        let h = path[i]
+        let to = if norm(h.to) > 0.0 { h.to } else { path[std.num.min<u64>(i + 1u64, last)].at - path[if i == 0u64 { 0u64 } else { i - 1u64 }].at }
+        rows.push(ring(h.at, to, h.wide, h.deep, n, o))
+    }
+    if !o.cap { return grid(rows) }
+    let (first, end) = (path[0].at, path[last].at)
+    let all: Vec<Vec<simd<f64, 4>>> = [rows[0].map({ p => p * 0.02 + first * 0.98 })]
+    let tail = rows[last].map({ p => p * 0.02 + end * 0.98 })
+    for r in rows { all.push(r.clone()) }
+    all.push(tail)
+    grid(all)
+}
+
+/// Some rows moved along a way by up to `deep`, one place far and the next little: an edge of teeth.
+pub fn Grid.gnawed(mut g: Grid, rows: [u64], deep: f64, along: simd<f64, 4>, seed: i64 = 1) -> Grid {
+    let d = dice([seed])
+    let k: Vec<f64> = []
+    for j in 0u64..g.cols { let r = d.random() * 0.7 + 0.45; k.push(if j % 2u64 == 1u64 { r } else { r * (0.0 - 0.15) }) }
+    let (a, b) = (g.get(0u64, 0u64), g.get(0u64, g.cols - 1u64))
+    if close(x(a), x(b)) && close(y(a), y(b)) && close(z(a), z(b)) { k[g.cols - 1u64] = k[0] }
+    for r in rows { for j in 0u64..g.cols { g.put(r, j, g.get(r, j) + along * (k[j] * deep)) } }
+    Grid { rows: g.rows, cols: g.cols, at: g.at.clone() }
+}
+
+/// A spike from `a` to `b`, `r` thick at its root.
+pub fn spike(a: simd<f64, 4>, b: simd<f64, 4>, r: f64, n: i64 = 5) -> Grid {
+    let d = unit(b - a)
+    let side = if x(d).abs() < 0.8 { v(1.0, 0.0, 0.0) } else { v(0.0, 0.0, 1.0) }
+    hooped([hoop(a - d * (r * 0.6), r, r, d), hoop(b, r * 0.05, r * 0.05, d)], n, RingAs { side, power: 1.6, cap: false })
+}
+/// A claw or a horn along `line`, thick at its root and drawn out to a point.
+pub fn talon(line: [simd<f64, 4>], r: f64, n: i64 = 6) -> Grid {
+    let k = (line.len() - 1u64).to_f64()
+    let path: Vec<Hoop> = []
+    for i in 0u64..line.len() { let w = r * (1.0 - 0.95 * (i.to_f64() / k).pow(1.4)); path.push(hoop(line[i], w, w)) }
+    hooped(path, n, RingAs { side: v(0.0, 0.0, 1.0) })
+}

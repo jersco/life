@@ -1,0 +1,520 @@
+/// Figures seen up close: some thousand triangles with a painted skin, hung on bones. Every piece is a `Grid`, so its paint knows where in
+/// space each point of the picture lies. The light of a studio is painted with it: hollows dark, worn edges bare.
+///
+///     let f = life.craft.Figure { side: 2048, across: OTHER }
+///     f.add(life.craft.hooped(path, 16), held, .Plate, life.craft.PieceAs { name: "breast" })
+///     let made = f.made(1000.0)
+///
+/// `C` is the caller's own word for a paint, which knows how to lay itself on: `impl life.craft.Coat for …`.
+namespace life.craft
+
+/// Where on a piece a point of the picture lies.
+@derive(Copy)
+pub struct Spot {
+    pub at: simd<f64, 4>
+    /// The way out of the piece there.
+    pub out: simd<f64, 4>
+    /// Round it and along it, 0 to 1, and the same in lengths.
+    pub u: f64
+    pub v: f64
+    pub s: f64
+    pub t: f64
+    pub wide: f64
+    pub long: f64
+}
+/// What a paint leaves on a spot.
+@derive(Copy)
+pub struct Daub {
+    /// Red, green and blue as a screen shows them, 0 to 1.
+    pub hue: simd<f64, 4>
+    /// How light it is, 1 as it is: shadows turn cold and deep, lights warm.
+    pub light: f64
+    /// How smooth, 0 to 1; below 0 there is nothing here at all.
+    pub gloss: f64
+    /// What shows where an edge is worn.
+    pub bare: simd<f64, 4>
+}
+/// `k` of another daub over it.
+pub fn Daub.under(a: Daub, b: Daub, k: f64) -> Daub {
+    Daub { hue: a.hue + (b.hue - a.hue) * k, light: a.light + (b.light - a.light) * k, gloss: a.gloss + (b.gloss - a.gloss) * k, bare: a.bare + (b.bare - a.bare) * k }
+}
+/// Some of a colour on it, 0 to 1, and as far as light as `light` says.
+pub fn Daub.dyed(a: Daub, k: f64, hue: simd<f64, 4>, light: f64) -> Daub {
+    let t = k.clamp(0.0, 1.0)
+    Daub { hue: a.hue + (hue - a.hue) * t, light: a.light + (light - a.light) * t, ..a }
+}
+/// Some of a colour on it, in the light it has.
+pub fn Daub.tinged(a: Daub, k: f64, hue: simd<f64, 4>) -> Daub { a.dyed(k, hue, a.light) }
+/// Only its light changed: `by` so many times, and `more` on top.
+pub fn Daub.lit(a: Daub, by: f64, more: f64 = 0.0) -> Daub { Daub { light: a.light * by + more, ..a } }
+
+/// By which bones a place is held: by `a`, and by `b` as far as `share` says. `also` is a number for the shader; below 0 it tells
+/// whether this is the mirrored side.
+@derive(Copy)
+pub struct Held { pub a: f64, pub b: f64, pub share: f64 = 0.0, pub also: f64 = -1.0 }
+
+/// Whatever can be painted with: told a spot, it says what it leaves there. `from` are the
+/// pictures its figure has to look things up in, such as grown fur.
+pub trait Coat {
+    fn lay(c: Self, at: Spot, from: [Picture]) -> Daub
+    /// How much light comes to a place that looks this way out, 1 as a picture is painted.
+    fn lit(c: Self, at: simd<f64, 4>, out: simd<f64, 4>) -> f64
+}
+
+pub struct PieceAs {
+    name: str = ""
+    /// How many points of the picture it gets, in shares of what the others get.
+    dense: f64 = 1.0
+    /// A sheet that does not close: its sides are as they were wound.
+    open: bool = false
+    flip: bool = false
+    /// There is another on the other side.
+    mirror: bool = false
+    /// Edges that turn by more degrees than this are hard.
+    crease: f64 = 38.0
+    /// How worn its edges are.
+    edge: f64 = 1.0
+    /// Pieces of one key share one paint, and have their light at their corners.
+    key: str = ""
+    /// How much of that light comes from the sky, whatever way it looks.
+    soft: f64 = 0.0
+    /// It lets the light through to what is under it.
+    airy: bool = false
+}
+pub struct Piece<C: Discard> {
+    pub grid: Grid
+    pub held: Vec<Held>
+    pub coat: C
+    pub as_: PieceAs
+    /// Where the shader is to have its corners, when that is not where they are painted.
+    pub rest: Vec<simd<f64, 4>> = []
+    left: u64 = 0
+    top: u64 = 0
+    w: u64 = 0
+    h: u64 = 0
+    us: Vec<f64> = []
+    vs: Vec<f64> = []
+    /// The piece whose paint it has: itself, or the first of its key.
+    like: u64 = 0
+}
+pub struct Figure<C: Discard> {
+    side: u64 = 1024
+    /// The bone of the other side for each bone.
+    across: Vec<f64> = []
+    /// Bones whose `also` is 40 more on the other side; below 0 none.
+    cloth: f64 = -1.0
+    pub from: Vec<Picture> = []
+    pub pieces: Vec<Piece<C>> = []
+}
+
+@derive(Copy)
+pub struct FigureCorner {
+    pub at: simd<f64, 4>
+    pub out: simd<f64, 4>
+    pub u: f64
+    pub v: f64
+    pub held: [f64; 4]
+    pub piece: u64
+    pub shade: f64
+    rest: simd<f64, 4>
+}
+pub struct Made { pub corners: Vec<FigureCorner>, pub tris: Vec<[u32; 3]>, pub picture: Picture }
+
+/// A piece, held at each of its places as `held` says, row by row.
+pub fn Figure.add<C>(mut f: Figure<C>, grid: Grid, move held: Vec<Held>, move coat: C, as_: PieceAs = PieceAs {}) {
+    let flip = as_.flip
+    if !as_.open {
+        // Outward, whatever way the rings were wound.
+        let m = middle(grid.at)
+        let vol = 0.0f64
+        for i in 0u64..grid.rows - 1u64 { for j in 0u64..grid.cols - 1u64 {
+            let (a, b, c, d) = (grid.get(i, j), grid.get(i, j + 1u64), grid.get(i + 1u64, j + 1u64), grid.get(i + 1u64, j))
+            vol += dot(cross(b - a, d - a), a - m) + dot(cross(d - c, b - c), c - m)
+        } }
+        if vol < 0.0 { flip = !flip }
+    }
+    let own = as_.clone()
+    own.flip = flip
+    f.pieces.push(Piece { grid: Grid { rows: grid.rows, cols: grid.cols, at: grid.at.clone() }, held, coat, as_: own })
+}
+
+/// Gives each piece a place in the picture, about `texels` points to the unit.
+fn Figure.pack<C>(mut f: Figure<C>, texels: f64) -> f64 {
+    let first: Map<str, u64> = Map.new()
+    let boxes: Vec<u64> = []
+    for k in 0u64..f.pieces.len() {
+        f.pieces[k].like = k
+        let key = f.pieces[k].as_.key.clone()
+        if key.len() > 0u64 {
+            let old = first.lookup(key)
+            if old is .Some(o) { f.pieces[k].like = o; continue }
+            first.insert(key.clone(), k)
+        }
+        boxes.push(k)
+        let (vs, us): (Vec<f64>, Vec<f64>) = ([0.0], [0.0])
+        let g = Grid { rows: f.pieces[k].grid.rows, cols: f.pieces[k].grid.cols, at: f.pieces[k].grid.at.clone() }
+        for i in 1u64..g.rows {
+            let sum = 0.0f64
+            for j in 0u64..g.cols { sum += norm(g.get(i, j) - g.get(i - 1u64, j)) }
+            vs.push(vs[i - 1u64] + (sum / g.cols.to_f64()).max(0.0001))
+        }
+        for j in 1u64..g.cols {
+            let most = 0.0001f64
+            for i in 0u64..g.rows { most = most.max(norm(g.get(i, j) - g.get(i, j - 1u64))) }
+            us.push(us[j - 1u64] + most)
+        }
+        f.pieces[k].vs = vs
+        f.pieces[k].us = us
+    }
+    let by = texels
+    let side = f.side
+    while true {
+        for k in boxes {
+            let p = f.pieces[k].as_.dense * by
+            f.pieces[k].w = std.num.max<u64>(6u64, (last_of(f.pieces[k].us) * p).to_u64())
+            f.pieces[k].h = std.num.max<u64>(6u64, (last_of(f.pieces[k].vs) * p).to_u64())
+        }
+        let high = f.pieces.map({ p => p.h })
+        let order = boxes.clone()
+        order.sort_by({ a, b => if high[a] > high[b] { .Less } else if high[a] < high[b] { .Greater } else if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+        let (x, y, row, fits) = (0u64, 0u64, 0u64, true)
+        for k in order {
+            let (w, h) = (f.pieces[k].w, f.pieces[k].h)
+            if x + w + 6u64 > side { x = 0u64; y += row; row = 0u64 }
+            f.pieces[k].left = x + 3u64
+            f.pieces[k].top = y + 3u64
+            x += w + 6u64
+            row = std.num.max<u64>(row, h + 6u64)
+            if y + row > side || w + 6u64 > side { fits = false; break }
+        }
+        if fits { return by }
+        by = by * 0.985
+    }
+    by
+}
+@inline fn last_of(a: [f64]) -> f64 { a[a.len() - 1u64] }
+@inline fn fine5(a: f64) -> i64 { (a * 100000.0).round_ties_even().to_i64() }
+@inline fn sum5(a: i64) -> f64 { a.to_f64() / 100000.0 }
+
+@derive(Copy, Eq, Hash)
+struct Joint { x: i64, y: i64, z: i64, piece: u64 }
+fn joint(p: simd<f64, 4>, piece: u64) -> Joint { Joint { x: fine5(x(p)), y: fine5(y(p)), z: fine5(z(p)), piece } }
+fn Joint.place(j: Joint) -> simd<f64, 4> { v(sum5(j.x), sum5(j.y), sum5(j.z)) }
+@derive(Copy, Eq, Hash)
+struct Same { at: Joint, out: Joint, u: i64, v: i64, a: i64, b: i64, share: i64, also: i64 }
+
+/// The corners and triangles of all pieces, and the triangles that light cannot pass.
+fn Figure.built<C>(f: Figure<C>) -> (Vec<FigureCorner>, Vec<[u32; 3]>, Vec<[simd<f64, 4>; 3]>) {
+    let raw: Vec<FigureCorner> = []
+    let faces: Vec<[u64; 3]> = []
+    let side = f.side.to_f64()
+    for k in 0u64..f.pieces.len() {
+        let p = f.pieces[k]
+        let q = f.pieces[p.like]
+        let (rows, cols) = (p.grid.rows, p.grid.cols)
+        let (wide, long) = (last_of(q.us), last_of(q.vs))
+        for m in 0u64..(if p.as_.mirror { 2u64 } else { 1u64 }) {
+            let from = raw.len()
+            for i in 0u64..rows { for j in 0u64..cols {
+                let h = p.held[i * cols + j]
+                let also = if h.also < 0.0 { m.to_f64() } else { h.also }
+                let (a, b) = (h.a, h.b)
+                if m == 1u64 {
+                    if b == f.cloth { also += 40.0 }
+                    a = f.across[a.to_u64()]
+                    if b < f.across.len().to_f64() { b = f.across[b.to_u64()] }
+                }
+                let one = p.grid.get(i, j)
+                let rest = if p.rest.len() > 0u64 { p.rest[i * cols + j] } else { one }
+                let way = if m == 1u64 { v(0.0 - 1.0, 1.0, 1.0) } else { v(1.0, 1.0, 1.0) }
+                raw.push(FigureCorner {
+                    at: one * way, out: UP, rest: rest * way
+                    u: (q.left.to_f64() + q.us[j] / wide * (q.w - 1u64).to_f64() + 0.5) / side
+                    v: (q.top.to_f64() + q.vs[i] / long * (q.h - 1u64).to_f64() + 0.5) / side
+                    held: [a, b, h.share, also], piece: k, shade: 0.5
+                })
+            } }
+            let turned = (m == 1u64) != p.as_.flip
+            for second in 0u64..2u64 { for i in 0u64..rows - 1u64 { for j in 0u64..cols - 1u64 {
+                let (a, b, c, d) = (from + i * cols + j, from + i * cols + j + 1u64, from + (i + 1u64) * cols + j + 1u64, from + (i + 1u64) * cols + j)
+                let (e, g) = if second == 0u64 { (b, c) } else { (c, d) }
+                faces.push(if turned { [g, e, a] } else { [a, e, g] })
+            } } }
+        }
+    }
+    let ways: Vec<simd<f64, 4>> = []
+    let kept: Vec<[u64; 3]> = []
+    for t in faces {
+        let n = cross(raw[t[1]].at - raw[t[0]].at, raw[t[2]].at - raw[t[0]].at)
+        if norm(n) > 0.000000001 { ways.push(n); kept.push(t) }
+    }
+    // A corner's way out: that of the faces round the place that turn less than the crease from its own.
+    let known: Map<Joint, u64> = Map.new()
+    let about: Vec<Vec<u64>> = []
+    let joints: Vec<u64> = []
+    for k in 0u64..kept.len() { for i in kept[k] {
+        let key = joint(raw[i].at, raw[i].piece)
+        let old = known.lookup(key)
+        let at = if old is .Some(o) { o } else { about.push([]); known.insert(key, about.len() - 1u64); about.len() - 1u64 }
+        about[at].push(k)
+        joints.push(at)
+    } }
+    let corners: Vec<FigureCorner> = []
+    let tris: Vec<[u32; 3]> = []
+    let same: Map<Same, u32> = Map.new()
+    let dense: Vec<[simd<f64, 4>; 3]> = []
+    for k in 0u64..kept.len() {
+        let me = unit(ways[k])
+        let as_ = f.pieces[raw[kept[k][0]].piece].as_
+        let least = (as_.crease * PI / 180.0).cos()
+        let tri: [u32; 3] = [0u32, 0u32, 0u32]
+        for c in 0u64..3u64 {
+            let one = raw[kept[k][c]]
+            let sum = v(0.0, 0.0, 0.0)
+            for o in about[joints[k * 3u64 + c]] { if dot(unit(ways[o]), me) > least { sum += ways[o] } }
+            let n = unit(sum)
+            let key = Same { at: joint(one.at, one.piece), out: joint(n, 0u64), u: fine5(one.u), v: fine5(one.v), a: fine5(one.held[0]), b: fine5(one.held[1]), share: fine5(one.held[2]), also: fine5(one.held[3]) }
+            let old = same.lookup(key)
+            tri[c] = if old is .Some(o) { o } else {
+                let at = corners.len().to_u32()
+                same.insert(key, at)
+                one.at = key.at.place()
+                one.out = key.out.place()
+                one.u = sum5(key.u)
+                one.v = sum5(key.v)
+                one.held[2] = sum5(key.share)
+                corners.push(one)
+                at
+            }
+        }
+        tris.push(tri)
+        if !as_.airy { dense.push([raw[kept[k][0]].at, raw[kept[k][1]].at, raw[kept[k][2]].at]) }
+    }
+    (corners, tris, dense)
+}
+
+/// How deep a figure lies, seen from many sides: what reaches into its hollows.
+struct Hollows { looks: Vec<Look72>, mid: simd<f64, 4>, far: f64 }
+struct Look72 { d: simd<f64, 4>, a: simd<f64, 4>, b: simd<f64, 4>, deep: Vec<f64> }
+const SEEN_FROM: u64 = 72u64
+const LOOK_SIDE: u64 = 420u64
+
+fn hollows(tris: [[simd<f64, 4>; 3]]) -> Hollows needs { std.tasks.Tasks } {
+    let (lx, ly, lz, hx, hy, hz) = (9999.0f64, 9999.0f64, 9999.0f64, 0.0f64 - 9999.0, 0.0f64 - 9999.0, 0.0f64 - 9999.0)
+    for t in tris { for p in t { lx = lx.min(x(p)); ly = ly.min(y(p)); lz = lz.min(z(p)); hx = hx.max(x(p)); hy = hy.max(y(p)); hz = hz.max(z(p)) } }
+    let mid = v((lx + hx) / 2.0, (ly + hy) / 2.0, (lz + hz) / 2.0)
+    let far = norm(v(hx - lx, hy - ly, hz - lz)) / 2.0 * 1.02
+    let looks = std.tasks.par_map_dynamic(Vec.from_fn(SEEN_FROM, { k => k }), 1u64, { k =>
+        let i = k.to_f64() + 0.5
+        let up = 1.0 - 1.25 * i / SEEN_FROM.to_f64()
+        let r = (1.0 - up * up).max(0.0).sqrt()
+        let (s, c) = (i * 2.39996).sin_cos()
+        looked(tris, v(r * c, up, r * s), mid, far)
+    })
+    Hollows { looks, mid, far }
+}
+fn looked(tris: [[simd<f64, 4>; 3]], d: simd<f64, 4>, mid: simd<f64, 4>, far: f64) -> Look72 {
+    let (a, b) = across(d, if y(d).abs() < 0.9 { UP } else { v(1.0, 0.0, 0.0) })
+    let deep: Vec<f64> = Vec.filled(LOOK_SIDE * LOOK_SIDE, 0.0 - 9.0)
+    let n = LOOK_SIDE.to_f64()
+    for t in tris {
+        let q: [[f64; 3]; 3] = [[0.0f64; 3]; 3]
+        for i in 0u64..3u64 { let p = t[i] - mid; q[i] = [(dot(p, a) / far * 0.5 + 0.5) * n, (dot(p, b) / far * 0.5 + 0.5) * n, dot(p, d)] }
+        let (ax, ay, az) = (q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2])
+        let (bx, by, bz) = (q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2])
+        let det = ax * by - ay * bx
+        if det.abs() <= 0.000000001 { continue }
+        let x0 = q[0][0].min(q[1][0]).min(q[2][0]).floor().max(0.0).to_u64()
+        let y0 = q[0][1].min(q[1][1]).min(q[2][1]).floor().max(0.0).to_u64()
+        let x1 = (q[0][0].max(q[1][0]).max(q[2][0]).ceil() + 1.0).min(n).to_u64()
+        let y1 = (q[0][1].max(q[1][1]).max(q[2][1]).ceil() + 1.0).min(n).to_u64()
+        for j in y0..y1 { for i in x0..x1 {
+            let (dx, dy) = (i.to_f64() + 0.5 - q[0][0], j.to_f64() + 0.5 - q[0][1])
+            let (u, w) = ((dx * by - dy * bx) / det, (dy * ax - dx * ay) / det)
+            if u < 0.0 - 0.01 || w < 0.0 - 0.01 || u + w > 1.01 { continue }
+            let at = j * LOOK_SIDE + i
+            deep[at] = deep[at].max(q[0][2] + u * az + w * bz)
+        } }
+    }
+    Look72 { d, a, b, deep }
+}
+/// How much of the sky a place sees, 0 to 1.
+fn Hollows.open(h: Hollows, p: simd<f64, 4>, n: simd<f64, 4>, off: f64) -> f64 {
+    let (got, all) = (0.0f64, 0.0f64)
+    let q = p + n * off - h.mid
+    let side = LOOK_SIDE.to_f64()
+    for l in h.looks {
+        let w = dot(n, l.d)
+        if w <= 0.0 { continue }
+        if y(l.d) < 0.0 { w = w * 0.45 }
+        let i = ((dot(q, l.a) / h.far * 0.5 + 0.5) * side).clamp(0.0, side - 1.0).to_u64()
+        let j = ((dot(q, l.b) / h.far * 0.5 + 0.5) * side).clamp(0.0, side - 1.0).to_u64()
+        if l.deep[j * LOOK_SIDE + i] < dot(q, l.d) + 0.006 { got += w }
+        all += w
+    }
+    got / all.max(0.000001)
+}
+
+/// The whole of it: laid out with about `texels` points to the unit, and painted.
+pub fn Figure.made<C: Coat + std.Shareable>(mut f: Figure<C>, texels: f64) -> Made needs { std.tasks.Tasks } {
+    let _ = f.pack(texels)
+    let (corners, tris, dense) = f.built()
+    let deep = hollows(dense)
+    // What shares its paint with others has its own light at its corners.
+    for c in mut corners {
+        let as_ = f.pieces[c.piece].as_
+        if as_.key.len() > 0u64 {
+            let up = unit(c.out + v(0.0, 0.9, 0.0) * as_.soft)
+            let open = 0.24 + 0.84 * deep.open(c.at, up, 0.03).pow(1.15)
+            c.shade = (0.5 * f.pieces[c.piece].coat.lit(c.at, up) * (open + (1.0 - open) * 0.55 * as_.soft)).clamp(0.0, 1.0)
+        }
+    }
+    let side = f.side
+    let which: Vec<u64> = []
+    for k in 0u64..f.pieces.len() { if f.pieces[k].like == k { which.push(k) } }
+    let done = f.all_painted(which, deep)
+    let picture = Picture { w: side, h: side, points: Vec.filled(side * side * 4u64, 13u8) }
+    for i in 0u64..side * side { picture.points[i * 4u64 + 3u64] = 0u8 }
+    for n in 0u64..which.len() {
+        let p = f.pieces[which[n]]
+        let across = (p.w + 6u64) * 4u64
+        for j in 0u64..p.h + 6u64 {
+            let to = ((p.top + j - 3u64) * side + p.left - 3u64) * 4u64
+            for i in 0u64..across { picture.points[to + i] = done[n][j * across + i] }
+        }
+    }
+    for c in mut corners { if f.pieces[c.piece].rest.len() > 0u64 { c.at = c.rest } }
+    Made { corners, tris, picture }
+}
+
+fn Figure.all_painted<C: Coat + std.Shareable>(f: Figure<C>, which: [u64], deep: Hollows) -> Vec<Vec<u8>> needs { std.tasks.Tasks } {
+    std.tasks.par_map_dynamic(which, 1u64, { k => painted(f.pieces[k], deep, f.from) })
+}
+
+/// One piece with a rim of three points all round it, as bytes.
+fn painted<C: Coat>(p: Piece<C>, deep: Hollows, from: [Picture]) -> Vec<u8> {
+    let g = p.grid
+    let (rows, cols) = (g.rows - 1u64, g.cols - 1u64)
+    let (wide, long) = (last_of(p.us), last_of(p.vs))
+    let us = p.us.map({ a => a / wide })
+    let vs = p.vs.map({ a => a / long })
+    let round_ = g.goes_round()
+    let own = p.as_.key.len() == 0u64
+    // The way each patch looks, its middle, and how it bends to the next: over 0 stands out, under 0 lies in.
+    let (faces, mids): (Vec<simd<f64, 4>>, Vec<simd<f64, 4>>) = ([], [])
+    for i in 0u64..rows { for j in 0u64..cols {
+        let (a, b, c, d) = (g.get(i, j), g.get(i, j + 1u64), g.get(i + 1u64, j + 1u64), g.get(i + 1u64, j))
+        faces.push(unit(cross(b - a, d - a) + cross(d - c, b - c)) * (if p.as_.flip { 0.0f64 - 1.0 } else { 1.0f64 }))
+        mids.push((a + b + c + d) / 4.0)
+    } }
+    let left: Vec<f64> = Vec.filled(rows * (cols + 1u64), 1.2)
+    let top: Vec<f64> = Vec.filled((rows + 1u64) * cols, if round_ { 0.0 } else { 1.2 })
+    for i in 0u64..rows { for j in 0u64..cols {
+        let next = i * cols + (j + 1u64) % cols
+        if round_ || j + 1u64 < cols { left[i * (cols + 1u64) + j + 1u64] = bend(faces[i * cols + j], faces[next], mids[next] - mids[i * cols + j]) }
+        if i > 0u64 { top[i * cols + j] = bend(faces[(i - 1u64) * cols + j], faces[i * cols + j], mids[i * cols + j] - mids[(i - 1u64) * cols + j]) }
+    }
+        if round_ { left[i * (cols + 1u64)] = left[i * (cols + 1u64) + cols] }
+    }
+    // Smooth ways for the painted light, flat ones where the edge is hard.
+    let soft: Vec<simd<f64, 4>> = Vec.filled(g.rows * g.cols, v(0.0, 0.0, 0.0))
+    for i in 0u64..rows { for j in 0u64..cols { for a in 0u64..2u64 { for b in 0u64..2u64 {
+        let to = (i + a) * g.cols + j + b
+        soft[to] = soft[to] + faces[i * cols + j]
+    } } } }
+    if round_ { for i in 0u64..g.rows {
+        let both = soft[i * g.cols] + soft[i * g.cols + cols]
+        soft[i * g.cols] = both
+        soft[i * g.cols + cols] = both
+    } }
+    for n in mut soft { n = unit(n) }
+
+    let out: Vec<u8> = []
+    for py in 0u64..p.h + 6u64 {
+        let yy = ((py.to_f64() - 3.0) / (p.h - 1u64).to_f64()).clamp(0.0, 1.0)
+        let i = lies(vs, yy)
+        let b = (yy - vs[i]) / (vs[i + 1u64] - vs[i])
+        for px in 0u64..p.w + 6u64 {
+            let xx = ((px.to_f64() - 3.0) / (p.w - 1u64).to_f64()).clamp(0.0, 1.0)
+            let j = lies(us, xx)
+            let a = (xx - us[j]) / (us[j + 1u64] - us[j])
+            let at = (g.get(i, j) * (1.0 - a) + g.get(i, j + 1u64) * a) * (1.0 - b) + (g.get(i + 1u64, j) * (1.0 - a) + g.get(i + 1u64, j + 1u64) * a) * b
+            let (s0, s1) = (i * g.cols + j, (i + 1u64) * g.cols + j)
+            let way = (soft[s0] * (1.0 - a) + soft[s0 + 1u64] * a) * (1.0 - b) + (soft[s1] * (1.0 - a) + soft[s1 + 1u64] * a) * b
+            let n = unit(way * 0.5 + faces[i * cols + j] * 0.5)
+            let (su, sv) = ((us[j + 1u64] - us[j]) * wide, (vs[i + 1u64] - vs[i]) * long)
+            let wob = lump(at * 38.0, 5i64)
+            let width = 0.005 + 0.0085 * wob
+            let (hi, lo) = (0.0f64, 0.0f64)
+            let ends: [(f64, f64); 4] = [(a * su, left[i * (cols + 1u64) + j]), ((1.0 - a) * su, left[i * (cols + 1u64) + j + 1u64]), (b * sv, top[i * cols + j]), ((1.0 - b) * sv, top[(i + 1u64) * cols + j])]
+            for (dist, k) in ends {
+                hi = hi.max((1.0 - dist / width).clamp(0.0, 1.0) * ((k - 0.32) / 0.6).clamp(0.0, 1.0))
+                lo = lo.max((1.0 - dist / (width * 1.7)).clamp(0.0, 1.0) * ((0.0 - k - 0.22) / 0.5).clamp(0.0, 1.0))
+            }
+            let d = p.coat.lay(Spot { at, out: n, u: xx, v: yy, s: xx * wide, t: yy * long, wide, long }, from)
+            let open = if own { deep.open(at, n, 0.012) } else { 1.0 }
+            let light = d.light
+            if own { light = light * p.coat.lit(at, n) * (0.24 + 0.84 * open.pow(1.15)) }
+            let c = tinted(d.hue, light * (1.0 - 0.55 * lo))
+            let wear = (hi * p.as_.edge * (0.35 + 0.65 * eased(wob, 0.25, 0.6)) * (0.35 + 0.75 * open).clamp(0.0, 1.0) * 0.85).clamp(0.0, 1.0)
+            c = c + (d.bare - c) * wear
+            for k in [x(c), y(c), z(c), if d.gloss < 0.0 { 0.0 } else { 0.2 + 0.8 * d.gloss }] { out.push((k.clamp(0.0, 1.0) * 255.0 + 0.5).to_u8()) }
+        }
+    }
+    out
+}
+priv fn bend(f: simd<f64, 4>, h: simd<f64, 4>, over: simd<f64, 4>) -> f64 {
+    let way = dot(h - f, over)
+    let turn = dot(f, h).clamp(0.0 - 1.0, 1.0).acos()
+    if way > 0.0 { turn } else if way < 0.0 { 0.0 - turn } else { 0.0 }
+}
+/// Between which two of these it is.
+priv fn lies(all: [f64], at: f64) -> u64 {
+    let k = 0u64
+    while k + 2u64 < all.len() && all[k + 1u64] <= at { k += 1u64 }
+    k
+}
+/// A colour in light, 1 as it is: shadows turn cold and deep, lights warm, as a painter mixes them.
+pub fn tinted(c: simd<f64, 4>, light: f64) -> simd<f64, 4> {
+    let (dark, lite) = ((1.0 - light).clamp(0.0, 1.0), (light - 1.0).clamp(0.0, 1.0))
+    let by = light.min(1.0).max(0.0).pow(1.05)
+    let cold = c * by * v(1.0 - 0.14 * dark, 1.0 - 0.16 * dark, 1.0 + 0.10 * dark)
+    let warm = v((x(cold) * 1.9 + 0.035).clamp(0.0, 1.0) * 1.04, (y(cold) * 1.9 + 0.035).clamp(0.0, 1.0), (z(cold) * 1.9 + 0.035).clamp(0.0, 1.0) * 0.92)
+    cold + (warm - cold) * (lite * 0.8)
+}
+
+/// Corners of 20 bytes: place 3 x u16 (five metres from two below) and two spare bytes, way out 3 x i8 and light i8, picture 2 x u16, bones
+/// 4 x u8 (first, second, how much of the second, and the number for the shader).
+pub fn Made.corner_bytes(m: Made) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in m.corners {
+        for k in [x(c.at), y(c.at), z(c.at)] { out.push_u16_le((((k + 2.0) / 5.0).clamp(0.0, 1.0) * 65535.0).round_ties_even().to_u16()) }
+        out.push_u16_le(0u16)
+        for k in [x(c.out), y(c.out), z(c.out), c.shade] { out.push(whole8(k * 127.0).to_u8()) }
+        for k in [c.u, c.v] { out.push_u16_le((k.clamp(0.0, 1.0) * 65535.0).round_ties_even().to_u16()) }
+        for k in [c.held[0], c.held[1], (c.held[2].clamp(0.0, 1.0) * 255.0).round_ties_even(), c.held[3]] { out.push(k.to_i64().to_u8()) }
+    }
+    out
+}
+pub fn Made.tri_bytes(m: Made) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for t in m.tris { for i in t { out.push_u16_le(i.to_u16()) } }
+    out
+}
+
+/// What a picture has at (x, y), 0 to 1 each, smoothly between its points; beyond its edge it goes on or stops.
+pub fn Picture.at(p: Picture, x: f64, y: f64, over: bool = false) -> [f64; 4] {
+    let (px, py) = (x * p.w.to_f64() - 0.5, y * p.h.to_f64() - 0.5)
+    let (i, j) = (px.floor(), py.floor())
+    let (a, b) = (px - i, py - j)
+    let out: [f64; 4] = [0.0f64; 4]
+    for (di, dj, w) in [(0.0f64, 0.0f64, (1.0f64 - a) * (1.0f64 - b)), (1.0, 0.0, a * (1.0 - b)), (0.0, 1.0, (1.0 - a) * b), (1.0, 1.0, a * b)] {
+        let k = (put_within(j + dj, p.h, over) * p.w + put_within(i + di, p.w, over)) * 4u64
+        for c in 0u64..4u64 { out[c] = out[c] + w * p.points[k + c].to_f64() / 255.0 }
+    }
+    out
+}
+priv fn put_within(a: f64, n: u64, over: bool) -> u64 {
+    let m = n.to_f64()
+    if over { (a - (a / m).floor() * m).to_u64() } else { a.clamp(0.0, m - 1.0).to_u64() }
+}

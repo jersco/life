@@ -62,3 +62,28 @@ pub fn strewn(seed: u32, u: f32, v: f32, across: u32, down: u32) -> (f32, f32, u
     }
     (first, second - first, which)
 }
+
+/// Noise in space, 0 to 1: no seams on whatever is painted with it, for it goes by the place and not by the picture.
+@overflow(wrap)
+pub fn lump(p: simd<f64, 4>, seed: i64) -> f64 {
+    let (ax, ay, az) = (x(p).floor(), y(p).floor(), z(p).floor())
+    let (fx, fy, fz) = (x(p) - ax, y(p) - ay, z(p) - az)
+    let (tx, ty, tz) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy), fz * fz * (3.0 - 2.0 * fz))
+    let from = ax.to_i64() * 374761393i64 + ay.to_i64() * 668265263i64 + az.to_i64() * 2147483647i64 + seed * 974711i64
+    let near = lerped(lerped(lump_of(from), lump_of(from + 374761393i64), tx), lerped(lump_of(from + 668265263i64), lump_of(from + 374761393i64 + 668265263i64), tx), ty)
+    let far = lerped(lerped(lump_of(from + 2147483647i64), lump_of(from + 374761393i64 + 2147483647i64), tx), lerped(lump_of(from + 668265263i64 + 2147483647i64), lump_of(from + 374761393i64 + 668265263i64 + 2147483647i64), tx), ty)
+    lerped(near, far, tz)
+}
+@inline priv fn lerped(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+@inline @overflow(wrap)
+priv fn lump_of(n: i64) -> f64 {
+    let a = n.to_u64().to_u32()
+    let b = (a ^ (a >> 13u32)) * 1274126177u32
+    ((b ^ (b >> 16u32)) & 65535u32).to_f64() / 65535.0
+}
+/// The same with finer and finer ones on top, `octaves` in all.
+pub fn lumps(p: simd<f64, 4>, seed: i64, octaves: i64 = 3) -> f64 {
+    let (sum, all, much, by) = (0.0f64, 0.0f64, 1.0f64, 1.0f64)
+    for k in 0i64..octaves { sum += much * lump(p * by, seed + k); all += much; much = much * 0.5; by = by * 2.0 }
+    sum / all
+}

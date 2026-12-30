@@ -639,6 +639,10 @@ What bends with bones is a `Form`: `life.craft.tube(rings, life.craft.Tube { cap
 round and along each lies, so that the caller can say which bone holds it and what colour it has.
 `life.craft.dice([seed])` throws the same numbers for ever, so that a shape made again is the same shape.
 
+Somebody seen up close is a `Figure`: pieces that are grids of places (`hooped`, `ring`, `spike`, `talon`, `grid`), each hung on bones and
+painted by a `Coat` of your own. `figure.made(1000.0)` lays all pieces out on one picture, paints them with their hollows dark and their
+worn edges bare, and gives corners, triangles and the picture. `grown_locks` and `grown_coat` grow the fur that a coat can look up.
+
 Pictures are painted point by point, as light, with a height for every point:
 
     let p = life.craft.Paint.each(1024, 7, { seed, u, v =>

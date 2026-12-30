@@ -1,0 +1,128 @@
+/// Fur and hair grown strand by strand, seen from above it: locks that hang from their roots, and a short coat that repeats. They are grey,
+/// about 0.36 on the whole; whoever paints with them gives them their colour.
+namespace life.craft
+
+/// Hairs that grow together: from a root to a tip, in lengths of the picture's width in locks.
+@derive(Copy)
+pub struct Guide {
+    pub root: simd<f64, 4>
+    pub tip: simd<f64, 4>
+    /// How far they bow toward whoever looks, how broad they stand at the root, and how far they sway.
+    pub lift: f64
+    pub wide: f64
+    pub sway: f64
+    pub hairs: i64
+    /// Half as thick as a hair is.
+    pub thick: f64
+    /// How much they draw together to the tip, 0 to 1, and how much shorter some are than others.
+    pub clump: f64 = 0.74
+    pub uneven: f64 = 0.30
+    /// How much paler the tips are.
+    pub pale: f64 = 0.6
+}
+/// Two points of it to one of the picture, each way.
+struct Growing { w: u64, h: u64, ppu: f64, over: bool, deep: Vec<f32>, grey: Vec<f32> }
+const FINE: u64 = 2u64
+const TOLD_FROM: simd<f64, 4> = unit(v(-0.42, 0.74, 0.55))
+
+fn growing(w: u64, h: u64, ppu: f64, over: bool) -> Growing {
+    let n = w * h * FINE * FINE
+    Growing { w: w * FINE, h: h * FINE, ppu: ppu * FINE.to_f64(), over, deep: Vec.filled(n, -9.0f32), grey: Vec.filled(n, 0.0f32) }
+}
+/// All hairs of a guide.
+fn Growing.grow(mut g: Growing, a: Guide, mut r: Dice) {
+    let run = a.tip - a.root
+    let long = norm(run)
+    let side = unit(v(y(run), 0.0 - x(run), 0.0))
+    let start = r.random() * 6.0
+    let middles: Vec<(f64, f64)> = []
+    for _ in 0i64..6i64 { middles.push(in_disc(mut r)) }
+    let steps = std.num.max<i64>(4i64, (long * g.ppu * 0.9).ceil().to_i64())
+    for _ in 0i64..a.hairs {
+        let (ox, oz) = in_disc(mut r)
+        let near = 0u64
+        for k in 1u64..6u64 { if (middles[k].0 - ox).hypot(middles[k].1 - oz) < (middles[near].0 - ox).hypot(middles[near].1 - oz) { near = k } }
+        let (cx, cz) = middles[near]
+        let much = 1.0 - a.uneven * r.random()
+        let tone = 0.76 + 0.48 * r.random()
+        let (wild, waves) = (r.random() * 6.0, 0.10 * (r.random() - 0.5))
+        let before = a.root
+        for i in 0i64..=steps {
+            let t = i.to_f64() / steps.to_f64() * much
+            let wide = a.wide * (1.0 - 0.80 * t.pow(1.3))
+            let pull = a.clump * t
+            let (hx, hz) = (ox + (cx - ox) * pull + waves * (t * 9.0 + wild).sin(), oz + (cz - oz) * pull)
+            let at = a.root + run * t + side * (a.sway * (t * 3.4 + start).sin() * t + wide * hx) + v(0.0, 0.0, a.lift * (PI * (0.15 + t * 0.85).min(1.0)).sin() + wide * 0.45 * hz)
+            if i > 0i64 {
+                // A hair shows most light where it lies across it; those underneath get little.
+                let way = unit(at - before)
+                let on = dot(way, TOLD_FROM)
+                let lit = tone * (0.5 + 0.5 * (1.0 - on * on).max(0.0).sqrt()) * (0.62 + 0.38 * ((hz + 1.0) / 2.0).clamp(0.0, 1.0)) * (1.0 + a.pale * t * t * t)
+                g.stamp(at, a.thick * (1.0 - 0.6 * t), lit.to_f32())
+            }
+            before = at
+        }
+    }
+}
+priv fn in_disc(mut r: Dice) -> (f64, f64) {
+    let far = r.random().sqrt()
+    let (s, c) = (r.random() * 2.0 * PI).sin_cos()
+    (far * c, far * s)
+}
+fn Growing.stamp(mut g: Growing, at: simd<f64, 4>, thick: f64, lit: f32) {
+    let (px, py) = (x(at) * g.ppu, y(at) * g.ppu)
+    let r = (thick * g.ppu).max(0.5)
+    let (w, h) = (g.w.to_i64(), g.h.to_i64())
+    for j in (py - r).round_ties_even().to_i64()..=(py + r - 0.5).round_ties_even().to_i64() { for i in (px - r).round_ties_even().to_i64()..=(px + r - 0.5).round_ties_even().to_i64() {
+        let (a, b) = if g.over { ((i % w + w) % w, (j % h + h) % h) } else { (i, j) }
+        if a < 0i64 || b < 0i64 || a >= w || b >= h { continue }
+        let k = b.to_u64() * g.w + a.to_u64()
+        let off = ((i.to_f64() + 0.5 - px) / r).abs().min(1.0)
+        let deep = (z(at) + thick * (1.0 - off)).to_f32()
+        if deep > g.deep[k] { g.deep[k] = deep; g.grey[k] = lit * (1.0 - 0.35 * off).to_f32() }
+    } }
+}
+/// Drawn together to a picture; its fourth number says how much of a point hairs cover.
+fn Growing.picture(g: Growing, light: f32, bare: f32) -> Picture {
+    let (w, h) = (g.w / FINE, g.h / FINE)
+    let p = Picture { w, h, points: Vec.filled(w * h * 4u64, 0u8) }
+    for j in 0u64..h { for i in 0u64..w {
+        let (sum, many) = (0.0f32, 0.0f32)
+        for b in 0u64..FINE { for a in 0u64..FINE {
+            let k = (j * FINE + b) * g.w + i * FINE + a
+            if g.deep[k] > -9.0f32 { sum += g.grey[k]; many += 1.0 }
+        } }
+        let k = (j * w + i) * 4u64
+        let grey = if many > 0.0 { sum / many * light } else { bare }
+        for c in 0u64..3u64 { p.points[k + c] = (grey.clamp(0.0, 1.0) * 255.0).round().to_u8() }
+        p.points[k + 3u64] = (many / (FINE * FINE).to_f32() * 255.0).round().to_u8()
+    } }
+    p
+}
+
+/// `n` locks in a row, each in a square of its own beside the last, two squares high, hanging from their roots near the upper edge.
+pub fn grown_locks(n: i64, side: u64, seed: i64) -> Picture {
+    let g = growing(n.to_u64() * side, side * 5u64 / 2u64, side.to_f64(), false)
+    let r = dice([seed])
+    for k in 0i64..n { for a in 0i64..17i64 {
+        let f = (a.to_f64() + 0.5) / 17.0 * 2.0 - 1.0
+        let from = k.to_f64() + 0.5 + f * 0.24
+        let long = (1.90 - 0.85 * f.abs().pow(1.3)) * (0.60 + 0.40 * r.random())
+        let to = k.to_f64() + 0.5 + f * (0.10 + 0.34 * r.random()) + 0.16 * (r.random() - 0.5)
+        g.grow(Guide { root: v(from, 0.29, 0.0), tip: v(to, 0.29 + long, 0.0), lift: 0.04 + 0.16 * r.random(), wide: 0.074, sway: 0.055, hairs: 90i64, thick: 0.0040 }, mut r)
+    } }
+    g.picture(0.57f32, 0.5f32)
+}
+/// A square of short coat that repeats, its hairs lying downward.
+pub fn grown_coat(side: u64, seed: i64) -> Picture {
+    let g = growing(side, side, side.to_f64(), true)
+    let r = dice([seed])
+    for i in 0i64..34i64 { for j in 0i64..34i64 {
+        let (x, y) = ((i.to_f64() + r.random()) / 34.0, (j.to_f64() + r.random()) / 34.0)
+        let long = 0.13 + 0.07 * r.random()
+        let (s, c) = (0.35 * (x * 2.0 * PI).sin() * (y * 2.0 * PI).cos() + 0.5 * (r.random() - 0.5)).sin_cos()
+        // The lower ones lie on top, as they do on a beast that is stroked the right way.
+        g.grow(Guide { root: v(x, y, 0.0), tip: v(x + s * long, y + c * long, 0.0), lift: 0.030 + 0.02 * r.random(), wide: 0.026, sway: 0.012, hairs: 46i64, thick: 0.0016, clump: 0.55, uneven: 0.2, pale: 0.15 }, mut r)
+    } }
+    g.picture(0.50f32, 0.03f32)
+}
