@@ -133,7 +133,8 @@ pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
         let gone = now - s.tracks[n].at
         let moved = far(one.x - was.x, one.y - was.y)
         if s.tracks[n].at < before {
-            if gone <= s.limits.blink_secs.to_f64() { s.tells(.Blinks, one, now - gone, gone.to_f32(), moved) }
+            // Who was seen to go indoors has not vanished.
+            if gone <= s.limits.blink_secs.to_f64() && !was.inside { s.tells(.Blinks, one, now - gone, gone.to_f32(), moved) }
             s.tracks[n].trod = []
         } else {
             s.secs += gone
