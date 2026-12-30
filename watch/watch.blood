@@ -85,6 +85,8 @@ priv struct Trod { at: f64, x: f32, y: f32, way: f32 }
 
 priv struct Track {
     seen: Seen, at: f64, first: f64
+    /// How they were seen before that.
+    was: Seen
     trod: Vec<Trod> = []
     lasts: [Lasting; 9] = [Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}, Lasting {}]
     /// When they last turned about, and which way they went before.
@@ -119,7 +121,7 @@ pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
         let n = s.at.get_cloned(one.who) ?? 0xFFFFFFFFu64
         if n == 0xFFFFFFFFu64 {
             s.at.insert(one.who, s.tracks.len())
-            s.tracks.push(Track { seen: one, at: now, first: now })
+            s.tracks.push(Track { seen: one, was: one, at: now, first: now })
             s.many += 1u64
             continue
         }
@@ -133,9 +135,11 @@ pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
             s.secs += gone
             // By how much a picture may take: whoever looks seldom sees them farther on.
             let slow = std.num.max<f32>(gone.to_f32() * 60.0, 1.0)
-            if moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !swapped(s.tracks, n, one, before) { s.tells(.Jumps, one, now, 0.0, moved) }
-            if was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(a, b))) }
+            let other = swapped(s.tracks, n, one, before, now)
+            if moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !other { s.tells(.Jumps, one, now, 0.0, moved) }
+            if was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow && !(other && moved > 0.0) { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(a, b))) }
         }
+        s.tracks[n].was = was
         s.tracks[n].seen = one
         s.tracks[n].at = now
     }
@@ -148,10 +152,12 @@ pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
 }
 
 /// Whether somebody else of their side stood there a picture ago: two who changed their numbers and not their places.
-priv fn swapped(tracks: Vec<Track>, n: u64, one: Seen, before: f64) -> bool {
+priv fn swapped(tracks: Vec<Track>, n: u64, one: Seen, before: f64, now: f64) -> bool {
     for k in 0..tracks.len() {
         if k == n || tracks[k].seen.side != one.side || tracks[k].at < before { continue }
-        if far(tracks[k].seen.x - one.x, tracks[k].seen.y - one.y) < 0.12 { return true }
+        // Whoever has been looked at already in this picture stood there in the one before.
+        let t = if tracks[k].at == now { tracks[k].was } else { tracks[k].seen }
+        if far(t.x - one.x, t.y - one.y) < 0.12 { return true }
     }
     false
 }
