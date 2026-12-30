@@ -1,0 +1,25 @@
+namespace life
+
+@derive(Copy, Eq)
+priv enum Door { Shut, Opens, Open, Walled }
+@derive(Copy, Eq)
+priv enum Calls { Friend, There, Bar }
+priv fn table() -> Vec<life.Shift<Door, Calls>> {
+    [life.Shift { from: Door.Shut, on: Calls.Friend, to: Door.Opens }, life.Shift { from: Door.Opens, on: Calls.There, to: Door.Open }, life.Shift { from: Door.Open, on: Calls.Bar, to: Door.Shut }]
+}
+test "a machine goes by its table and by time" {
+    let door = life.Now.new(Door.Shut, 0.0)
+    assert(!door.happens(table(), Calls.Bar, 1.0))
+    assert(door.hears(table(), [Calls.Bar, Calls.Friend], 1.0))
+    let lasts: Vec<life.Lasts<Door, Calls>> = [life.Lasts { is: Door.Opens, secs: 1.4, on: Calls.There }]
+    assert(!door.waits(table(), lasts, 2.0))
+    let half = door.share(2.0, 2.0)
+    assert(half > 0.49 && half < 0.51)
+    assert(door.waits(table(), lasts, 2.5))
+    assert(door.is == .Open && door.was == .Opens && door.since == 2.5)
+}
+test "a table machine knows what it never comes to" {
+    let all = life.reached(table(), Door.Shut)
+    assert(all.len() == 3u64)
+    assert(!(for d in all { if d == .Walled { break true } } else { false }))
+}

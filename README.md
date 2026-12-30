@@ -351,7 +351,9 @@ shapes.blocks = [3u32, 4u32]   // which of the stuffs are laid of stone: those b
 shapes.worn = 0.8              // what is built has stood in the weather: patches wider than a square of its stuff, damp at its foot
 ```
 
-A wall of stone, under 2.2 tiles high, is masonry all through, and its crest is ragged: nothing hangs in the air.
+A wall of stone, under 2.2 tiles high, is masonry all through: its parapets go first, then its faces, while its heart bears whoever
+stands on it until it comes down. A roof loses its tiles in holes, and through them one sees laths, rafters and the room. Give `high`
+as the shape has it: a wall said to be higher than it is never looks broken at its top.
 
 ## A shape's file
 
@@ -462,6 +464,9 @@ Whoever does something by himself, a soldier, a wolf, a gate, a villager, is mad
 what it is used for; what makes a wolf a wolf stands in tables.
 
 1. **What he is at:** a machine told as lines, `life.Shift { from, on, to }`. `life.shifted(table, now, happens)` says what he is at then.
+   `life.Now` is one at work: `now.happens(table, on, clock)`, `now.hears(table, all, clock)` where several things are so at once, and
+   `now.waits(table, lasts, clock)` for what time does by itself. It knows what it `was`, so `now.share(secs, clock)` takes whoever draws it from
+   the one look to the other. `life.reached` tells what a table can come to, and `life.drawn` draws it for a page (Mermaid).
 2. **Whom or what he goes for:** a `life.Taste`. Each thing to choose from is a `life.Choice`: how far it is, how far aside, how many are at it
    already, a rank that goes before all, and which of your own signs it shows. A `life.Like` says how much a sign is worth, and `life.Pick` keeps the best.
 3. **How he gets there:** `life.Block`s and their ways, `life.arrives`, `life.goes_past`, and the ways and ranks below.

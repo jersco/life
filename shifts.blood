@@ -1,6 +1,15 @@
 /// State machines told as tables: what a thing is at now, what happens to it, and what it is at then. Whoever thinks, a
 /// soldier, a wolf, a gate, a wall, has a table of its own. What makes something happen is told apart from what is done
-/// about it, so a table can be read, changed and printed by itself.
+/// about it, so a table can be read, changed, drawn and printed by itself.
+///
+///     enum Door { Shut, Opens, Open }
+///     enum Calls { Friend, There }
+///     let table = [life.Shift { from: Door.Shut, on: Calls.Friend, to: Door.Opens }, …]
+///     let lasts = [life.Lasts { is: Door.Opens, secs: 1.4, on: Calls.There }]   // what time does by itself
+///     let door = life.Now.new(Door.Shut, clock)
+///     door.happens(table, .Friend, clock)          // it opens
+///     door.waits(table, lasts, clock)              // once a step: 1.4 s later it is open
+///     let share = door.share(1.4, clock)           // how far it has come from `door.was` to `door.is`, for whoever draws it
 namespace life
 
 /// One line of a table: in `from`, when `on` happens, it goes over to `to`.
@@ -9,6 +18,80 @@ pub struct Shift<S, E> { pub from: S, pub on: E, pub to: S }
 
 /// What it goes over to, if the table says anything about that: the first line that fits.
 pub fn shifted<S: Eq + Copy, E: Eq + Copy>(table: Vec<Shift<S, E>>, from: S, on: E) -> Option<S> {
-    for t in table { if t.from == from && t.on == on { return .Some(t.to) } }
+    for t in table { if t.from == from && t.on == on { return .Some(t.to.clone()) } }
     .None
+}
+
+/// What time does by itself: whatever has been in `is` for `secs` seconds, to that `on` happens.
+@derive(Copy)
+pub struct Lasts<S, E> { pub is: S, pub secs: f64, pub on: E }
+
+/// A machine at work: what it is at, what it was at before, and since when.
+@derive(Copy)
+pub struct Now<S> { pub is: S, pub was: S, pub since: f64 }
+
+pub fn Now.new<S: Eq + Copy>(is: S, clock: f64 = 0.0) -> Now<S> { Now { is: is.clone(), was: is, since: clock } }
+/// It is at that from now on, whatever its table says. Says whether that is something else.
+pub fn Now.goes<S: Eq + Copy>(mut n: Now<S>, to: S, clock: f64) -> bool {
+    if n.is == to { return false }
+    n.was = n.is.clone()
+    n.is = to
+    n.since = clock
+    true
+}
+/// Something happens to it. Says whether it is at something else since.
+pub fn Now.happens<S: Eq + Copy, E: Eq + Copy>(mut n: Now<S>, table: Vec<Shift<S, E>>, on: E, clock: f64) -> bool {
+    let .Some(to) = shifted(table, n.is, on) else { return false }
+    n.goes(to.clone(), clock)
+}
+/// The same for all that is so just now, what counts most first: the first the table has a line for is what happens.
+pub fn Now.hears<S: Eq + Copy, E: Eq + Copy>(mut n: Now<S>, table: Vec<Shift<S, E>>, all: Vec<E>, clock: f64) -> bool {
+    for on in all { if shifted(table, n.is, on) is .Some(to) { return n.goes(to.clone(), clock) } }
+    false
+}
+/// Time goes on for it.
+pub fn Now.waits<S: Eq + Copy, E: Eq + Copy>(mut n: Now<S>, table: Vec<Shift<S, E>>, lasts: Vec<Lasts<S, E>>, clock: f64) -> bool {
+    for l in lasts { if l.is == n.is && clock - n.since >= l.secs { return n.happens(table, l.on, clock) } }
+    false
+}
+/// How long it has been at it, in seconds.
+pub fn Now.age<S: Copy>(n: Now<S>, clock: f64) -> f64 { clock - n.since }
+/// How far it has come from what it was to what it is, 0 to 1, if that takes `secs` seconds: whoever draws it goes from
+/// the one look to the other by this.
+pub fn Now.share<S: Copy>(n: Now<S>, secs: f32, clock: f64) -> f32 { if secs <= 0.0 { 1.0 } else { std.num.clamp<f32>((clock - n.since).to_f32() / secs, 0.0, 1.0) } }
+
+/// What a table can come to from `start`, that first, in the order it is come to. What is not among them never happens.
+pub fn reached<S: Eq + Copy, E: Eq + Copy>(table: Vec<Shift<S, E>>, start: S) -> Vec<S> {
+    let out: Vec<S> = [start]
+    let k = 0u64
+    while k < out.len() {
+        let from = out[k].clone()
+        for i in 0..table.len() {
+            let to = table[i].to.clone()
+            if table[i].from == from && !(for o in out { if o == to { break true } } else { false }) { out.push(to) }
+        }
+        k += 1u64
+    }
+    out
+}
+priv fn name_at(names: Vec<str>, one: str) -> u64 { for k in 0..names.len() { if names[k] == one { return k } }; 0u64 }
+priv fn named_once(mut names: Vec<str>, one: str) { if !(for n in names { if n == one { break true } } else { false }) { names.push(one.clone()) } }
+/// A table as a picture, in the words of Mermaid, which GitHub and most editors draw. The names are the caller's.
+pub fn drawn(start: str, lines: Vec<(str, str, str)>) -> Vec<str> {
+    let names: Vec<str> = []
+    let out: Vec<str> = ["stateDiagram-v2"]
+    for (from, _, to) in lines { named_once(mut names, from); named_once(mut names, to) }
+    for k in 0..names.len() { out.push("    s$k: ${names[k]}") }
+    out.push("    [*] --> s${name_at(names, start)}")
+    // What leads from one to the same other is one arrow.
+    let told: Vec<(u64, u64)> = []
+    for (from, _, to) in lines {
+        let pair = (name_at(names, from), name_at(names, to))
+        if told.contains(pair) { continue }
+        told.push(pair)
+        let words = ""
+        for (f, on, t) in lines { if f == from && t == to { if words.len() > 0u64 { words.push("; ") }; words.push(on) } }
+        out.push("    s${pair.0} --> s${pair.1}: $words")
+    }
+    out
 }
