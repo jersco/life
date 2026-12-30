@@ -7,6 +7,23 @@ namespace life
 @repr(C, nopad) @derive(life.Told, Copy)
 struct Hour { sun: simd<f32, 4>, sky: simd<f32, 4>, ground: simd<f32, 4>, haze: simd<f32, 4>, how: simd<f32, 4>, mood: simd<f32, 4> }
 
+/// How the picture of what stands in the sun's way lies on the land (shader/cast.blood): `life.Show.casts`.
+@repr(C, nopad) @derive(life.Told, Copy)
+struct Cast {
+    /// Its two ways, 0 to 1 along each: what a point of the land across, a point down and a point of lift go on by, and where it begins.
+    across: simd<f32, 4>
+    down: simd<f32, 4>
+    /// How near the sun the land's own level is and by how much a point of lift is nearer; how far before a face it is asked for, in
+    /// points; how dark shadows are, 0 for none.
+    how: simd<f32, 4>
+    /// By how much a corner is asked for nearer than it is; two spare; and how many pixels a side it has.
+    size: simd<f32, 4>
+}
+
+/// For the shapes that are painted into it: how long a tile is, and how large things that grow are seen.
+@repr(C, nopad) @derive(life.Told, Copy)
+struct CastNumbers { cast: life.Cast, how: simd<f32, 4> }
+
 /// The lamps of a land, and what stands in their light.
 @repr(C, nopad) @derive(life.Told, Copy)
 struct Lit {
@@ -55,6 +72,8 @@ struct LandNumbers {
     worn: simd<f32, 4>
     /// Deep liquid: what shapes are shaded as liquid, and how.
     liquid: life.Liquid
+    /// The shadows of what stands.
+    cast: life.Cast
 }
 
 /// A deep liquid, as shapes are shaded: colour by how much of it the eye looks through, from `deep` in a thick
@@ -93,6 +112,7 @@ struct GroundNumbers {
     /// that darkens it, or 0, and how it gleams when it is wet.
     mixes: [simd<f32, 4>; 16]
     lit: life.Lit
+    cast: life.Cast
 }
 
 /// For clouds: how much of them is drawn, how few, how small and how thick.

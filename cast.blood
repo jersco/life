@@ -1,0 +1,66 @@
+/// The shadows of what stands on a land: how the door's cast picture lies on it (shader/cast.blood). `Show.casts` turns them on.
+namespace life
+
+/// Points of lift to a tile: ground is seen from sixty degrees, and what stands is as high as it is long.
+priv const LIFTS: f32 = 0.612375
+/// How long the shadow of something a tile high is at the least and at the most, in tiles: a sun straight overhead or on the horizon
+/// would leave no shadow, or nothing but shadow.
+priv const SHORT: f32 = 0.72
+priv const LONG: f32 = 2.6
+/// The picture is made anew when the sun has gone on by this share. A game's hour of a minute does that about once a second, and the tip of a
+/// tower's shadow then goes on by less than a point.
+priv const SUN_STEP: f32 = 0.004
+/// The ways it may be turned, all round: between them it covers a little more than the eye sees.
+priv const WAYS: f32 = 64.0
+/// How much of the lift of a land it tells apart, in tiles, and which share of that lies under its middle.
+priv const RANGE: f32 = 64.0
+priv const BELOW: f32 = 0.35
+/// How far before a face it is asked for: in tiles, and at the least in pixels of the picture, or a face that the sun only grazes lies in
+/// the shadow of its own pixels.
+priv const OFF_IT: f32 = 0.035
+priv const PIXELS_OFF: f32 = 2.2
+/// Its middle is moved in steps of so much of its size, whole pixels of any picture: a hand that drags the land has it painted anew
+/// only now and then, and no edge crawls.
+priv const STEPS: f32 = 32.0
+
+/// None: everything is in the sun.
+fn no_cast() -> life.Cast { let none = life.four(0.0, 0.0, 0.0, 0.0); life.Cast { across: none, down: none, how: none, size: none } }
+
+/// The picture for what reaches `side` points to either side and `up` to the front and the back of the place `mid` as the eye sees it, on
+/// a land turned by `turn` degrees whose middle is lifted by `lift`. `much` is how dark shadows are.
+fn Cast.of(mid: (f32, f32), side: f32, up: f32, turn: f32, lift: f32, sun: f32, side_px: u32, much: f32, tile: f32) -> life.Cast {
+    let steps = std.f32.round(turn * WAYS / 360.0)
+    let r = life.Round.of(steps * 360.0 / WAYS)
+    let aside = std.f32.sin(3.14159265 / WAYS)
+    // Ground is half as deep in the land's numbers as it is wide.
+    let deep = up * life.DEEP
+    let (wide, high) = (extent(side + deep * aside), extent(deep + side * aside))
+    // Where a ray through a place a point up meets the ground, from that place on.
+    let w = std.f32.exp(std.f32.round(std.f32.ln(std.num.max<f32>(sun, 0.02)) / SUN_STEP) * SUN_STEP)
+    let long = std.num.clamp<f32>(1.0 / w, SHORT, LONG) / LIFTS
+    let (sx, sy) = ((0.28 + 0.96) * 0.5 * long, (0.28 - 0.96) * 0.25 * long)
+    // Its middle: the ground the eye rests on, down along the sun.
+    let level = std.f32.round(lift / 16.0) * 16.0
+    let (mx, my) = r.on(mid.0, mid.1)
+    let (dx, dy) = r.on(sx * level, sy * level)
+    let (cx, cy) = (stepped(mx + dx, wide), stepped((my + level / life.DEEP + dy) * life.DEEP, high))
+    let (ax, bx) = r.on(1.0, 0.0)
+    let (ay, by) = r.on(0.0, 1.0)
+    let (dx_, dy_) = (bx * life.DEEP, by * life.DEEP)
+    let point = 1.0 / (RANGE * LIFTS * tile)
+    life.Cast {
+        across: life.four(ax / wide, ay / wide, (ax * sx + ay * sy) / wide, 0.5 - cx / wide)
+        down: life.four(dx_ / high, dy_ / high, (dx_ * sx + dy_ * sy) / high, 0.5 - cy / high)
+        how: life.four(1.0 - BELOW + level * point, point, std.num.max<f32>(OFF_IT * tile, PIXELS_OFF * std.num.max<f32>(wide, high) / side_px.to_f32()), much), size: life.four(0.0012, 0.0, 0.0, side_px.to_f32())
+    }
+}
+
+/// All of it, from side to side, in steps of a fifth: so a zoom leaves it be until it has gone some way.
+priv fn extent(half: f32) -> f32 {
+    let all = 2.0 * std.num.max<f32>(half, 1.0) * (1.0 + 1.0 / STEPS)
+    std.f32.exp2(std.f32.ceil(std.f32.log2(all) * 4.0) / 4.0)
+}
+priv fn stepped(middle: f32, size: f32) -> f32 { std.f32.round(middle * STEPS / size) * size / STEPS }
+
+/// The numbers of the shapes that are painted into it. What grows is as large in it as it is seen from near, or not there.
+fn Cast.told(c: life.Cast, tile: f32, seen: f32) -> Vec<f32> { life.told(life.CastNumbers { cast: c, how: life.four(tile, std.num.min<f32>(seen, 0.5), 0.0, 0.0) }) }

@@ -33,6 +33,8 @@ pub struct Shapes {
     pub leaves: Vec<u32> = []
     /// Which of them are a deep liquid, shaded by depth, reflection and rings: see `life.Liquid`. Of the first 96.
     pub liquids: Vec<u32> = []
+    /// Of `names`, those that throw no shadow.
+    low: Vec<u32> = []
     /// By place in the sheet, in order: where the cut is, and which shape it is (or what else).
     cuts: Vec<(u32, u32)> = []
 }
@@ -62,6 +64,9 @@ pub fn Shapes.shape(mut s: Shapes, cut: life.Cut, file: str, red: bool = false) 
 pub fn Shapes.levels(mut s: Shapes, file: str, from: Vec<f32>) {
     for i in 0..s.names.len() { if s.names[i] == file { s.from[i] = from.clone() } }
 }
+
+/// The shape in `file` throws no shadow (`Show.casts`): grass, flowers, and whatever else there are thousands of and hugs the ground.
+pub fn Shapes.casts_none(mut s: Shapes, file: str) { for i in 0..s.names.len() { if s.names[i] == file { s.low.push(i.to_u32()) } } }
 
 /// How far apart the first and the last of a shape go over to another of its files, as a share of the size they do it at: a town or
 /// a wood that did so all in one frame would be seen to flash.
@@ -277,6 +282,22 @@ fn shape_order(s: Shapes, p: Piles) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     for turn in turns { for one in turn { out.push(one) } }
     out
+}
+
+/// What of them stands in the sun's way, for the shadows (cast.blood): each shape and file with all who have it. What is so low that nobody
+/// would miss its shadow is left out (`Shapes.casts_none`).
+fn cast_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>, side: u32) {
+    for i in 0..s.names.len() {
+        if s.low.contains(i.to_u32()) { continue }
+        for level in 0..s.from[i].len() + 1u64 {
+            let at = p.first[i] + level
+            for records in [p.whole[at].view_of(), p.cut[at].view_of(), p.broken[at].view_of()] {
+                if records.len() == 0u64 { continue }
+                let file = "${s.names[i]}.$level"
+                draws.push(ui.Draw { shader: life.shapes_cast_shader(), records: ui.Kept.of(records), vertices: ui.Kept.asset("$file.v"), indices: ui.Kept.asset("$file.i"), numbers: numbers.clone(), casts: side })
+            }
+        }
+    }
 }
 
 /// The same of what is faded.

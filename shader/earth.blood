@@ -178,6 +178,13 @@ fn relief(
     n.sub(bgpu.v3(bgpu.px(g) + bgpu.py(g), bgpu.py(g) - bgpu.px(g), 0.0).scale(0.70710678)).normalize()
 }
 
+/// What a lamp throws on snow: warm, and pressed down softly the more it is, or many lamps over a bright sheet would blow it to white. The moon's light
+/// on it stays what it is: a lamp makes nothing darker.
+fn lamp_on_snow(lamp: bgpu.Vec3, snow: f32) -> bgpu.Vec3 {
+    let much = lamp.dot(bgpu.v3(0.25, 0.60, 0.15))
+    lamp.over(1.0 + snow * much * 1.5).mul(bgpu.v3s(1.0).mix(bgpu.v3(1.20, 0.84, 0.50), snow)).scale(bgpu.mix(1.0, much / (much + 0.12), snow))
+}
+
 /// The light on ground of the colour `own` in a mood, the sun's and the sky's (`day`) and that of the lamps (`lamp`, as the
 /// corners have it). `wet` is how much it gleams, and water stands where `pool` is 1.
 fn mooded(
@@ -205,19 +212,11 @@ fn mooded(
         on = g.on
         glint = g.glint
     }
-    // Snow takes lamp light softly: many lamps over a bright sheet would blow it to white, so what falls
-    // on snow is pressed down as it grows, warmed, and what falls in all on snowy ground where lamps are
-    // strong is pressed down with it; pools keep their falloff, their colour and their shadows.
-    let lamp_lum = on.dot(bgpu.v3(0.25, 0.60, 0.15))
-    on = on.over(1.0 + snow * lamp_lum * 3.2).mul(bgpu.v3s(1.0).mix(bgpu.v3(1.25, 0.85, 0.60), snow))
-    // And it falls off faster on snow: full warmth only close about a flame, cold between lamps.
-    let fall = lamp_lum / (lamp_lum + 0.30)
-    on = on.scale(bgpu.mix(1.0, fall * fall, snow))
-    let pool_dim = 1.0 / (1.0 + snow * lamp_lum * 0.7)
+    on = lamp_on_snow(on, snow)
     let eye = life.shader.to_eye(door)
     let moon = face.dot(life.shader.to_sun(numbers.hour).add(eye).normalize()).max(0.0).pow(48.0) * sun_
     let away = 1.0 - face.dot(eye).max(0.0)
-    own.scale(bgpu.mix(bgpu.mix(1.0, WET_DARK, wet), 0.30, pool)).mul(day.add(on)).add(glint.scale(gleam)).add(bgpu.rgb(numbers.hour.sun).scale(moon).scale(0.9).add(bgpu.rgb(numbers.hour.sky).scale(0.10 + away * away)).scale(0.04 + 0.36 * wet + 0.6 * pool)).scale(pool_dim)
+    own.scale(bgpu.mix(bgpu.mix(1.0, WET_DARK, wet), 0.30, pool)).mul(day.add(on)).add(glint.scale(gleam)).add(bgpu.rgb(numbers.hour.sun).scale(moon).scale(0.9).add(bgpu.rgb(numbers.hour.sky).scale(0.10 + away * away)).scale(0.04 + 0.36 * wet + 0.6 * pool))
 }
 
 /// The colour of a wall, painted as it faces the eye, or its texture would run down it in streaks: from both ways along the

@@ -200,6 +200,8 @@ pub fn fs(
     @bgpu.group(0) @bgpu.binding(5) chance: bgpu.Tex2DArray,
     @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
     @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+    @bgpu.group(0) @bgpu.binding(11) cast: bgpu.DepthTex2D,
+    @bgpu.group(0) @bgpu.binding(12) nearest: bgpu.DepthSampler,
 ) -> simd<f32, 4> {
     let dx = bgpu.dpdx(v.uv)
     let dy = bgpu.dpdy(v.uv)
@@ -309,7 +311,9 @@ pub fn fs(
     own = own.mix(bgpu.v3(0.90, 0.985, 1.13).scale(life.shader.earth.SNOW).scale(1.0 + drift * 0.55).scale(1.0 + patchy).scale(snow_grain), snow)
 
     let open = bgpu.x(v.color)
-    let sun_ = life.shader.over_ridge(v.lie.z, numbers.hour)
+    // In a texture's place the land is as high as it is seen: `world` in `vs`.
+    let stands_at = v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29)
+    let sun_ = life.shader.over_ridge(v.lie.z, numbers.hour) * life.shader.past(stands_at, v.high, n, numbers.cast, cast, nearest)
     // Under a low sun level ground would be all but dark; grass stands up into its light, and glows.
     let low = 1.0 - bgpu.smoothstep(0.12, 0.90, bgpu.w(numbers.hour.sun))
     let stands = bgpu.select_f32(0.40, 0.10, rock) * low
@@ -317,12 +321,7 @@ pub fn fs(
     // Broken ground is lit a little even where it leans away.
     let bright = bgpu.rgb(numbers.hour.sun).scale(sun_).scale(face * 0.94 + 0.06)
     let round_ = bgpu.rgb(numbers.hour.sky).scale(0.42 + 0.58 * n.z).scale(life.shader.earth.HOLLOWS + (1.0 - life.shader.earth.HOLLOWS) * open).add(bgpu.rgb(numbers.hour.ground).scale(0.30 + 0.70 * (1.0 - n.z)).scale(0.4 + 0.6 * open))
-    // What lamps throw on snow is pressed down softly as it grows (as in `mooded`): pools stay warm and
-    // graded, and between them the snow is the cold sky's. Unsnowed ground takes its lamp light as before.
-    let lamp_lum = v.lamp.dot(bgpu.v3(0.25, 0.60, 0.15))
-    let fall = lamp_lum / (lamp_lum + 0.30)
-    let lamp_use = v.lamp.over(1.0 + snow * lamp_lum * 3.2).mul(bgpu.v3s(1.0).mix(bgpu.v3(1.25, 0.85, 0.60), snow)).scale(bgpu.mix(1.0, fall * fall, snow))
-    let light = own.mul(bright.add(round_).add(lamp_use)).over(1.0 + snow * lamp_lum * 0.7)
+    let light = own.mul(bright.add(round_).add(life.shader.earth.lamp_on_snow(v.lamp, snow)))
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - n.dot(life.shader.to_eye(door)).max(0.0)
     let turned2 = turned * turned

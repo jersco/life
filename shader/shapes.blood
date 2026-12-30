@@ -8,6 +8,8 @@ pub fn fs(
     @bgpu.group(0) @bgpu.binding(4) stuff: bgpu.Tex2DArray,
     @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
     @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+    @bgpu.group(0) @bgpu.binding(11) cast: bgpu.DepthTex2D,
+    @bgpu.group(0) @bgpu.binding(12) nearest: bgpu.DepthSampler,
 ) -> simd<f32, 4> {
-    life.shader.shape.painted(v, bgpu.dpdx(v.uv), bgpu.dpdy(v.uv), bgpu.dpdx3(v.world), bgpu.dpdy3(v.world), numbers, stuff, round, door)
+    life.shader.shape.painted(life.shader.shape.in_sun(v, numbers, cast, nearest), bgpu.dpdx(v.uv), bgpu.dpdy(v.uv), bgpu.dpdx3(v.world), bgpu.dpdy3(v.world), numbers, stuff, round, door)
 }

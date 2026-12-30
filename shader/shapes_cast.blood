@@ -1,0 +1,27 @@
+/// Shapes as the sun sees them: for the shadows of all that stands (cast.blood).
+namespace life.shader.shapes_cast
+
+@derive(Copy)
+pub struct Cast { @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0) }
+
+/// @vertex
+pub fn vs(s: life.shader.Standing, shape: life.shader.shape.Corner, @bgpu.group(0) @bgpu.binding(3) numbers: life.CastNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> Cast {
+    // The door of a cast picture has no camera and no clock: nothing sways in it, and what grows is as large as its numbers say.
+    let still = door
+    still.zoom = bgpu.y(numbers.how)
+    let at = life.shader.shape.stood(s, shape, bgpu.x(numbers.how), 1.0, still)
+    let out = Cast {}
+    let lift = at.lift
+    // Of what is broken, what is gone of its top.
+    if bgpu.y(s.more) > 5.5 {
+        let left = life.shader.shape.undone(s, still)
+        lift = lift.min(bgpu.z(s.place) + bgpu.w(s.more).abs() * (1.05 - 0.75 * bgpu.px(left)) * bgpu.py(left) * 0.612375 * bgpu.x(numbers.how))
+    }
+    let p = life.shader.cast_at(at.flat_, lift, numbers.cast)
+    out.position = bgpu.v4(p.x * 2.0 - 1.0, p.y * 2.0 - 1.0, p.z, 1.0)
+    if at.there <= 0.0 || bgpu.z(s.when) > 1.5 { out.position = life.shader.nowhere() }
+    out
+}
+
+/// @fragment
+pub fn fs(v: Cast) -> simd<f32, 4> { bgpu.v4s(1.0) }

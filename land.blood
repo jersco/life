@@ -436,6 +436,10 @@ pub struct Show {
     pub faint: Vec<(u64, f32)> = []
     /// The edges of shapes are smooth (`ui.Door.smooth`, which says what it costs).
     pub smooth: bool = false
+    /// What stands as a shape throws its shadow, on the ground and on whatever stands and walks in it. The number is how many pixels a side
+    /// the picture has that they are read from (`ui.Draw.casts`): 2048, or 1024 on a weak machine, and 0 for none. The picture
+    /// is painted only when something is built, falls or comes into view and as the sun goes on.
+    pub casts: u32 = 0
     /// So many pixels to a point at most (`ui.Door.dots`): on a phone of 3, 2 paints fewer than half as many.
     pub dots: f32 = 0.0
     /// The land stands still while something scrolls over it (`ui.Door.holds`), so that on the web a list or a sheet has the
@@ -484,6 +488,19 @@ priv fn folk_draws(mut draws: Vec<ui.Draw>, turn: Turn, packed: life.Packed, her
     life.crowd_draws(mut draws, turn, packed.walkers, life.Folk.of(packed.walkers.len()), true, fades, numbers)
 }
 
+/// How high the land lies that the eye rests on: as whatever stands nearest to the middle of it.
+priv fn lift_about(world: life.World, packed: life.Packed, near: Vec<u64>, mid: (f32, f32)) -> f32 {
+    let (least, lift) = (std.f32.MAX, 0.0f32)
+    for at in near { for own in packed.plots[at].built {
+        let s = world.sprites[(packed.plots[at].from + own.sprite).to_u64()]
+        // What is lifted is seen that much farther up.
+        let (dx, dy) = (s.x - mid.0, (s.y - s.lift / life.DEEP - mid.1) * life.DEEP)
+        let far = dx * dx + dy * dy
+        if far < least { least = far; lift = s.lift }
+    } }
+    lift
+}
+
 /// A box that shows a land under `camera`, which turns (`life.eye`). `world` is what stands still on it, packed as
 /// `packed`, on `ground`; `models` are what `Show.figures` look like. A tap names who walks and what stands as
 /// `life.sprites` does.
@@ -500,19 +517,22 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     move show: life.Show, models: Vec<life.Model>, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) -> life.Seen {
     let grain = show.light.is_there()
     let shine = show.shine ?? show.light.shine()
+    let k = std.num.max<f32>(camera.scale.x, 0.0001)
+    let mid = (world.wide / 2.0 - camera.x.x / k, world.high / 2.0 - camera.y.x / k / life.DEEP)
+    let sight = Sight.of(mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x)
+    let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
+    let casts = if show.light.is_there() && packed.shapes.names.len() > 0u64 { show.casts } else { 0u32 }
+    let cast = if casts == 0u32 { life.no_cast() } else { life.Cast.of(mid, sight.side, sight.up, camera.turn.x, life.lift_about(world, packed, near, mid), show.light.sun[3u64], casts, 1.0, packed.shapes.tile) }
     let land = life.land_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
+    land.cast = cast
     life.dented(mut land, show.dents)
     let numbers = life.told(land)
     let plain = life.told(life.land_numbers(sheet, show.light, show.lamps, [], 1.0))
-    let k = std.num.max<f32>(camera.scale.x, 0.0001)
     // What is left out from afar goes by this.
     let seen = k / show.far
     let afar = seen <= LEFT_OUT
     // What stands and lies grows or goes when it is seen from so far.
     let woods = life.told(life.LandNumbers { grows: life.four(std.num.max<f32>(show.far, 0.01), 0.0, 0.0, 0.0), ..land })
-    let mid = (world.wide / 2.0 - camera.x.x / k, world.high / 2.0 - camera.y.x / k / life.DEEP)
-    let sight = Sight.of(mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x)
-    let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
     let both: Vec<u64> = []
     for at in near { both.push(at) }
     for at in near { both.push(SQUARES + at) }
@@ -623,13 +643,14 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     // First what is solid, and the ground last of it: whatever is hidden by what is there already is not painted.
     let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(ground.pieces.len() + 64u64)
     let built = packed.shapes.numbers(land, piles.far)
+    if casts > 0u32 { life.cast_draws(mut draws, packed.shapes, piles, cast.told(packed.shapes.tile, seen), casts) }
     life.shape_draws(mut draws, packed.shapes, piles, built, false)
     life.borne_draws(mut draws, packed.shapes, piles, mut borne, built, false)
     let bodies = folk_draws(mut draws, .First, packed, herds, crowd, walk, fades, numbers)
     life.shape_draws(mut draws, packed.shapes, piles, built, true)
     let (chunks, fallen) = (NONE, NONE)
     if show.live { chunks = draws.len().to_u32(); draws.push(life.chunks_draw(plain)) }
-    for solid in [true, false] { life.ground_draws(mut draws, v, ground, show.light, show.lamps, show.from, show.coarse, solid) }
+    for solid in [true, false] { life.ground_draws(mut draws, v, ground, show.light, show.lamps, show.from, show.coarse, solid, cast) }
 
     // What lies on the ground, and the shadows on it.
     for at in both {

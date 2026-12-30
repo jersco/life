@@ -141,7 +141,7 @@ pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, c
     light: life.Sky = life.Sky {}, lamps: life.Lamps = life.Lamps {}) -> Option<life.MeshView> {
     let textured = surface.textures.source.len() > 0u64
     let draws: Vec<ui.Draw> = []
-    life.ground_draws(mut draws, v, surface, light, lamps, 0u32, 0u32, false)
+    life.ground_draws(mut draws, v, surface, light, lamps, 0u32, 0u32, false, life.no_cast())
     let drifts = false
     for p in surface.paints { if p.water || textured && (p.drift_x != 0.0 || p.drift_y != 0.0) { drifts = true } }
     let said = ui.View.door(mut v, key, b, ui.Door {
@@ -155,9 +155,9 @@ pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, c
 /// The pieces of `surface` as a door draws them, where what is seen now is `coarse`, without those numbered from 1 to
 /// under `from`: what of them is `solid`, from the nearest to the farthest, so that what stands before them hides them; or
 /// the rest, in their order.
-fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32, solid: bool) {
+fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32, solid: bool, cast: life.Cast) {
     let textured = surface.textures.source.len() > 0u64
-    let numbers = life.numbers_of(surface, light, textured, lamps, coarse)
+    let numbers = life.numbers_of(surface, light, textured, lamps, coarse, cast)
     let shader = life.surface_shader()
     let across = std.num.max<u32>(surface.textures.across, 1u32)
     let down = std.num.max<u32>(surface.textures.down, 1u32)
@@ -201,7 +201,7 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
 /// The draws that make the ground's shaders ready (`life.ahead`).
 fn ground_ahead(surface: life.Mesh, show: life.Show) -> Vec<ui.Draw> {
     if surface.textures.source.len() == 0u64 || !show.light.is_there() { return [] }
-    let numbers = life.numbers_of(surface, show.light, true, show.lamps, show.coarse)
+    let numbers = life.numbers_of(surface, show.light, true, show.lamps, show.coarse, life.no_cast())
     let out: Vec<ui.Draw> = []
     for (shader, blend) in [(life.mixed_shader(), false), (life.surface_shader(), false), (life.surface_shader(), true)] {
         let (side, across, down) = (surface.textures.side, std.num.max<u32>(surface.textures.across, 1u32), std.num.max<u32>(surface.textures.down, 1u32))
@@ -234,12 +234,12 @@ priv fn under_of(p: life.Paint, last: u32, lit: bool) -> f32 {
 }
 
 /// What the shader is given of the light and the paints: see `shader/surface.blood`.
-priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.Lamps, coarse: u32) -> Vec<f32> {
+priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.Lamps, coarse: u32, cast: life.Cast) -> Vec<f32> {
     let last = std.num.max<u32>(m.textures.across, 1u32) * std.num.max<u32>(m.textures.down, 1u32) - 1u32
     let none = life.four(0.0, 0.0, 0.0, 0.0)
     let out = life.GroundNumbers {
         hour: light.hour(), art: life.four(if textured { 1.0f32 } else { 0.0f32 }, coarse.to_f32(), lamps.night, lamps.many())
-        looks: [life.Look { tint: none, how: none, more: none }; 16], mixes: [none; 16], lit: lamps.lit()
+        looks: [life.Look { tint: none, how: none, more: none }; 16], mixes: [none; 16], lit: lamps.lit(), cast
     }
     for i in 0..PAINTS {
         let p = if i < m.paints.len() { m.paints[i] } else { life.Paint {} }

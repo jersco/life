@@ -1,0 +1,39 @@
+/// Shadows of what stands on a land, whichever way the eye goes round it and the sun goes over it.
+///
+/// Every place is taken along the sun's rays down to the level the land's middle lies on. There the shadow of a thing and what it
+/// falls on are one place, and what stands higher is nearer the sun. The door's cast picture (docs/design/door.md of Vein, "Shadows")
+/// holds the highest over each place of that level; whoever is lower than it lies in shadow. `life.Cast` says how the picture lies.
+namespace life.shader
+
+/// A place of the land, `lift` points up, in the cast picture: 0 to 1 across and up it, and how near the sun.
+pub fn cast_at(p: simd<f32, 2>, lift: f32, c: life.Cast) -> bgpu.Vec3 {
+    let at = bgpu.v3p(p, lift)
+    bgpu.v3(bgpu.xyz(c.across).dot(at) + bgpu.w(c.across), bgpu.xyz(c.down).dot(at) + bgpu.w(c.down), bgpu.x(c.how) - lift * bgpu.y(c.how))
+}
+
+/// How much of the sun gets past what stands there to a place of the land, 0 to 1. `n` is the way it faces: it is asked for a little before the
+/// face, so that the face is not in its own shadow.
+pub fn past(p: simd<f32, 2>, lift: f32, n: bgpu.Vec3, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> f32 {
+    if bgpu.w(c.how) <= 0.0 { return 1.0 }
+    let off = bgpu.z(c.how)
+    let at = cast_at(p + bgpu.v2(n.x - n.y, (n.x + n.y) * 0.5) * off, lift + n.z * off, c)
+    let out = bgpu.abs2(at.xy() - 0.5)
+    let far = bgpu.px(out).max(bgpu.py(out))
+    if far >= 0.5 { return 1.0 }
+    // Four looks about it, each at four of the picture's pixels: an edge is three pixels soft.
+    let px = 0.9 / bgpu.w(c.size)
+    let a = bgpu.v2(0.38, 0.92) * px
+    let b = bgpu.v2(0.92, -0.38) * px
+    let lit = bgpu.sample_depth_compare_level(cast, nearest, at.xy() + a, at.z, 0.0) + bgpu.sample_depth_compare_level(cast, nearest, at.xy() - a, at.z, 0.0)
+        + bgpu.sample_depth_compare_level(cast, nearest, at.xy() + b, at.z, 0.0) + bgpu.sample_depth_compare_level(cast, nearest, at.xy() - b, at.z, 0.0)
+    1.0 - (1.0 - lit * 0.25) * bgpu.w(c.how) * (1.0 - bgpu.smoothstep(0.46, 0.5, far))
+}
+
+/// The same with one look, for a corner of somebody who walks through it.
+pub fn past_corner(p: simd<f32, 2>, lift: f32, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> f32 {
+    if bgpu.w(c.how) <= 0.0 { return 1.0 }
+    let at = cast_at(p, lift, c)
+    let out = bgpu.abs2(at.xy() - 0.5)
+    if bgpu.px(out).max(bgpu.py(out)) >= 0.49 { return 1.0 }
+    1.0 - (1.0 - bgpu.sample_depth_compare_level(cast, nearest, at.xy(), at.z - bgpu.x(c.size), 0.0)) * bgpu.w(c.how)
+}

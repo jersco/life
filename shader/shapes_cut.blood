@@ -505,10 +505,12 @@ pub fn fs(
     @bgpu.group(0) @bgpu.binding(4) stuff: bgpu.Tex2DArray,
     @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
     @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+    @bgpu.group(0) @bgpu.binding(11) cast: bgpu.DepthTex2D,
+    @bgpu.group(0) @bgpu.binding(12) nearest: bgpu.DepthSampler,
 ) -> simd<f32, 4> {
     let pits: [simd<f32, 4>; 6] = [bgpu.v4s(0.0); 6]
     let pits_many: i32 = 0
-    let v = seen
+    let v = life.shader.shape.in_sun(seen, numbers, cast, nearest)
     let dx = bgpu.dpdx(v.uv)
     let dy = bgpu.dpdy(v.uv)
     let wx = bgpu.dpdx3(v.world)

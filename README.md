@@ -160,6 +160,11 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **Snow** lies on whatever looks up of the shapes, by how much lies on the plain (`Sky.how`): roofs, walls and trees. A shader of your own
   for shapes calls `snowed` (`shader/leaves.blood`).
+- **Shadows.** `Show.casts: 2048` gives every shape of the land a shadow with its own outline, on the ground, on the other shapes and on itself, whichever way the land
+  is turned and the sun stands. The number is how many pixels a side the picture has that they are read from: 1024 is enough for a phone's browser,
+  and 0 is none. That picture is painted anew only when something is built or falls, when the eye goes some way, and as the sun goes on, so it
+  costs next to nothing between. `Shapes.casts_none(file)` leaves out what is low and there by the thousand, like grass. Crowds and herds throw their own shadow as
+  before, and walk through those of the shapes.
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through. A crowd is one spot that is `wide`: woods and
   houses open as wide before it.
 - **`Show.chosen`** is a place: what stands there has a thin warm rim, which does not stir. `life.mark` makes the ring under somebody, the edge of a lot, the place
@@ -273,6 +278,7 @@ What a function needs of the numbers and of the door it takes as arguments. The 
 | --- | --- |
 | `numbers` | what each shader is told, as a struct (they are `life.LandNumbers` for crowds and for shapes, `life.ShineNumbers` for figures): the app fills the same struct that the shader reads |
 | `light` | `as_seen`: what the screen shows of an amount of light; `on_screen`: where a place of the land is; `how_deep`: its depth; `to_sun`, `to_eye` |
+| `cast` | `past`: how much of the sun gets by what stands there, with a soft edge; `past_corner`: the same with one look, for the corner of somebody who walks |
 | `lamps` | `lamplight`: what they throw at a place; under a `Sky.mood`, `lamps_on`: what falls on a side that faces somewhere, and its glint; `lamps_from`: which way somebody's shadow falls. They take how dark it is and how many are lit |
 | `herd` | `roamed`, `circled`: where one is by now, how it looks, how far its legs have gone; `herd_place`: where a point of its body is |
 | `bones` | `Body`: a skeleton and how it is bent; `limb`, `tread` bend it, `moment` and `between` lead over from what it did before; `carried`: where a point of the mesh has come to; `stood`: where that is on the screen |
@@ -465,7 +471,7 @@ if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether some
   `life.goes_past(bodies, i, want, but, side)` gives them a step to the side in time where another is in the way.
 
 A crowd's shader has these numbers: the six of the light; wide and high of the sheet, how dark it is, how many lamps; 40
-lamps (place, reach, strength); 24 bulks that hide them and 10 `vec4<f32>` that say which hide which lamp; 4 for lamps that are carried; 1 and 144 for which lamps reach which patch; how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
+lamps (place, reach, strength); 24 bulks that hide them and 10 `vec4<f32>` that say which hide which lamp; 4 for lamps that are carried; 1 and 144 for which lamps reach which patch; how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`); and 4 `vec4<f32>` that say how the picture of the shadows lies (`life.Cast`).
 
 ## Minds
 
@@ -540,6 +546,17 @@ side and glint where they are wet, houses (`Lamps.bulks`) throw shadows, fog lie
 shafts (`Show.shafts`) come down, and the picture runs from teal darks to orange lights. `Paint.gleams` says what gleams, and
 the alpha of a texture how high each place of it is. The first eight lamps may be carried (`Lamp.goes_x`), and their light goes along; one that is `thrown` flares up where it lands.
 Its last number is 1 for lamps in every pixel and 0 for a weaker machine, where the corners of the ground ask them.
+
+## Shadows were pictures
+
+A land's shapes throw real shadows with `Show.casts` ([above](#a-land)); sprites with `shadow: true` under them are no longer needed. A crowd's shader stands in them with
+`life.shader.past_corner(place, lift, numbers.cast, cast, nearest)` times its sun, and two more arguments of `vs`:
+
+```blood
+@bgpu.group(0) @bgpu.binding(11) cast: bgpu.DepthTex2D, @bgpu.group(0) @bgpu.binding(12) nearest: bgpu.DepthSampler
+```
+
+A fragment shader calls `past`, whose edges are soft.
 
 ## Shaders were WGSL
 
