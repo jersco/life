@@ -221,6 +221,15 @@ pub fn Room.hears(mut r: Room, a: Answer) -> Option<Vec<File>> {
     .Some(files)
 }
 
+/// For what the window itself runs anew, such as a shader: whether what is on the stand is another now than it was. No desk is needed.
+pub fn Room.repainted(mut r: Room, other: bool) {
+    let .Some(t) = r.thing() else { return }
+    let before = r.made is .Some(m) && m.other
+    if other == before { return }
+    r.made = if other { .Some(Made { thing: t.name.clone(), other: true }) } else { .None }
+    let _ = r.on(.Seen(if other { .Both } else { .After }))
+}
+
 /// Its time goes on to `time` of the engine's clock.
 pub fn Room.goes(mut r: Room, time: f64) {
     let dt = time - r.time

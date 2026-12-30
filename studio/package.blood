@@ -4,5 +4,5 @@
 Package {
     name: "life.studio"
     caps: []
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "motion" }, Dep { name: "vein", allow_ffi: true }, Dep { name: "life", allow_ffi: true }, Dep { name: "life.watch" }]
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "motion" }, Dep { name: "vein", allow_ffi: true }, Dep { name: "life", allow_ffi: true }, Dep { name: "life.watch" }, Dep { name: "life.craft" }]
 }

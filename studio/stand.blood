@@ -7,6 +7,10 @@ pub struct Stand {
     pub packed: life.Packed
     pub models: Vec<life.Model> = []
     ground: life.Mesh
+    /// The shaders of fires and flares as they were.
+    were: life.Effects
+    /// The picture of the game's stuffs.
+    stuffs: str = ""
     /// How many crowds and models the game has. After them come the same once more, in which what was made anew takes its place.
     crowds: u64 = 0
     figures: u64 = 0
@@ -16,6 +20,12 @@ pub struct Stand {
 pub struct Set {
     pub world: life.World = life.World { wide: WIDE, high: HIGH }
     pub figures: Vec<life.Figure> = []
+    /// What burns there, and what is thrown and raised.
+    pub flames: Vec<life.Flame> = []
+    pub flares: Vec<life.Flare> = []
+    /// The same, painted as they were when the stand was last told to remember (`Stand.remembers`).
+    pub flames_before: Vec<life.Flame> = []
+    pub flares_before: Vec<life.Flare> = []
     /// Whoever of its people stands here is of the crowds that were made anew.
     pub changed: Option<(f32, f32)> = .None
 }
@@ -36,7 +46,7 @@ pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: 
     let (crowds, figures) = (packed.walkers.len(), models.len())
     for k in 0..crowds { let c = packed.walkers[k].clone(); packed.walkers.push(c) }
     for k in 0..figures { let m = models[k].clone(); models.push(m) }
-    Stand { sheet, packed, models, ground: on, crowds, figures }
+    Stand { were: life.Effects.new(), stuffs: packed.shapes.worn_from(), sheet, packed, models, ground: on, crowds, figures }
 }
 
 /// Takes files made anew by the names they have under `assets/`: those of shapes, crowds and models find where they belong. The game's
@@ -44,6 +54,9 @@ pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: 
 /// by `Set.changed`, a figure by `Stand.changed`.
 pub fn Stand.takes(mut s: Stand, files: Vec<File>) -> Vec<life.Cut> {
     let out: Vec<life.Cut> = []
+    // The picture of what all shapes are made of.
+    s.packed.shapes.wears(s.stuffs)
+    for f in files { if f.at != "" && s.stuffs == "asset:${f.name}" { s.packed.shapes.wears(f.at) } }
     for (name, _, levels) in s.packed.shapes.listed() {
         if name.starts_with("given/") || !files.any({ f => f.name.starts_with("$name.") }) { continue }
         out.push(s.packed.shapes.given(name, [ (kept_of(files, "$name.$k.v"), kept_of(files, "$name.$k.i")) for k in 0..levels ]))
@@ -61,6 +74,13 @@ pub fn Stand.takes(mut s: Stand, files: Vec<File>) -> Vec<life.Cut> {
     }
     out
 }
+/// Fires and flares as their shaders paint them now are what others are compared with from here on.
+pub fn Stand.remembers(mut s: Stand) { s.were = life.Effects.new() }
+/// Whether the shaders of fires and flares are others than were remembered: the source was saved, and the window runs the new ones.
+pub fn Stand.repainted(s: Stand) -> bool { let now = life.Effects.new(); now.flame.id != s.were.flame.id || now.flare.id != s.were.flare.id }
+/// Whether the shapes wear another picture of the stuffs than the game's.
+pub fn Stand.wears_new(s: Stand) -> bool { s.packed.shapes.worn_from() != s.stuffs }
+
 /// Which of `Stand.models` is `shape` of the game as it was made anew.
 pub fn Stand.changed(s: Stand, shape: u32) -> u32 { shape + s.figures.to_u32() }
 
@@ -74,7 +94,7 @@ priv fn kept_of(files: Vec<File>, name: str) -> ui.Kept {
 pub fn Stand.land(s: Stand, mut v: ui.View<Msg>, camera: ui.Zoom, move on: Set, move show: life.Show, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
     let bare = life.World { wide: WIDE, high: HIGH }
     let (many, there) = (s.crowds, on.changed)
-    let seen = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, ..show }, s.models, { mut piles, who, scale =>
+    let seen = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, flames: on.flames, flares: on.flares, others: [life.Effects { flames: on.flames_before, flares: on.flares_before, flame: s.were.flame.clone(), flare: s.were.flare.clone() }], ..show }, s.models, { mut piles, who, scale =>
         let own: Vec<Vec<u8>> = [ [] for _ in 0..many ]
         put(mut own, who, scale)
         let from = if there is .Some((x, y)) && who.x == x && who.y == y { many } else { 0u64 }

@@ -85,9 +85,9 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
 }
 
 /// The draw of the flares of a land, with the `numbers` that its sprites are given: light upon what is there, that hides nothing.
-fn flares_draw(flares: Vec<life.Flare>, numbers: Vec<f32>) -> ui.Draw {
+fn flares_draw(flares: Vec<life.Flare>, numbers: Vec<f32>, move shader: ui.Shader = life.flares_shader()) -> ui.Draw {
     let out = life.flare_records(flares)
-    ui.Draw { shader: life.flares_shader(), records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: numbers.clone(), sheer: true }
+    ui.Draw { shader, records: ui.Kept.of(out.view_of()), textures: [life.drift_block(), life.signs()], numbers: numbers.clone(), sheer: true }
 }
 
 /// A box that shows `flares` in a world `wide` by `high` under `camera`, for what flies over a picture. It takes no taps.

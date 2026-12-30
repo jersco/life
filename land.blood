@@ -428,6 +428,8 @@ pub struct Show {
     pub flames: Vec<life.Flame> = []
     /// What is thrown and raised there: bolts, domes, circles, wisps.
     pub flares: Vec<life.Flare> = []
+    /// More of both, painted by shaders of your own.
+    pub others: Vec<life.Effects> = []
     /// How dark shadows are, 0 to 1.
     pub shade: f32 = 1.0
     /// Whatever stands at this place glows: the one that is chosen. `life.mark` is for the ring under it.
@@ -449,6 +451,8 @@ pub struct Show {
     /// where they are seen. Such an app sets `Frame.time` to it before `life.frame_live`, and goes on calling that, as a
     /// new draw has nobody in it before the next frame. None: the clock runs.
     pub stands: Option<f64> = .None
+    /// What the clock of all its shaders shows (`ui.Door.clock`): fires, spells and leaves go by it. For a world that is slowed or wound back.
+    pub clock: Option<f64> = .None
     /// From how far things are left out: at 2 the eye must be twice as near to see people, herds and what `Sprite.afar`
     /// lets go. For a weak machine.
     pub far: f32 = 1.0
@@ -690,6 +694,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
         if over && show.light.mood[0u64] > 0.0 { draws.push(life.air_draw(show.light, show.lamps, show.shafts, plain)) }
         if over && show.flames.len() > 0u64 { draws.push(life.flames_draw(show.flames, show.light)) }
         if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, numbers)) }
+        if over { for o in show.others {
+            if o.flames.len() > 0u64 { draws.push(life.flames_draw(o.flames, show.light, move o.flame.clone())) }
+            if o.flares.len() > 0u64 { draws.push(life.flares_draw(o.flares, numbers, move o.flare.clone())) }
+        } }
         if over && show.live {
             glares = draws.len().to_u32()
             draws.push(ui.Draw { written: true, ..life.flares_draw([], numbers) })
@@ -727,7 +735,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     if show.next is .Some(next) { life.goes_on(mut draws, show.light, next) }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws: move draws, camera: .Some(camera), wide: world.wide, high: world.high * life.DEEP, moving: if show.rate > 0u32 { show.rate } else if moves || live { 60u32 } else { 30u32 }
-        follow: true, depth: true, smooth: show.smooth, coarser: true, dots: show.dots, holds: show.holds, note: move note
+        follow: true, depth: true, smooth: show.smooth, coarser: true, dots: show.dots, holds: show.holds, clock: show.clock, note: move note
     })
     let view: Option<life.MeshView> = if said.view is .Some(s) { .Some(life.MeshView { x: s.x, y: s.y / life.DEEP, wide: s.wide, high: s.high / life.DEEP, scale: s.zoom, turn: s.turn }) } else { .None }
     let .Some(t) = said.tap else { return life.Seen { view, tap: .None } }

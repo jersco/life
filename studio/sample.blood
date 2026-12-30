@@ -1,0 +1,51 @@
+/// A piece of a stuff, to look at it by itself: a slab with a ball before it, in the game's own light.
+namespace life.studio
+
+/// How wide the slab is, how high and how thick, and how large the ball, in units of a shape.
+priv const SLAB: (f64, f64, f64) = (1.7, 1.15, 0.22)
+priv const BALL: f64 = 0.36
+priv const ROUND: u64 = 40u64
+priv const ROWS: u64 = 20u64
+
+/// The corners and triangles of it, as `life.Shapes.given` takes them. `stuff` is its square in the picture of the stuffs, `sort` how light
+/// meets it, both as they stand in a shape's corners, and `dense` how many repeats lie on a unit.
+pub fn sample(stuff: u8, sort: u8, dense: f64) -> (ui.Kept, ui.Kept) {
+    let s = life.craft.Skin {}
+    let own: [u16; 4] = [stuff.to_u16(), sort.to_u16(), 0u16, 0u16]
+    let (w, h, t, back) = (SLAB.0 / 2.0, SLAB.1, SLAB.2 / 2.0, -0.42f64)
+    // Each side of the slab: its middle, and half of it across and up.
+    let sides: [((f64, f64, f64), (f64, f64, f64), (f64, f64, f64)); 5] = [
+        ((0.0f64, h / 2.0, back + t), (w, 0.0, 0.0), (0.0, h / 2.0, 0.0)), ((0.0, h / 2.0, back - t), (0.0 - w, 0.0, 0.0), (0.0, h / 2.0, 0.0))
+        ((w, h / 2.0, back), (0.0, 0.0, 0.0 - t), (0.0, h / 2.0, 0.0)), ((0.0 - w, h / 2.0, back), (0.0, 0.0, t), (0.0, h / 2.0, 0.0)), ((0.0, h, back), (w, 0.0, 0.0), (0.0, 0.0, 0.0 - t))
+    ]
+    for (m, a, u) in sides {
+        let n = life.craft.v(a.1 * u.2 - a.2 * u.1, a.2 * u.0 - a.0 * u.2, a.0 * u.1 - a.1 * u.0)
+        let first = s.places.len().to_u32()
+        for (i, j) in [(-1.0f64, -1.0f64), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let p = life.craft.v(m.0 + a.0 * i + u.0 * j, m.1 + a.1 * i + u.1 * j, m.2 + a.2 * i + u.2 * j)
+            s.push(p, n / life.craft.norm(n), ((a.0 + a.1 + a.2).abs() * i * dense, (u.0.abs() + u.1.abs() + u.2.abs()) * (1.0 - j) * dense), own)
+        }
+        s.tris.push([first, first + 1u32, first + 2u32])
+        s.tris.push([first, first + 2u32, first + 3u32])
+    }
+    // The ball: a whole number of repeats goes round it, so that it has no seam.
+    let first = s.places.len().to_u32()
+    let across = (std.f64.PI * 2.0 * BALL * dense).round_ties_even().max(1.0)
+    for i in 0..=ROWS {
+        let (sb, cb) = (std.f64.PI * i.to_f64() / ROWS.to_f64()).sin_cos()
+        for j in 0..=ROUND {
+            let (sa, ca) = (std.f64.PI * 2.0 * j.to_f64() / ROUND.to_f64()).sin_cos()
+            let n = life.craft.v(sb * sa, cb, sb * ca)
+            s.push(n * BALL + life.craft.v(0.42, BALL, 0.30), n, (across * j.to_f64() / ROUND.to_f64(), std.f64.PI * BALL * dense * i.to_f64() / ROWS.to_f64()), own)
+        }
+    }
+    let row = ROUND.to_u32() + 1u32
+    for i in 0u32..ROWS.to_u32() { for j in 0u32..ROUND.to_u32() {
+        let a = first + i * row + j
+        s.tris.push([a, a + row, a + 1u32])
+        s.tris.push([a + 1u32, a + row, a + row + 1u32])
+    } }
+    let light: Vec<(f64, f64)> = Vec.filled(s.places.len(), (1.0f64, 0.0f64))
+    let baked = s.packed(light)
+    (ui.Kept.of(baked.corner_bytes()), ui.Kept.of(baked.tri_bytes()))
+}

@@ -10,6 +10,8 @@ pub struct Maker {
     /// What the program is called with to make a thing; none for what it does not make. `OUT/` begins the names of folders it writes to,
     /// which are named as those of `assets/`; `OUT/.` is that folder itself.
     pub words: fn(str) -> Vec<str>
+    /// For what it makes quickly and not as the game is to have it: what the program is called with to put it into the game itself.
+    pub kept_by: Option<fn(str) -> Vec<str>> = .None
     /// Folders of shapes as `life.craft` bakes them, which can be measured, with the metres to a unit of theirs.
     pub measured: Vec<(str, f64)> = []
 }
@@ -72,7 +74,12 @@ pub fn Maker.makes_it(m: Maker, root: str, name: str) -> (life.studio.Made, Vec<
 }
 
 /// What was made last goes to where the game has it.
-pub fn Maker.keeps(m: Maker, root: str, name: str) -> str needs { std.sys.Fs } {
+pub fn Maker.keeps(m: Maker, root: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if m.kept_by is .Some(by) {
+        let told: Vec<str> = [m.program.clone()]
+        for w in by(name) { told.push(w.clone()) }
+        if told.len() > 1u64 { let wrong = runs(told); return if wrong == "" { "$name is kept" } else { wrong } }
+    }
     let many = 0u64
     let call = m.words
     for w in call(name) {

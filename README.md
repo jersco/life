@@ -165,6 +165,8 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
   and 0 is none. That picture is painted anew only when something is built or falls, when the eye goes some way, and as the sun goes on, so it
   costs next to nothing between. `Shapes.casts_none(file)` leaves out what is low and there by the thousand, like grass. Crowds and herds throw their own shadow as
   before, and walk through those of the shapes.
+- **`Show.clock`** is a clock of your own for all that the shaders do by it, for a world that is slowed or wound back; `Show.others` are fires and
+  flares that shaders of your own paint (`life.Effects`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through. A crowd is one spot that is `wide`: woods and
   houses open as wide before it.
 - **`Show.chosen`** is a place: what stands there has a thin warm rim, which does not stir. `life.mark` makes the ring under somebody, the edge of a lot, the place
@@ -567,6 +569,11 @@ life.studio.desk.lends(life.studio.desk.Desk {
     })
 })?
 ```
+
+**Stuffs and effects too.** `life.studio.sample(stuff, sort, dense)` is a slab and a ball of one of your stuffs, for `Shapes.given`; a picture of the stuffs made
+anew is worn by all shapes of the stand. What a thing is tried with quickly may be put into the game in another way: `Maker.kept_by`. An effect is laid in
+`Set.flames` and `Set.flares`, and in `flames_before` and `flares_before` to be painted by the shaders as they were when `Stand.remembers` was last called:
+`Stand.repainted` says that they are others now, and `Room.repainted` puts the two beside each other.
 
 In the window send what `Room.on` and `Room.asks` give you down a web socket to `life.studio.PORT`, give what comes back to `Room.hears`,
 and the files that gives to `Stand.takes`: shapes, crowds and models find their place by their names, pictures come over the same port. `life.studio.desk.all_measured` has the numbers of all shapes of a folder without a window,

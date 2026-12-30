@@ -144,6 +144,10 @@ pub fn Shapes.given(mut s: Shapes, file: str, move of: Vec<(ui.Kept, ui.Kept)>) 
     cut
 }
 
+/// All of them are of the stuffs in this picture from now on, which is laid out like the one before. For a tool that shows what a change does.
+pub fn Shapes.wears(mut s: Shapes, source: str) { s.source = source.clone() }
+pub fn Shapes.worn_from(s: Shapes) -> str { s.source.clone() }
+
 /// Where the corners and the triangles of one of its files are.
 priv fn Shapes.file(s: Shapes, i: u64, level: u64) -> (ui.Kept, ui.Kept) {
     for (at, of) in s.own { if at == i && level < of.len() { return (of[level].0.clone(), of[level].1.clone()) } }
