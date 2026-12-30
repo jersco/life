@@ -1,0 +1,45 @@
+/// Places and ways in a model: three numbers in the first lanes of four, so that `+ - * /` work on them as they are.
+namespace life.craft
+
+pub const PI: f64 = 3.141592653589793
+pub const UP: simd<f64, 4> = v(0.0, 1.0, 0.0)
+
+pub fn v(x: f64, y: f64, z: f64) -> simd<f64, 4> { std.simd.f64x4.from_array([x, y, z, 0.0]) }
+@inline pub fn x(a: simd<f64, 4>) -> f64 { std.simd.f64x4.lane(a, 0u64) }
+@inline pub fn y(a: simd<f64, 4>) -> f64 { std.simd.f64x4.lane(a, 1u64) }
+@inline pub fn z(a: simd<f64, 4>) -> f64 { std.simd.f64x4.lane(a, 2u64) }
+
+pub fn dot(a: simd<f64, 4>, b: simd<f64, 4>) -> f64 { x(a) * x(b) + y(a) * y(b) + z(a) * z(b) }
+pub fn cross(a: simd<f64, 4>, b: simd<f64, 4>) -> simd<f64, 4> {
+    v(y(a) * z(b) - z(a) * y(b), z(a) * x(b) - x(a) * z(b), x(a) * y(b) - y(a) * x(b))
+}
+/// How long it is.
+pub fn norm(a: simd<f64, 4>) -> f64 { dot(a, a).sqrt() }
+/// As long as one; what has no length stays as it is.
+pub fn unit(a: simd<f64, 4>) -> simd<f64, 4> {
+    let n = norm(a)
+    if n > 0.000000000001 { a / n } else { a }
+}
+/// Turned about the upright by `yaw`: +x goes toward -z.
+pub fn turned(a: simd<f64, 4>, yaw: f64) -> simd<f64, 4> {
+    let (s, c) = yaw.sin_cos()
+    v(c * x(a) + s * z(a), y(a), c * z(a) - s * x(a))
+}
+pub fn middle(all: [simd<f64, 4>]) -> simd<f64, 4> {
+    let sum = v(0.0, 0.0, 0.0)
+    for p in all { sum += p }
+    sum / all.len().to_f64()
+}
+/// `n` numbers from `a` to `b`, both among them; without the last when `open`.
+pub fn spaced(a: f64, b: f64, n: i64, open: bool = false) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let steps = if open { n } else { n - 1 }
+    let step = (b - a) / steps.to_f64()
+    for i in 0..n { out.push(if i == steps { b } else { i.to_f64() * step + a }) }
+    out
+}
+/// How far `t` is on its way from `lo` to `hi`, 0 to 1, eased at both ends.
+pub fn eased(t: f64, lo: f64, hi: f64) -> f64 {
+    let s = ((t - lo) / (hi - lo)).clamp(0.0, 1.0)
+    s * s * (3.0 - 2.0 * s)
+}

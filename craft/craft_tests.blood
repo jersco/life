@@ -1,0 +1,28 @@
+namespace life.craft
+fn near(a: f64, b: f64) -> bool { (a - b).abs() <= 0.00000000000001 * (1.0 + b.abs()) }
+test "the dice fall as numpy's do" {
+    let g = dice([5, 31])
+    assert near(g.uniform(-1.0, 2.0), -0.7709604214066172)
+    assert near(g.random(), 0.840342651588179)
+    assert g.whole(0, 5) == 3
+    assert g.whole(1, 1000000000) == 117482966
+    assert near(g.uniform(0.0, 6.0), 3.5305262212537785)
+    let bell = g.normal(0.0, 0.5)
+    assert near(bell, -0.40624436787599244)
+    assert near(g.normal(1.0, 0.075), 0.9127737123628533)
+    assert g.whole(0, 7) == 6
+    assert near(g.random(), 0.39628637729702887)
+    let b = dice([123456789012, 3, 4, 5, 6])
+    assert near(b.uniform(-1.0, 2.0), 1.8052796296732732)
+    let n = dice([9])
+    let sum = 0.0
+    for _ in 0..20000 { sum += n.normal(0.0, 1.0) }
+    assert (sum - 4.387332611096404).abs() < 0.000000001
+    assert near(n.random(), 0.9601791751927521)
+}
+test "a box has six sides, each toward its own" {
+    let m = Shape {}
+    m.box("stone", v(0.0, 1.0, 0.0), v(2.0, 2.0, 2.0), skip: "-y")
+    assert m.count() == 10u64
+    for c in m.parts[0].corners { assert dot(c.way(), c.place() - v(0.0, 1.0, 0.0)) > 0.99 }
+}

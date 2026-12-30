@@ -606,3 +606,15 @@ vein shaders "$PWD/example"
 ```
 
 MIT licence.
+
+## The workshop: `life.craft`
+
+A package of its own, for tools and not for the running game: shapes made by code, in plain Blood. It needs nothing.
+
+    let m = life.craft.Shape {}
+    m.lathe("planks", v(0.0, 0.0, 0.0), [(0.08, 0.0), (0.1, 0.05), (0.08, 0.18)], sides: 12)
+    m.beam("iron", a, b, 0.02)
+    m.merge(other, at, yaw: 0.4)
+
+A `Shape` is a list of parts, one for each stuff. Boxes, beams, lathes, balls, limbs, rocks and cards are added to it;
+`life.craft.dice([seed])` throws the same numbers for ever, so that a shape made again is the same shape.

@@ -1,0 +1,204 @@
+/// Round things: turned on a lathe, limbs, balls, broken stones, and leaves that are a square with a picture on it.
+namespace life.craft
+
+pub struct Lathe {
+    sides: i64 = 12
+    smooth: bool = true
+    yaw: f64 = 0.0
+    /// How wide it is along x and along z, against its radius.
+    squash: [f64; 2] = [1.0f64, 1.0]
+    /// How far its skin goes in and out.
+    lumpy: f64 = 0.0
+    seed: i64 = 0
+}
+/// Turns `profile`, radius and height of each ring, about the upright through `c`.
+pub fn Shape.lathe(mut m: Shape, stuff: str, c: simd<f64, 4>, profile: [(f64, f64)], o: Lathe = Lathe {}) {
+    let g = dice([o.seed & 4294967295, 11])
+    let round = o.sides + 1
+    let angles = spaced(0.0, 2.0 * PI, round)
+    let grid: Vec<simd<f64, 4>> = []
+    for (r, h) in profile {
+        let first = 1.0f64
+        for j in 0..round {
+            let bump = first
+            if o.lumpy == 0.0 { bump = 1.0 } else if j < o.sides { bump = g.uniform(1.0 - o.lumpy, 1.0 + o.lumpy) }
+            if j == 0 { first = bump }
+            let a = angles[j.to_u64()] + o.yaw
+            grid.push(v(a.cos() * r * o.squash[0] * bump, h, a.sin() * r * o.squash[1] * bump) + c)
+        }
+    }
+    let radius = 0.0f64
+    for (r, _) in profile { radius = radius.max(r) }
+    if radius == 0.0 { radius = 1.0 }
+    let around = spaced(0.0, 2.0 * PI * radius, round)
+    let along = 0.0f64
+    for i in 0u64..profile.len() - 1u64 {
+        let dr = profile[i + 1u64].0 - profile[i].0
+        let dh = profile[i + 1u64].1 - profile[i].1
+        let next = along + dr.hypot(dh)
+        for j in 0u64..o.sides.to_u64() {
+            let row = i * round.to_u64() + j
+            let up = row + round.to_u64()
+            let quad = [grid[row], grid[row + 1u64], grid[up + 1u64], grid[up]]
+            let uv = [(around[j], along), (around[j + 1u64], along), (around[j + 1u64], next), (around[j], next)]
+            let mid = middle(quad) - c
+            let flat = unit(v(x(mid), 0.0, z(mid)))
+            let steep = dh.abs() + dr.abs() > 0.000000001
+            let out = if steep { unit(flat * dh - UP * dr) } else { flat }
+            let ways: Vec<simd<f64, 4>> = []
+            if o.smooth {
+                for p in quad {
+                    let f = unit(v(x(p) - x(c), 0.0, z(p) - z(c)))
+                    if norm(f) < 0.5 { f = flat }
+                    let n = if steep { unit(f * dh - UP * dr) } else { f }
+                    ways.push(if dot(n, out) < -0.5 { -n } else { n })
+                }
+            } else {
+                let n = cross(quad[1] - quad[0], quad[3] - quad[0])
+                if norm(n) < 0.0000000001 { n = cross(quad[2] - quad[1], quad[3] - quad[1]) }
+                n = unit(n)
+                if dot(n, out) < 0.0 { n = -n }
+                for _ in 0..4 { ways.push(n) }
+            }
+            m.add(stuff, quad, ways, uv)
+        }
+        along = next
+    }
+}
+
+pub struct Drum {
+    top: bool = true
+    /// How wide its top is against its foot.
+    taper: f64 = 1.0
+    smooth: bool = true
+    yaw: f64 = 0.0
+}
+pub fn Shape.cylinder(mut m: Shape, stuff: str, c: simd<f64, 4>, r: f64, h: f64, sides: i64 = 12, o: Drum = Drum {}) {
+    let profile: Vec<(f64, f64)> = [(r, 0.0), (r * o.taper, h)]
+    if o.top { profile.push((0.0, h)) }
+    m.lathe(stuff, c, profile, sides: sides, smooth: o.smooth, yaw: o.yaw)
+}
+pub fn Shape.cone(mut m: Shape, stuff: str, c: simd<f64, 4>, r: f64, h: f64, sides: i64 = 12, o: Drum = Drum {}) {
+    m.lathe(stuff, c, [(r, 0.0), (0.0, h)], sides: sides, smooth: o.smooth, yaw: o.yaw)
+}
+
+pub struct Ball {
+    /// Its other two radii, when they are not as the first.
+    ry: Option<f64> = .None
+    rz: Option<f64> = .None
+    sides: i64 = 10
+    rings: i64 = 7
+    lumpy: f64 = 0.0
+    seed: i64 = 0
+    yaw: f64 = 0.0
+}
+pub fn Shape.ball(mut m: Shape, stuff: str, c: simd<f64, 4>, rx: f64, o: Ball = Ball {}) {
+    let ry = o.ry ?? rx
+    let profile: Vec<(f64, f64)> = []
+    for t in spaced(0.0, PI, o.rings) { profile.push((t.sin(), -t.cos() * ry)) }
+    m.lathe(stuff, c, profile, sides: o.sides, yaw: o.yaw, squash: [rx, o.rz ?? rx], lumpy: o.lumpy, seed: o.seed)
+}
+
+/// A rounded limb from `a` to `b`, `r0` thick there and `r1` here.
+pub fn Shape.capsule(mut m: Shape, stuff: str, a: simd<f64, 4>, b: simd<f64, 4>, r0: f64, r1: Option<f64> = .None, sides: i64 = 8) {
+    let end = r1 ?? r0
+    let long = norm(b - a)
+    if long < 0.000001 {
+        m.ball(stuff, a, r0)
+        return
+    }
+    let d = (b - a) / long
+    let side = unit(if z(d).abs() < 0.9 { cross(d, v(0.0, 0.0, 1.0)) } else { cross(d, v(1.0, 0.0, 0.0)) })
+    let other = cross(side, d)
+    let profile: Vec<(f64, f64)> = []
+    for t in [0.0f64, PI / 4.0, PI / 2.0] { profile.push((r0 * t.sin(), -r0 * t.cos())) }
+    for t in [PI / 2.0, 3.0 * PI / 4.0, PI] { profile.push((end * t.sin(), long - end * t.cos())) }
+    let angles = spaced(0.0, 2.0 * PI, sides + 1)
+    let grid: Vec<simd<f64, 4>> = []
+    let ways: Vec<simd<f64, 4>> = []
+    for i in 0u64..6u64 {
+        let (r, h) = profile[i]
+        let heart = if i < 3u64 { a } else { a + d * long }
+        for q in angles {
+            let p = a + side * q.cos() * r + d * h + other * q.sin() * r
+            grid.push(p)
+            ways.push(unit(p - heart))
+        }
+    }
+    let round = angles.len()
+    for i in 0u64..5u64 { for j in 0u64..round - 1u64 {
+        let k = [i * round + j, i * round + j + 1u64, (i + 1u64) * round + j + 1u64, (i + 1u64) * round + j]
+        let u0 = j.to_f64() / sides.to_f64()
+        let u1 = (j + 1u64).to_f64() / sides.to_f64()
+        m.add(stuff, [grid[k[0]], grid[k[1]], grid[k[2]], grid[k[3]]], [ways[k[0]], ways[k[1]], ways[k[2]], ways[k[3]]],
+            [(u0, profile[i].1), (u1, profile[i].1), (u1, profile[i + 1u64].1), (u0, profile[i + 1u64].1)])
+    } }
+}
+
+const TWENTY: [[u64; 3]; 20] = [[0u64, 11u64, 5u64], [0u64, 5u64, 1u64], [0u64, 1u64, 7u64], [0u64, 7u64, 10u64], [0u64, 10u64, 11u64], [1u64, 5u64, 9u64],
+    [5u64, 11u64, 4u64], [11u64, 10u64, 2u64], [10u64, 7u64, 6u64], [7u64, 1u64, 8u64], [3u64, 9u64, 4u64], [3u64, 4u64, 2u64], [3u64, 2u64, 6u64], [3u64, 6u64, 8u64],
+    [3u64, 8u64, 9u64], [4u64, 9u64, 5u64], [2u64, 4u64, 11u64], [6u64, 2u64, 10u64], [8u64, 6u64, 7u64], [9u64, 8u64, 1u64]]
+/// A round of twenty faces, each cut in four `cuts` times: its corners, one long, and its triangles.
+pub fn globe(cuts: i64) -> (Vec<simd<f64, 4>>, Vec<[u64; 3]>) {
+    let t = (1.0 + 5.0f64.sqrt()) / 2.0
+    let pts: Vec<simd<f64, 4>> = []
+    for p in [v(-1.0, t, 0.0), v(1.0, t, 0.0), v(-1.0, -t, 0.0), v(1.0, -t, 0.0), v(0.0, -1.0, t), v(0.0, 1.0, t), v(0.0, -1.0, -t), v(0.0, 1.0, -t),
+        v(t, 0.0, -1.0), v(t, 0.0, 1.0), v(-t, 0.0, -1.0), v(-t, 0.0, 1.0)] { pts.push(unit(p)) }
+    let tris: Vec<[u64; 3]> = []
+    for f in TWENTY { tris.push(f) }
+    for _ in 0..cuts {
+        let mids: Map<u64, u64> = Map.new()
+        let next: Vec<[u64; 3]> = []
+        for f in tris {
+            let m: [u64; 3] = [0u64, 0u64, 0u64]
+            for i in 0u64..3u64 {
+                let a = f[i]
+                let b = f[(i + 1u64) % 3u64]
+                let key = std.num.min(a, b) * 1000000u64 + std.num.max(a, b)
+                if mids.lookup(key) is .Some(at) { m[i] = at } else {
+                    m[i] = pts.len()
+                    mids.insert(key, pts.len())
+                    pts.push(unit(pts[a] + pts[b]))
+                }
+            }
+            next.push([f[0], m[0], m[2]])
+            next.push([f[1], m[1], m[0]])
+            next.push([f[2], m[2], m[1]])
+            next.push([m[0], m[1], m[2]])
+        }
+        tris = move next
+    }
+    (move pts, move tris)
+}
+/// A broken stone: a ball pushed in and out, shaded flat.
+pub fn Shape.rock(mut m: Shape, stuff: str, c: simd<f64, 4>, rx: f64, ry: f64, rz: f64, seed: i64, rough: f64 = 0.22, facets: i64 = 3) {
+    let g = dice([seed & 4294967295, 3])
+    let (pts, tris) = globe(std.num.max(facets - 2, 0))
+    let moved: Vec<simd<f64, 4>> = []
+    for p in pts { moved.push(c + p * g.uniform(1.0 - rough, 1.0 + rough) * v(rx, ry, rz)) }
+    for f in tris {
+        let face = [moved[f[0]], moved[f[1]], moved[f[2]]]
+        m.poly(stuff, face, out: .Some(middle(face) - c))
+    }
+}
+
+pub struct Card {
+    /// How far it is turned in its own plane.
+    spin: f64 = 0.0
+    /// The way it is lit by when not its own, so that a crown of them reads as one round mass.
+    shade: Option<simd<f64, 4>> = .None
+    /// The part of the picture it shows.
+    uv: [f64; 4] = [0.0f64, 0.0, 1.0, 1.0]
+}
+/// A flat leaf or tuft: a square with a picture, facing `normal`. The picture's alpha cuts it out.
+pub fn Shape.card(mut m: Shape, stuff: str, c: simd<f64, 4>, wide: f64, high: f64, normal: simd<f64, 4>, o: Card = Card {}) {
+    let n = unit(normal)
+    let a = unit(if y(n).abs() < 0.95 { cross(UP, n) } else { cross(v(1.0, 0.0, 0.0), n) })
+    let b = cross(n, a)
+    let (sin, cos) = o.spin.sin_cos()
+    let across = (a * cos + b * sin) * wide / 2.0
+    let up = (b * cos - a * sin) * high / 2.0
+    let lit = unit(o.shade ?? n)
+    let (u0, v0, u1, v1) = (o.uv[0], o.uv[1], o.uv[2], o.uv[3])
+    m.add(stuff, [c - across - up, c + across - up, c + across + up, c - across + up], [lit, lit, lit, lit], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+}

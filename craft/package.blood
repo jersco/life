@@ -1,0 +1,8 @@
+/// The workshop: shapes and pictures made by code, from seeded numbers, before a game runs or while it does. No screen,
+/// clock, file or network: who calls it writes down what it makes.
+Package {
+    name: "life.craft"
+    version: "0.8.0"
+    caps: []
+    deps: []
+}

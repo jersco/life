@@ -1,0 +1,210 @@
+/// A bag of triangles, sorted by what they are made of. One unit is a tile; y is up. Where a texture lies on a face is
+/// measured in the world's own units, so that a stuff has one grain on whatever it covers.
+namespace life.craft
+
+@derive(Copy)
+pub struct Corner {
+    pub p: [f32; 3]
+    pub n: [f32; 3]
+    pub u: f32
+    pub w: f32
+    /// A mark of the maker's own, such as the number of a loose stalk.
+    pub tag: u8 = 0u8
+}
+/// All that is made of one stuff.
+pub struct Stuff {
+    pub name: str
+    pub corners: Vec<Corner> = []
+    pub tris: Vec<[u32; 3]> = []
+}
+pub struct Shape {
+    pub parts: Vec<Stuff> = []
+    /// Given to every corner added while it is set.
+    pub tag: u8 = 0u8
+    /// Its small pieces are kept as they are.
+    pub whole: bool = false
+}
+pub fn Corner.place(c: Corner) -> simd<f64, 4> { v(c.p[0].to_f64(), c.p[1].to_f64(), c.p[2].to_f64()) }
+pub fn Corner.way(c: Corner) -> simd<f64, 4> { v(c.n[0].to_f64(), c.n[1].to_f64(), c.n[2].to_f64()) }
+fn small(a: simd<f64, 4>) -> [f32; 3] { [x(a).to_f32(), y(a).to_f32(), z(a).to_f32()] }
+
+fn Shape.part(mut m: Shape, stuff: str) -> u64 {
+    for i in 0u64..m.parts.len() { if m.parts[i].name == stuff { return i } }
+    m.parts.push(Stuff { name: stuff.clone() })
+    m.parts.len() - 1u64
+}
+/// A flat face with its corners in a row round it, each with its own normal and place in the texture.
+pub fn Shape.add(mut m: Shape, stuff: str, places: [simd<f64, 4>], ways: [simd<f64, 4>], uv: [(f64, f64)]) {
+    let at = m.part(stuff)
+    let tag = m.tag
+    let first = m.parts[at].corners.len().to_u32()
+    for i in 0u64..places.len() {
+        m.parts[at].corners.push(Corner { p: small(places[i]), n: small(ways[i]), u: uv[i].0.to_f32(), w: uv[i].1.to_f32(), tag: tag })
+    }
+    for i in 1u32..std.num.max(places.len().to_u32(), 2u32) - 1u32 { m.parts[at].tris.push([first, first + i, first + i + 1u32]) }
+}
+/// Many faces that share corners.
+pub fn Shape.mesh(mut m: Shape, stuff: str, places: [simd<f64, 4>], ways: [simd<f64, 4>], uv: [(f64, f64)], tris: [(i64, i64, i64)]) {
+    let at = m.part(stuff)
+    let tag = m.tag
+    let first = m.parts[at].corners.len().to_u32()
+    for i in 0u64..places.len() {
+        m.parts[at].corners.push(Corner { p: small(places[i]), n: small(ways[i]), u: uv[i].0.to_f32(), w: uv[i].1.to_f32(), tag: tag })
+    }
+    for (a, b, c) in tris { m.parts[at].tris.push([first + a.to_u32(), first + b.to_u32(), first + c.to_u32()]) }
+}
+/// Gives each of the corners added last to `stuff` a mark of its own, 0 to 255.
+pub fn Shape.mark(mut m: Shape, stuff: str, marks: [u8]) {
+    let at = m.part(stuff)
+    let first = m.parts[at].corners.len() - marks.len()
+    for i in 0u64..marks.len() { m.parts[at].corners[first + i].tag = marks[i] }
+}
+/// Where a corner of `stuff` lies up the picture becomes how high it stands, 0 at the lowest and 1 at the highest.
+pub fn Shape.risen(mut m: Shape, stuff: str) {
+    let at = m.part(stuff)
+    let lo = 1.0e30f64
+    let hi = -1.0e30f64
+    for c in m.parts[at].corners {
+        lo = lo.min(c.p[1].to_f64())
+        hi = hi.max(c.p[1].to_f64())
+    }
+    for i in 0u64..m.parts[at].corners.len() {
+        let high = m.parts[at].corners[i].p[1].to_f64()
+        m.parts[at].corners[i].w = ((high - lo) / (hi - lo).max(0.000001)).to_f32()
+    }
+}
+
+pub struct Merge {
+    yaw: f64 = 0.0
+    /// How much larger it becomes along each axis, before it is turned.
+    scale: simd<f64, 4> = v(1.0, 1.0, 1.0)
+    /// Tipped about x, then about z, after it was turned.
+    tilt: [f64; 2] = [0.0f64, 0.0]
+    /// Stuffs to be called something else here.
+    rename: Vec<(str, str)> = []
+}
+/// Tipped about x, then about z.
+fn tipped(a: simd<f64, 4>, tilt: [f64; 2]) -> simd<f64, 4> {
+    let (sx, cx) = tilt[0].sin_cos()
+    let (sz, cz) = tilt[1].sin_cos()
+    let b = v(x(a), cx * y(a) - sx * z(a), sx * y(a) + cx * z(a))
+    v(cz * x(b) - sz * y(b), sz * x(b) + cz * y(b), z(b))
+}
+/// Adds another, scaled, turned about y, tipped and moved.
+pub fn Shape.merge(mut m: Shape, other: Shape, at: simd<f64, 4> = v(0.0, 0.0, 0.0), o: Merge = Merge {}) {
+    for part in other.parts {
+        let name = part.name.clone()
+        for (was, now) in o.rename { if was == part.name { name = now.clone() } }
+        let to = m.part(name)
+        let first = m.parts[to].corners.len().to_u32()
+        for c in part.corners {
+            m.parts[to].corners.push(Corner { p: small(tipped(turned(c.place() * o.scale, o.yaw), o.tilt) + at), n: small(tipped(turned(c.way(), o.yaw), o.tilt)), ..c })
+        }
+        for t in part.tris { m.parts[to].tris.push([first + t[0], first + t[1], first + t[2]]) }
+    }
+}
+/// Its least and its greatest corner.
+pub fn Shape.bounds(m: Shape) -> (simd<f64, 4>, simd<f64, 4>) {
+    let lo = v(1.0e30, 1.0e30, 1.0e30)
+    let hi = -lo
+    for part in m.parts { for c in part.corners {
+        lo = std.simd.f64x4.min(lo, c.place())
+        hi = std.simd.f64x4.max(hi, c.place())
+    } }
+    (lo, hi)
+}
+pub fn Shape.count(m: Shape) -> u64 {
+    let n = 0u64
+    for p in m.parts { n += p.tris.len() }
+    n
+}
+
+pub struct Lay {
+    /// Which side is its front.
+    out: Option<simd<f64, 4>> = .None
+    /// Where its corners lie in the texture; without them it is laid in its own plane, u level and v up the face.
+    uv: Vec<(f64, f64)> = []
+    offset: [f64; 2] = [0.0f64, 0.0]
+    /// The grain a quarter round.
+    turn: bool = false
+}
+/// A flat face that bulges nowhere inward.
+pub fn Shape.poly(mut m: Shape, stuff: str, pts: [simd<f64, 4>], o: Lay = Lay {}) {
+    let n = unit(cross(pts[1] - pts[0], pts[2] - pts[0]))
+    if norm(n) < 0.5 { n = unit(cross(pts[2] - pts[0], pts[pts.len() - 1u64] - pts[0])) }
+    if o.out is .Some(out) { if dot(n, out) < 0.0 { n = -n } }
+    let ways: Vec<simd<f64, 4>> = Vec.filled(pts.len(), n)
+    if o.uv.len() > 0u64 {
+        m.add(stuff, pts, ways, o.uv)
+        return
+    }
+    let flat = y(n).abs() > 0.999
+    let tu = if flat { v(1.0, 0.0, 0.0) } else { unit(cross(UP, n)) }
+    let tv = if flat { v(0.0, 0.0, -1.0) } else { unit(cross(n, tu)) }
+    if o.turn {
+        let was = tu
+        tu = tv
+        tv = -was
+    }
+    let uv: Vec<(f64, f64)> = []
+    for p in pts { uv.push((dot(p, tu) + o.offset[0], dot(p, tv) + o.offset[1])) }
+    m.add(stuff, pts, ways, uv)
+}
+
+pub struct Boxed {
+    yaw: f64 = 0.0
+    turn: bool = false
+    offset: [f64; 2] = [0.0f64, 0.0]
+    /// Sides that nobody sees and that are left out: "-y -z".
+    skip: str = ""
+    /// Pushes the corners about, for hewn stone and old wood.
+    jitter: f64 = 0.0
+    seed: i64 = 0
+}
+/// A box with its middle at `c`.
+pub fn Shape.box(mut m: Shape, stuff: str, c: simd<f64, 4>, size: simd<f64, 4>, o: Boxed = Boxed {}) {
+    let half = size / 2.0
+    let at: Vec<simd<f64, 4>> = []
+    let g = dice([o.seed & 4294967295, 7])
+    for i in 0u64..8u64 {
+        let p = v(if i & 4u64 == 0u64 { -x(half) } else { x(half) }, if i & 2u64 == 0u64 { -y(half) } else { y(half) }, if i & 1u64 == 0u64 { -z(half) } else { z(half) })
+        if o.jitter != 0.0 { p += g.within(-o.jitter, o.jitter) }
+        at.push(turned(p, o.yaw) + c)
+    }
+    for (name, k, out) in [("+x", [5u64, 4u64, 6u64, 7u64], v(1.0, 0.0, 0.0)), ("-x", [0u64, 1u64, 3u64, 2u64], v(-1.0, 0.0, 0.0)), ("+z", [1u64, 5u64, 7u64, 3u64], v(0.0, 0.0, 1.0)),
+        ("-z", [4u64, 0u64, 2u64, 6u64], v(0.0, 0.0, -1.0)), ("+y", [3u64, 7u64, 6u64, 2u64], UP), ("-y", [0u64, 4u64, 5u64, 1u64], v(0.0, -1.0, 0.0))] {
+        if o.skip.contains(name) { continue }
+        m.poly(stuff, [at[k[0]], at[k[1]], at[k[2]], at[k[3]]], out: .Some(turned(out, o.yaw)), turn: o.turn, offset: o.offset)
+    }
+}
+
+pub struct Beam {
+    /// How thick it is the other way, when not the same.
+    depth: Option<f64> = .None
+    up: simd<f64, 4> = UP
+}
+/// A square timber from `a` to `b`, its grain along it.
+pub fn Shape.beam(mut m: Shape, stuff: str, a: simd<f64, 4>, b: simd<f64, 4>, thick: f64, o: Beam = Beam {}) {
+    let deep = o.depth ?? thick
+    if deep == 0.0 { deep = thick }
+    let long = norm(b - a)
+    let d = (b - a) / long
+    let side = cross(d, o.up)
+    if norm(side) < 0.000001 { side = cross(d, v(1.0, 0.0, 0.0)) }
+    side = unit(side)
+    let other = unit(cross(side, d))
+    let w = thick / 2.0
+    let h = deep / 2.0
+    let ring = [side * w + other * h, -side * w + other * h, -side * w - other * h, side * w - other * h]
+    let outs = [other, -side, -other, side]
+    let g = dot(a, v(1.3, 2.1, 0.7))
+    for i in 0u64..4u64 {
+        let p = ring[i]
+        let q = ring[(i + 1u64) % 4u64]
+        let from = i.to_f64() * 0.31
+        let to = from + (if i % 2u64 == 0u64 { thick } else { deep })
+        m.poly(stuff, [a + p, b + p, b + q, a + q], uv: [(g, from), (g + long, from), (g + long, to), (g, to)], out: .Some(outs[i]))
+    }
+    m.poly(stuff, [b + ring[0], b + ring[1], b + ring[2], b + ring[3]], out: .Some(d))
+    m.poly(stuff, [a + ring[3], a + ring[2], a + ring[1], a + ring[0]], out: .Some(-d))
+}

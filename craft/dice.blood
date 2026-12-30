@@ -1,0 +1,156 @@
+/// Seeded numbers: the same seeds give the same numbers on every machine, for ever. They are those of numpy's
+/// `default_rng` (PCG64, O'Neill), so that what was once made with that comes out alike.
+namespace life.craft
+
+pub struct Dice {
+    priv high: u64
+    priv low: u64
+    priv add_high: u64
+    priv add_low: u64
+    /// Half of the last number drawn, kept for the next small one.
+    priv half: Option<u32>
+}
+
+const FIRST: u32 = 1135663077u32
+const FIRST_BY: u32 = 2468251765u32
+const THEN: u32 = 2337405405u32
+const THEN_BY: u32 = 1492356589u32
+const STEP_HIGH: u64 = 2549297995355413924u64
+const STEP_LOW: u64 = 4865540595714422341u64
+
+struct Stirred { state: u32, by: u32 }
+@overflow(wrap)
+fn Stirred.take(mut s: Stirred, value: u32) -> u32 {
+    let out = value ^ s.state
+    s.state = s.state * s.by
+    out = out * s.state
+    out ^ (out >> 16u32)
+}
+@overflow(wrap)
+fn stirred_in(a: u32, b: u32) -> u32 {
+    let out = 3389127133u32 * a - 1232336661u32 * b
+    out ^ (out >> 16u32)
+}
+
+/// Dice for these seeds: another one, or another order, is another roll.
+pub fn dice(seeds: [i64]) -> Dice {
+    let words: Vec<u32> = []
+    for s in seeds {
+        let left = s.to_u64()
+        words.push(left.to_u32())
+        left = left >> 32u64
+        if left > 0u64 { words.push(left.to_u32()) }
+    }
+    let pool: [u32; 4] = [0u32, 0u32, 0u32, 0u32]
+    let stir = Stirred { state: FIRST, by: FIRST_BY }
+    for i in 0u64..4u64 { pool[i] = stir.take(if i < words.len() { words[i] } else { 0u32 }) }
+    for from in 0u64..4u64 { for to in 0u64..4u64 { if from != to { pool[to] = stirred_in(pool[to], stir.take(pool[from])) } } }
+    for from in 4u64..std.num.max(words.len(), 4u64) { for to in 0u64..4u64 { pool[to] = stirred_in(pool[to], stir.take(words[from])) } }
+    let drawn = Stirred { state: THEN, by: THEN_BY }
+    let state: [u64; 4] = [0u64, 0u64, 0u64, 0u64]
+    for i in 0u64..8u64 { state[i / 2u64] = state[i / 2u64] | (drawn.take(pool[i % 4u64]).to_u64() << (32u64 * (i % 2u64))) }
+    let d = Dice { high: 0u64, low: 0u64, add_high: (state[2] << 1u64) | (state[3] >> 63u64), add_low: (state[3] << 1u64) | 1u64, half: .None }
+    d.steps()
+    let low = d.low.wrapping_add(state[1])
+    d.high = d.high.wrapping_add(state[0]).wrapping_add(if low < state[1] { 1u64 } else { 0u64 })
+    d.low = low
+    d.steps()
+    d
+}
+
+@overflow(wrap)
+fn Dice.steps(mut d: Dice) {
+    let high = d.low.mul_hi(STEP_LOW) + d.high * STEP_LOW + d.low * STEP_HIGH
+    let low = d.low * STEP_LOW
+    let sum = low + d.add_low
+    d.high = high + d.add_high + (if sum < low { 1u64 } else { 0u64 })
+    d.low = sum
+}
+/// The next 64 bits.
+pub fn Dice.bits(mut d: Dice) -> u64 {
+    d.steps()
+    (d.high ^ d.low).rotate_right(d.high >> 58u64)
+}
+fn Dice.small(mut d: Dice) -> u32 {
+    if d.half is .Some(kept) {
+        d.half = .None
+        return kept
+    }
+    let all = d.bits()
+    d.half = .Some((all >> 32u64).to_u32())
+    all.to_u32()
+}
+/// 0 to 1, never 1 itself.
+pub fn Dice.random(mut d: Dice) -> f64 { (d.bits() >> 11u64).to_f64() * 0.00000000000000011102230246251565 }
+/// Anywhere from `lo` to `hi`.
+pub fn Dice.uniform(mut d: Dice, lo: f64, hi: f64) -> f64 { std.f64.fma(hi - lo, d.random(), lo) }
+/// A way of its own: each of the three anywhere from `lo` to `hi`.
+pub fn Dice.within(mut d: Dice, lo: f64, hi: f64) -> simd<f64, 4> {
+    let a = d.uniform(lo, hi)
+    let b = d.uniform(lo, hi)
+    v(a, b, d.uniform(lo, hi))
+}
+/// A whole number from `lo` up to but not `hi`.
+pub fn Dice.whole(mut d: Dice, lo: i64, hi: i64) -> i64 {
+    let many = (hi - lo).to_u64()
+    if many <= 1u64 { return lo }
+    let m = d.small().to_u64() * many
+    let left = m & 4294967295u64
+    if left < many {
+        let least = (4294967296u64 - many) % many
+        while left < least {
+            m = d.small().to_u64() * many
+            left = m & 4294967295u64
+        }
+    }
+    lo + (m >> 32u64).to_i64()
+}
+
+/// About `mean`, the farther off the rarer: `spread` is where two of three lie within (Marsaglia and Tsang's ziggurat).
+pub fn Dice.normal(mut d: Dice, mean: f64, spread: f64) -> f64 { std.f64.fma(spread, d.bell(), mean) }
+
+const EDGE: f64 = 3.6541528853610088
+const SLAB: f64 = 0.004928673233974658
+struct Bell { ends: [u64; 256], wide: [f64; 256], tall: [f64; 256] }
+fn bell_of() -> Bell {
+    let b = Bell { ends: [0u64; 256], wide: [0.0f64; 256], tall: [0.0f64; 256] }
+    let whole = 4503599627370496.0
+    let last = EDGE
+    let on = EDGE
+    let q = SLAB / (-0.5 * EDGE * EDGE).exp()
+    b.ends[0] = (EDGE / q * whole).to_u64()
+    b.wide[0] = q / whole
+    b.wide[255] = EDGE / whole
+    b.tall[0] = 1.0
+    b.tall[255] = (-0.5 * EDGE * EDGE).exp()
+    for k in 1u64..255u64 {
+        let i = 255u64 - k
+        on = (-2.0 * (SLAB / last + (-0.5 * last * last).exp()).ln()).sqrt()
+        b.ends[i + 1u64] = (on / last * whole).to_u64()
+        last = on
+        b.tall[i] = (-0.5 * on * on).exp()
+        b.wide[i] = on / whole
+    }
+    b
+}
+const BELL: Bell = bell_of()
+fn Dice.bell(mut d: Dice) -> f64 {
+    let b = BELL
+    while true {
+        let r = d.bits()
+        let i = r & 255u64
+        let bits = (r >> 9u64) & 4503599627370495u64
+        let out = bits.to_f64() * b.wide[i]
+        if ((r >> 8u64) & 1u64) == 1u64 { out = -out }
+        if bits < b.ends[i] { return out }
+        if i == 0u64 {
+            while true {
+                let far = -0.27366123732975828 * (-d.random()).log1p()
+                let up = -(-d.random()).log1p()
+                if up + up > far * far { return if ((bits >> 8u64) & 1u64) == 1u64 { -(EDGE + far) } else { EDGE + far } }
+            }
+        }
+        if (b.tall[i - 1u64] - b.tall[i]) * d.random() + b.tall[i] < (-0.5 * out * out).exp() { return out }
+    }
+    0.0
+}
