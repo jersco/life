@@ -1,0 +1,175 @@
+/// Tubes, eggs and cloths of bare corners: what limbs, clothes and beasts are made of. A form only says where its corners are and
+/// what each lies about; whoever asks for it gives them colours, stuffs and bones.
+namespace life.craft
+
+pub struct Form {
+    pub places: Vec<simd<f64, 4>> = []
+    pub tris: Vec<[u32; 3]> = []
+    /// The place of the middle line, or the middle, that a corner lies about.
+    pub mid: Vec<simd<f64, 4>> = []
+    /// Of a tube, how far along it a corner is, 0 to 1.
+    pub along: Vec<f64> = []
+    /// Of an egg, the way from its middle as if it were a ball of one.
+    pub ways: Vec<simd<f64, 4>> = []
+}
+
+/// A smooth way through all of `rings`, with `k` steps from each to the next. The first three numbers of a ring are its middle,
+/// the others half its depth and half its width, which stay above nothing.
+pub fn smoothed(rings: [[f64; 5]], k: i64) -> Vec<[f64; 5]> {
+    let out: Vec<[f64; 5]> = []
+    let n = rings.len()
+    if k <= 1i64 || n < 3u64 { for r in rings { out.push(r) }; return out }
+    for i in 0u64..n - 1u64 { for j in 0i64..k {
+        let t = j.to_f64() / k.to_f64()
+        let one: [f64; 5] = [0.0f64; 5]
+        for a in 0u64..5u64 {
+            let (b, c) = (rings[i][a], rings[i + 1u64][a])
+            let before = if i == 0u64 { 2.0 * rings[0][a] - rings[1][a] } else { rings[i - 1u64][a] }
+            let after = if i + 2u64 >= n { 2.0 * rings[n - 1u64][a] - rings[n - 2u64][a] } else { rings[i + 2u64][a] }
+            one[a] = 0.5 * (2.0 * b + (c - before) * t + (2.0 * before - 5.0 * b + 4.0 * c - after) * t * t + (3.0 * b - before - 3.0 * c + after) * t * t * t)
+        }
+        out.push(one)
+    } }
+    out.push(rings[n - 1u64])
+    for i in 0u64..out.len() { for a in 3u64..5u64 { out[i][a] = out[i][a].max(0.004) } }
+    out
+}
+
+/// Closed at both ends.
+pub const SHUT: (bool, bool) = (true, true)
+
+pub struct Tube {
+    /// The way the depth of a ring is measured in, as far as it goes across the tube.
+    front: simd<f64, 4> = v(1.0, 0.0, 0.0)
+    /// Whether it is closed at its start and at its end.
+    shut: (bool, bool) = SHUT
+    /// How far out a closed end stands, in shares of the smaller half of its ring.
+    cap: f64 = 0.5
+    /// How far out a corner lies, in shares: told the way round and how far along the tube.
+    wave: Option<fn(f64, f64) -> f64> = .None
+}
+
+/// A tube of `sides` through rings (x, y, z, half its depth, half its width), its faces outward.
+pub fn tube(rings: [[f64; 5]], sides: u64, o: Tube = Tube {}) -> Form {
+    let f = Form {}
+    let m = rings.len()
+    let at: fn([[f64; 5]], u64) -> simd<f64, 4> = { rings, i => v(rings[i][0], rings[i][1], rings[i][2]) }
+    let ways: Vec<simd<f64, 4>> = []
+    for i in 0u64..m {
+        let d = if i == 0u64 { at(rings, 1u64) - at(rings, 0u64) } else if i + 1u64 == m { at(rings, i) - at(rings, i - 1u64) } else { (at(rings, i + 1u64) - at(rings, i - 1u64)) / 2.0 }
+        ways.push(d / norm(d).max(0.000000001))
+    }
+    for i in 0u64..m {
+        let d = ways[i]
+        let u = o.front - d * dot(o.front, d)
+        if norm(u) < 0.25 { u = v(0.0, 1.0, 0.0) - d * y(d) }
+        u = u / norm(u)
+        let w = cross(d, u)
+        for j in 0u64..sides {
+            let a = 2.0 * std.f64.PI * (j.to_f64() + 0.5) / sides.to_f64()
+            let k = if o.wave is .Some(wave) { wave(a, i.to_f64() / (m - 1u64).to_f64()) } else { 1.0 }
+            f.places.push(at(rings, i) + u * (a.cos() * k * rings[i][3]) + w * (a.sin() * k * rings[i][4]))
+            f.mid.push(at(rings, i))
+            f.along.push(i.to_f64() / (m - 1u64).to_f64())
+        }
+    }
+    let s = sides.to_u32()
+    for i in 0u32..m.to_u32() - 1u32 { for j in 0u32..s {
+        let e = (j + 1u32) % s
+        f.tris.push([i * s + j, i * s + e, (i + 1u32) * s + j])
+        f.tris.push([i * s + e, (i + 1u32) * s + e, (i + 1u32) * s + j])
+    } }
+    for (closed, i, way) in [(o.shut.0, 0u64, -1.0f64), (o.shut.1, m - 1u64, 1.0f64)] {
+        if !closed { continue }
+        let n = f.places.len().to_u32()
+        f.places.push(at(rings, i) + ways[i] * (way * rings[i][3].min(rings[i][4]) * o.cap))
+        f.mid.push(at(rings, i))
+        f.along.push(i.to_f64() / (m - 1u64).to_f64())
+        let from = i.to_u32() * s
+        for j in 0u32..s {
+            let e = (j + 1u32) % s
+            f.tris.push(if way < 0.0 { [n, from + e, from + j] } else { [n, from + j, from + e] })
+        }
+    }
+    f.outward()
+    f
+}
+
+/// An egg about `at`, `r` large along each axis and stood up along `up`. `shape` tells how far out it lies in a direction, along each
+/// axis, in shares of `r`.
+pub fn egg(at: simd<f64, 4>, r: simd<f64, 4>, sides: u64, rows: u64, up: simd<f64, 4>, shape: |simd<f64, 4>| -> simd<f64, 4> from { shape }) -> Form {
+    let f = Form {}
+    f.ways.push(v(0.0, 1.0, 0.0))
+    for i in 1u64..rows {
+        let (sb, cb) = (std.f64.PI * i.to_f64() / rows.to_f64()).sin_cos()
+        for j in 0u64..sides {
+            let (sa, ca) = (2.0 * std.f64.PI * (j.to_f64() + 0.5) / sides.to_f64()).sin_cos()
+            f.ways.push(v(sb * ca, cb, sb * sa))
+        }
+    }
+    f.ways.push(v(0.0, -1.0, 0.0))
+    let u = up / norm(up)
+    for d in f.ways {
+        let q = d * shape(d) * r
+        if y(u) < 0.999 {
+            let a = unit(cross(u, v(0.0, 0.0, 1.0)))
+            q = a * x(q) + u * y(q) + cross(a, u) * z(q)
+        }
+        f.places.push(q + at)
+        f.mid.push(at)
+    }
+    let (s, last) = (sides.to_u32(), f.places.len().to_u32() - 1u32)
+    let low = 1u32 + (rows.to_u32() - 2u32) * s
+    for j in 0u32..s {
+        let e = (j + 1u32) % s
+        f.tris.push([0u32, 1u32 + j, 1u32 + e])
+        f.tris.push([last, low + e, low + j])
+        for i in 0u32..rows.to_u32() - 2u32 {
+            let k = 1u32 + i * s
+            f.tris.push([k + j, k + s + j, k + e])
+            f.tris.push([k + e, k + s + j, k + s + e])
+        }
+    }
+    f.outward()
+    f
+}
+
+/// One side of a cloth through `rows` of places, all as long; it looks away from `toward`.
+pub fn cloth(rows: [Vec<simd<f64, 4>>], toward: simd<f64, 4>) -> Form {
+    let f = Form {}
+    for r in rows { for p in r { f.places.push(p); f.mid.push(toward) } }
+    let (m, n) = (rows.len().to_u32(), rows[0].len().to_u32())
+    for i in 0u32..m - 1u32 { for j in 0u32..n - 1u32 {
+        let k = i * n + j
+        f.tris.push([k, k + 1u32, k + n])
+        f.tris.push([k + 1u32, k + n + 1u32, k + n])
+    } }
+    let sum = 0.0f64
+    let ways = f.normals()
+    for i in 0u64..ways.len() { sum += dot(ways[i], f.places[i] - toward) }
+    if sum < 0.0 { f.inside_out() }
+    f
+}
+
+pub fn Form.inside_out(mut f: Form) { for i in 0u64..f.tris.len() { let t = f.tris[i]; f.tris[i] = [t[2], t[1], t[0]] } }
+/// Turns all faces round if on the whole they look toward what their corners lie about.
+pub fn Form.outward(mut f: Form) {
+    let sum = 0.0f64
+    for t in f.tris {
+        let (a, b, c) = (t[0].to_u64(), t[1].to_u64(), t[2].to_u64())
+        let way = cross(f.places[b] - f.places[a], f.places[c] - f.places[a])
+        sum += dot(way, (f.places[a] + f.places[b] + f.places[c] - f.mid[a] - f.mid[b] - f.mid[c]) / 3.0)
+    }
+    if sum < 0.0 { f.inside_out() }
+}
+/// The way each corner looks: that of the faces it belongs to, the large ones more.
+pub fn Form.normals(f: Form) -> Vec<simd<f64, 4>> {
+    let out: Vec<simd<f64, 4>> = Vec.filled(f.places.len(), v(0.0, 0.0, 0.0))
+    for t in f.tris {
+        let (a, b, c) = (t[0].to_u64(), t[1].to_u64(), t[2].to_u64())
+        let way = cross(f.places[b] - f.places[a], f.places[c] - f.places[a])
+        for i in [a, b, c] { out[i] = out[i] + way }
+    }
+    for i in 0u64..out.len() { out[i] = out[i] / norm(out[i]).max(0.000000000001) }
+    out
+}

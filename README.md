@@ -635,6 +635,8 @@ only Blood's own `image`.
     m.merge(other, at, yaw: 0.4)
 
 A `Shape` is a list of parts, one for each stuff. Boxes, beams, lathes, balls, limbs, rocks and cards are added to it;
+What bends with bones is a `Form`: `life.craft.tube(rings, life.craft.Tube { cap: 0.5 })`, `egg` and `cloth` give its places and triangles, with how far
+round and along each lies, so that the caller can say which bone holds it and what colour it has.
 `life.craft.dice([seed])` throws the same numbers for ever, so that a shape made again is the same shape.
 
 Pictures are painted point by point, as light, with a height for every point:
