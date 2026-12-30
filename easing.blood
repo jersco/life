@@ -34,6 +34,16 @@ pub fn swung(way: f32, rate: f32, to: f32, stiff: f32, most: f32, secs: f32) -> 
     (way + held * secs, held)
 }
 
+/// A place that comes after another one as something heavy does: `at` and its `rate` a moment of `secs` later, while what it
+/// follows has come `to` there and goes at `goes`. At an even pace it is right there, not behind; where that jumps or is
+/// pushed about it goes on as it went and swings over, without going past. The larger `stiff` is the sooner it is there;
+/// `secs` may be as long as it likes.
+pub fn trailed(at: f32, rate: f32, to: f32, goes: f32, stiff: f32, secs: f32) -> (f32, f32) {
+    let (off, apart) = (at - (to - goes * secs), rate - goes)
+    let (pull, left) = ((apart + stiff * off) * secs, std.f32.exp(0.0 - stiff * secs))
+    (to + (off + pull) * left, goes + (apart - stiff * pull) * left)
+}
+
 /// What is left, `secs` after something went over to a new movement, of how far it was `off` that and of the `rate` at which
 /// that changed. Add it to the new movement: nothing jumps, nothing stops short, and it does not swing back and forth. The
 /// larger `stiff` is the sooner it is gone, all but 1 % in about 7 / `stiff` seconds.

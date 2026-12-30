@@ -467,8 +467,8 @@ What moves on a land is mostly one of a few things. They are small functions wit
 - **Ranks:** `life.rows` puts people into rows of `life.Place`s, `life.beside(at, looks, 0.0 - place.back, place.aside)` says where that is
   on the land; `life.in_rings` stands them all round something, `life.strewn` strews anything over a round place.
   `life.nearest_places(from, to, kinds)` says who goes to which place, so that nobody crosses another.
-- **Easing:** `life.eased(a, b, x)` is a share that begins and ends softly; `life.follows` comes after something, `life.heaved` does so
-  heavily, `life.turned` turns the shorter way round, and `life.left_over` lets one movement flow into another.
+- **Easing:** `life.eased(a, b, x)` is a share that begins and ends softly; `life.follows` comes after something, `life.trailed` does so with a
+  weight of its own and is right there at an even pace, `life.heaved` heavily, `life.turned` turns the shorter way round, and `life.left_over` lets one movement flow into another.
 
 ```blood
 let road = life.follow_on(life.rounded(life.straightened(squares)), LONG, was, far)
