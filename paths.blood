@@ -177,6 +177,25 @@ pub fn rounded(way: Vec<(f32, f32)>, cut: f32 = 1.1, every: f32 = 2.0) -> Vec<(f
     out
 }
 
+/// A way without its knots: places nearer than `near` to the one before them, and those at which it goes back on itself for a step or
+/// two. Whoever keeps to one side of a way would be swung across it by one. Its ends stay.
+pub fn unknotted(way: Vec<(f32, f32)>, near: f32, slant: f32 = 2.0) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    for i in 0..way.len() {
+        let last = i + 1u64 == way.len()
+        let to = way[i]
+        while out.len() > 1u64 {
+            let (a, b) = (out[out.len() - 2u64], out[out.len() - 1u64])
+            let (ux, uy, vx, vy) = (b.0 - a.0, (b.1 - a.1) * slant, to.0 - b.0, (to.1 - b.1) * slant)
+            let back = ux * vx + uy * vy < 0.0 && std.num.min<f32>(life.gap(a, b, slant), life.gap(b, to, slant)) < near * 4.0
+            if !(back || last && life.gap(b, to, slant) < near) { break }
+            let _ = out.pop() ?? (0.0f32, 0.0f32)
+        }
+        if last || out.len() == 0u64 || life.gap(out[out.len() - 1u64], to, slant) >= near { out.push(to) }
+    }
+    out
+}
+
 /// `far` from `a` toward `b`, but not half the way.
 priv fn toward(a: (f32, f32), b: (f32, f32), far: f32) -> (f32, f32) {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1)

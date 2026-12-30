@@ -515,6 +515,18 @@ A movement can be judged by itself too, before anybody makes it in a game: `life
 a body are at `life.watch.moments(secs)` moments of it, and finds feet that slide or sink, limbs longer than they are, points that jump, and a
 round that does not close. In a model room, `room.faults` shows them beside the time, and pressing one shows the moment.
 
+State machines that are told as tables (`life.Shift`) can be watched as well. `life.watch.Course` counts which way through its table everybody
+goes, finds the ways nobody ever goes, those that are in no table, and who twitches: goes over to something and is back at once, which the eye
+sees as a tremble and hardly ever finds.
+
+```blood
+let course = life.watch.Course.new([life.watch.Machine { name: "A door", start: "Shut", lines: [("Shut", "A friend comes", "Opens"), …] }])
+course.sees(clock, all)            // each picture: `life.watch.Being { machine: 0, who, is: "Opens" }` of everybody
+course.times(0, "Shut", "Opens")   // course.passages, course.twitches, course.there(0, "Opens"), course.trail(0, who)
+```
+
+`life.studio.machine_drawn` draws one of them live: all it can be, how many are at each, and its ways, bright as somebody goes them.
+
 `life.watch.touching(all)` says who stand in each other at one moment. `life.studio.Above` is the ground of that moment from straight above, for a
 page beside the game: everybody in the ink of their side and with the way they look, a line to whom they are at (`Seen.at`), a ring round who
 stand in each other, and a press on one chooses them:

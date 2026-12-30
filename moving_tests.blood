@@ -115,3 +115,11 @@ test "one goes softly up to a place, and past another who stands in the way" {
     all[1u64].vx = 1.0
     assert at(life.goes_past(all, 0u64, (1.0, 0.0)), 1.0, 0.0)
 }
+
+test "a way has no knots, and begins and ends where it did" {
+    let way = [(0.0f32, 0.0f32), (10.0, 0.0), (20.0, 0.0), (21.0, 0.1), (20.0, 1.0), (30.0, 1.0), (40.0, 0.0), (40.5, 0.0)]
+    let out = life.unknotted(way.to_vec(), 4.0)
+    assert out[0u64] == way[0u64] && out[out.len() - 1u64] == way[7u64]
+    for i in 1..out.len() { assert out[i].0 - out[i - 1u64].0 >= 4.0 }
+    assert life.unknotted([(1.0, 1.0)], 4.0).len() == 1u64
+}

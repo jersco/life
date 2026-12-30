@@ -1,0 +1,114 @@
+/// Machines at work, watched: which way through its table everybody goes, how often, and which way nobody ever goes.
+///
+///     let course = life.watch.Course.new([life.watch.Machine { name: "A door", start: "Shut", lines: [("Shut", "A friend comes", "Opens"), …] }])
+///     course.sees(clock, all)            // each picture: `Being { machine: 0, who, is: "Opens" }` of everybody
+///     for p in course.passages { say("${p.from} to ${p.to}: ${p.times}") }
+namespace life.watch
+
+/// A machine as its table tells it: what it begins as, and from what, when what happens, it goes over to what.
+pub struct Machine { pub name: str, pub start: str, pub lines: Vec<(str, str, str)> }
+/// All it can be, what it begins as first.
+pub fn Machine.states(m: Machine) -> Vec<str> {
+    let out: Vec<str> = [m.start.clone()]
+    for (from, _, to) in m.lines { for one in [from.clone(), to.clone()] { if !out.contains(one) { out.push(one.clone()) } } }
+    out
+}
+/// What brings it from one to the other.
+pub fn Machine.why(m: Machine, from: str, to: str) -> str {
+    let out = ""
+    for (a, on, b) in m.lines { if a == from && b == to { if out != "" { out.push("; ") }; out.push(on) } }
+    out
+}
+
+/// What somebody is at in a picture, by the number of the machine and one of its states.
+pub struct Being { pub machine: u64, pub who: u64, pub is: str }
+
+/// From one state to another: how often anybody went that way, and when last. `known` if the table has a line for it.
+pub struct Passage { pub machine: u64, pub from: str, pub to: str, pub known: bool = true, pub times: u64 = 0, pub last: f64 = -999.0 }
+
+/// Somebody who went over to something and was back at once, which looks like a twitch.
+pub struct Twitch { pub machine: u64, pub who: u64, pub from: str, pub to: str, pub at: f64, pub secs: f64 }
+
+/// What one was at, and since when.
+pub struct Step { pub is: str, pub since: f64 }
+priv struct Trail { machine: u64, who: u64, seen: f64, steps: Vec<Step> }
+
+pub struct Course {
+    pub machines: Vec<Machine> = []
+    pub passages: Vec<Passage> = []
+    pub twitches: Vec<Twitch> = []
+    /// Whoever is back within so many seconds twitched.
+    pub twitch: f64 = 0.35
+    priv trails: Vec<Trail> = []
+    priv where_is: Map<(u64, u64), u64> = Map.new()
+    priv now: f64 = -999.0
+}
+/// So many steps back it is known what somebody was at.
+priv const REMEMBERS: u64 = 24u64
+
+pub fn Course.new(machines: Vec<Machine>) -> Course {
+    let passages: Vec<Passage> = []
+    for k in 0..machines.len() { for (from, _, to) in machines[k].lines {
+        if !passages.any({ p => p.machine == k && p.from == from && p.to == to }) { passages.push(Passage { machine: k, from: from.clone(), to: to.clone() }) }
+    } }
+    Course { machines: machines.clone(), passages }
+}
+
+/// Everybody as they are at `clock`.
+pub fn Course.sees(mut c: Course, clock: f64, all: Vec<Being>) {
+    c.now = clock
+    for b in all {
+        let .Some(i) = c.where_is.lookup((b.machine, b.who)) else {
+            c.where_is.insert((b.machine, b.who), c.trails.len())
+            c.trails.push(Trail { machine: b.machine, who: b.who, seen: clock, steps: [Step { is: b.is.clone(), since: clock }] })
+            continue
+        }
+        c.trails[i].seen = clock
+        let n = c.trails[i].steps.len()
+        let was = c.trails[i].steps[n - 1u64].is.clone()
+        if was == b.is { continue }
+        let since = c.trails[i].steps[n - 1u64].since
+        c.goes(b.machine, was, b.is, clock)
+        if n > 1u64 && c.trails[i].steps[n - 2u64].is == b.is && clock - since < c.twitch {
+            c.twitches.push(Twitch { machine: b.machine, who: b.who, from: b.is.clone(), to: was, at: since, secs: clock - since })
+        }
+        if n >= REMEMBERS { let _ = c.trails[i].steps.remove(0u64) ?? Step { is: "", since: 0.0 } }
+        c.trails[i].steps.push(Step { is: b.is.clone(), since: clock })
+    }
+}
+priv fn Course.goes(mut c: Course, machine: u64, from: str, to: str, clock: f64) {
+    for i in 0..c.passages.len() {
+        if c.passages[i].machine == machine && c.passages[i].from == from && c.passages[i].to == to { c.passages[i].times += 1u64; c.passages[i].last = clock; return }
+    }
+    c.passages.push(Passage { machine, from: from.clone(), to: to.clone(), known: false, times: 1u64, last: clock })
+}
+
+/// How often anybody went that way.
+pub fn Course.times(c: Course, machine: u64, from: str, to: str) -> u64 {
+    for p in c.passages { if p.machine == machine && p.from == from && p.to == to { return p.times } }
+    0u64
+}
+/// How many are at that in the last picture.
+pub fn Course.there(c: Course, machine: u64, is: str) -> u64 {
+    let n = 0u64
+    for t in c.trails { if t.seen == c.now && t.machine == machine && t.steps[t.steps.len() - 1u64].is == is { n += 1u64 } }
+    n
+}
+/// What somebody was at of late, the first of it first.
+pub fn Course.trail(c: Course, machine: u64, who: u64) -> Vec<Step> {
+    if c.where_is.lookup((machine, who)) is .Some(i) { [ Step { is: s.is.clone(), since: s.since } for s in c.trails[i].steps ] } else { [] }
+}
+/// What another has seen of the same machines is counted with it.
+pub fn Course.adds(mut c: Course, other: Course) {
+    for p in other.passages {
+        let known = false
+        for i in 0..c.passages.len() {
+            if c.passages[i].machine != p.machine || c.passages[i].from != p.from || c.passages[i].to != p.to { continue }
+            c.passages[i].times += p.times
+            c.passages[i].last = std.num.max<f64>(c.passages[i].last, p.last)
+            known = true
+        }
+        if !known { c.passages.push(p.clone()) }
+    }
+    for t in other.twitches { c.twitches.push(t.clone()) }
+}

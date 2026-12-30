@@ -1,0 +1,69 @@
+/// A machine as a picture: all it can be, one under the other, with how many are at each now. On the right go the ways down, on the
+/// left the ways up again; one that was just gone is bright, one nobody has ever gone is faint, and one its table does not know is orange.
+namespace life.studio
+
+priv const ROW: f32 = 30.0
+priv const SIDEWAYS: f32 = 58.0
+/// So long a way is bright after somebody went it, in seconds.
+priv const BRIGHT: f64 = 1.2
+
+/// Machine `n` of those watched, `w` wide. The state somebody is at who is looked at stands in white; pressing one chooses it.
+pub fn machine_drawn<M>(mut v: ui.View<M>, e: vein.Env, key: str, course: life.watch.Course, n: u64, clock: f64, w: f32, chosen: str, mine: str, tap: fn(str) -> M) {
+    let all = course.machines[n].states()
+    let high = ROW * all.len().to_f32()
+    let ways: Vec<(u64, u64, ui.Color, f32)> = []
+    for p in course.passages {
+        if p.machine != n { continue }
+        let (a, b) = (placed(all, p.from), placed(all, p.to))
+        let near = p.from == chosen || p.to == chosen
+        let just = 1.0 - std.num.clamp<f64>((clock - p.last) / BRIGHT, 0.0, 1.0).to_f32()
+        let ink = if !p.known { 0xfb923cu32 } else if p.times > 0u64 { 0x60a5fau32 } else { 0xffffffu32 }
+        let much: f32 = if p.times == 0u64 { 0.14 } else { 0.45 + 0.55 * just }
+        ways.push((a, b, ui.Color.from_rgb(ink, if near { std.num.max<f32>(much, 0.5) } else { much }), 1.0 + 1.5 * just + (if near { 0.7 } else { 0.0 })))
+    }
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(high) }) { mut v =>
+        v.canvas("ways", ui.Size { w, h: high }) { mut g, _t =>
+            for (a, b, ink, thick) in ways { arc(mut g, w, a, b, all.len(), ink, thick) }
+        }
+        v.col("all", ui.Box { w: .Fixed(w), h: .Fixed(high), pad: ui.Insets { left: SIDEWAYS, top: 0.0, right: SIDEWAYS, bottom: 0.0 } }) { mut v =>
+            for i in 0..all.len() {
+                let is = all[i]
+                let there = course.there(n, is)
+                v.col("state$i", ui.Box { w: .Fill, h: .Fixed(ROW), justify: .Center }) { mut v =>
+                    vein.pressable(mut v, e, "one", is, ui.Box { w: .Fill, h: .Hug }, tap(is.clone())) { mut v, press =>
+                        let bg = if is == mine { ui.Color.from_rgb(0xffffffu32, 0.30) } else if there > 0u64 { ui.Color.from_rgb(0x3b82f6u32, 0.38) } else { ui.Color.from_rgb(0xffffffu32, 0.07 + 0.1 * press) }
+                        let edge = if is == chosen { ui.Color.from_rgb(0xffffffu32, 0.8) } else { ui.Color.from_rgb(0xffffffu32, 0.0) }
+                        v.row("in", ui.Box { w: .Fill, min_h: ROW - 6.0, align: .Center, gap: 4.0, style: v.style(ui.Style { bg: .Some(bg), radius: 6.0, border: .Some(edge), border_w: 1.0, pad: ui.Insets { left: 7.0, top: 1.0, right: 7.0, bottom: 1.0 } }) }) { mut v =>
+                            v.col("words", ui.Box { w: .Fill }) { mut v => vein.text(mut v, e, "t", is, .Caption, .Primary, 1u64) }
+                            if there > 0u64 { vein.span(mut v, e, "there", "$there", .Caption, .Primary) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+priv fn placed(all: Vec<str>, one: str) -> u64 { for i in 0..all.len() { if all[i] == one { return i } }; 0u64 }
+
+/// From row `a` to row `b`: out on one side, in where the other is, with a point at its end.
+priv fn arc(mut g: ui.canvas.Ctx, w: f32, a: u64, b: u64, rows: u64, ink: ui.Color, thick: f32) {
+    let down = b > a
+    let far = (if down { b - a } else { a - b }).to_f32() / std.num.max<f32>(rows.to_f32() - 1.0, 1.0)
+    let bulge = 9.0 + (SIDEWAYS - 14.0) * std.f32.sqrt(far)
+    let (x, side) = if down { (w - SIDEWAYS + 1.0, 1.0f32) } else { (SIDEWAYS - 1.0, -1.0f32) }
+    // It leaves a little on the side it goes to and comes in on the other, so that two ways do not lie on each other.
+    let lean: f32 = if down { 5.0 } else { -5.0 }
+    let from = (a.to_f32() + 0.5) * ROW + lean
+    let to = (b.to_f32() + 0.5) * ROW - lean
+    let was = ui.canvas.Pt { x, y: from }
+    for k in 1..19u64 {
+        let t = k.to_f32() / 18.0
+        // Half a round squeezed flat: steep at both ends.
+        let angle = t * 3.14159265
+        let at = ui.canvas.Pt { x: x + side * (bulge * std.f32.sin(angle) + 3.0 * t), y: from + (to - from) * (1.0 - std.f32.cos(angle)) / 2.0 }
+        g.capsule(was, at, thick, ink)
+        was = at
+    }
+    g.capsule(was, ui.canvas.Pt { x: was.x + side * 5.0, y: was.y - 3.0 }, thick, ink)
+    g.capsule(was, ui.canvas.Pt { x: was.x + side * 5.0, y: was.y + 3.0 }, thick, ink)
+}

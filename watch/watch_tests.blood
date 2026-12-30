@@ -42,3 +42,13 @@ test "who stand in each other are named by their places, whoever is indoors is n
     let (i, k, apart) = found[0u64]
     assert i == 0u64 && k == 2u64 && apart > 0.09 && apart < 0.11
 }
+
+test "a door that is watched tells which ways it went, which never, and that it twitched" {
+    let door = life.watch.Machine { name: "A door", start: "Shut", lines: [("Shut", "Somebody comes", "Open"), ("Open", "Nobody is there", "Shut"), ("Open", "It is struck", "Broken")] }
+    assert door.states().len() == 3u64 && door.why("Open", "Broken") == "It is struck"
+    let c = life.watch.Course.new([door])
+    for (at, is) in [(0.0f64, "Shut"), (1.0, "Open"), (5.0, "Shut"), (5.1, "Open"), (9.0, "Shut"), (12.0, "Lost")] { c.sees(at, [life.watch.Being { machine: 0u64, who: 3u64, is: is.clone() }]) }
+    assert c.times(0u64, "Shut", "Open") == 2u64 && c.times(0u64, "Open", "Shut") == 2u64 && c.times(0u64, "Open", "Broken") == 0u64
+    assert c.twitches.len() == 1u64 && c.passages.any({ p => !p.known && p.to == "Lost" })
+    assert c.there(0u64, "Lost") == 1u64 && c.trail(0u64, 3u64).len() == 6u64
+}
