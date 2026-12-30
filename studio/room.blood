@@ -1,0 +1,136 @@
+/// The model room: what a game is made of, one thing at a time on a stand that turns.
+///
+/// A game gives a list of its things and draws the one that is on the stand, however it draws: `life.land`, sprites, a canvas.
+///
+///     s.room = life.studio.Room.new(things())                    // once
+///     s.room.screen(mut v, e, facts, { mut v, on, camera => ... }) // in `draw`: `on` says what is to be seen, and how
+///     s.room.goes(f.time)                                         // in `frame`
+///     s.room.on(msg)                                              // in `on`
+///     s.room.told()                                               // for `vein do state`
+namespace life.studio
+
+/// One thing of a game. `name` is what its maker calls it, and what words find it by.
+pub struct Thing {
+    pub name: str
+    /// Things of one shelf stand together, in the order given.
+    pub shelf: str
+    /// What it can be seen doing; the first when it is taken from the shelf.
+    pub acts: Vec<Act> = []
+    /// How large it is, in points of the stand: as much is shown at first.
+    pub size: f32 = 60.0
+    /// Of how many finenesses there are models of it, from near to far.
+    pub levels: u64 = 1
+    /// No two of its kind are the same: a number says which.
+    pub many: bool = false
+}
+
+pub struct Act {
+    pub name: str
+    /// How long one round of it takes, in seconds; 0 for what has no end.
+    pub secs: f32 = 0.0
+}
+
+/// What is on the stand.
+@derive(Copy)
+pub struct Shown {
+    /// By their places in the lists.
+    pub thing: u64 = 0
+    pub act: u64 = 0
+    /// How long it has been doing that, in its own time, which can be stopped, slowed and wound back.
+    pub secs: f64 = 0.0
+    /// Which one of its kind.
+    pub which: u64 = 0
+    /// Of which fineness; none for the one that is right from here.
+    pub level: Option<u64> = .None
+    /// The light, by its place among `Room.lights`.
+    pub light: u64 = 0
+}
+
+pub enum Msg {
+    Find(str), Open(str), Take(u64), Act(u64), Which(i64), Level(Option<u64>), Light(u64)
+    /// Looked at from this side, in degrees; or it goes round by itself.
+    Side(f32), Spin(bool)
+    Pause(bool), Speed(f32), To(f32), Step(f32)
+    Grid(bool)
+}
+
+/// The stand's ground, in points: what is on it stands in the middle.
+pub const WIDE: f32 = 960.0
+pub const HIGH: f32 = 480.0
+
+pub struct Room {
+    pub things: Vec<Thing> = []
+    pub shown: Shown = Shown {}
+    pub lights: Vec<str> = []
+    /// Points of the stand to a metre: with it there is a grid of metres.
+    pub metre: f32 = 0.0
+    find: str = ""
+    open: str = ""
+    time: f64 = 0.0
+    pub paused: bool = false
+    pub speed: f32 = 1.0
+    /// The side it was last asked to be seen from, how often that was asked, and how often a thing was taken.
+    side: f32 = 0.0
+    sides: u64 = 0
+    taken: u64 = 0
+    spins: bool = false
+    grid: bool = true
+}
+
+pub fn Room.new(move things: Vec<Thing>, move lights: Vec<str> = [], metre: f32 = 0.0) -> Room {
+    let open = if things.len() > 0u64 { things[0u64].shelf.clone() } else { "" }
+    Room { things, lights, metre, open }
+}
+
+pub fn Room.on(mut r: Room, msg: Msg) {
+    match msg {
+        .Find(words) => r.find = words.clone()
+        .Open(shelf) => r.open = if r.open == shelf { "" } else { shelf.clone() }
+        .Take(i) => if i < r.things.len() {
+            r.shown = Shown { thing: i, light: r.shown.light }
+            r.open = r.things[i].shelf.clone()
+            r.taken += 1u64
+        }
+        .Act(i) => { r.shown.act = i; r.shown.secs = 0.0 }
+        .Which(by) => { let to = r.shown.which.to_i64() + by; r.shown.which = if to < 0 { 0u64 } else { to.to_u64() } }
+        .Level(n) => r.shown.level = n
+        .Light(i) => r.shown.light = i
+        .Side(to) => { r.side = to; r.sides += 1u64; r.spins = false }
+        .Spin(on) => r.spins = on
+        .Pause(on) => r.paused = on
+        .Speed(to) => r.speed = to
+        .To(secs) => { r.paused = true; r.shown.secs = secs.to_f64() }
+        .Step(by) => { r.paused = true; r.shown.secs = std.num.max<f64>(r.shown.secs + by.to_f64(), 0.0) }
+        .Grid(on) => r.grid = on
+    }
+}
+
+/// Its time goes on to `time` of the engine's clock.
+pub fn Room.goes(mut r: Room, time: f64) {
+    let dt = time - r.time
+    r.time = time
+    if !r.paused && dt > 0.0 && dt < 0.25 { r.shown.secs += dt * r.speed.to_f64() }
+}
+
+pub fn Room.thing(r: Room) -> Option<Thing> { if r.shown.thing < r.things.len() { .Some(r.things[r.shown.thing].clone()) } else { .None } }
+
+/// Takes from the shelf what is called so, and has it do what is called so; `-` stands for a space. Whether there is such a thing.
+pub fn Room.take(mut r: Room, name: str, act: str = "") -> bool {
+    for i in 0..r.things.len() {
+        if plain(r.things[i].name) != plain(name) { continue }
+        r.on(.Take(i))
+        for k in 0..r.things[i].acts.len() { if plain(r.things[i].acts[k].name) == plain(act) { r.on(.Act(k)) } }
+        return true
+    }
+    false
+}
+
+priv fn plain(words: str) -> str { std.text.replace(std.text.lower(words), " ", "-") }
+
+/// What is on the stand, as JSON.
+pub fn Room.told(r: Room) -> str {
+    let .Some(t) = r.thing() else { return "{}" }
+    let act = if r.shown.act < t.acts.len() { t.acts[r.shown.act].name.clone() } else { "" }
+    let ms = (r.shown.secs * 1000.0).to_u64()
+    "{\"thing\":\"${t.name}\",\"shelf\":\"${t.shelf}\",\"act\":\"$act\",\"ms\":$ms,\"which\":${r.shown.which}}"
+}

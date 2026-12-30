@@ -1,0 +1,8 @@
+/// The parts of a studio that any game can put together for itself: a room in which its models, people and effects are looked
+/// at one by one, turned, played through and changed. A game says what there is and draws it; the rest is here. It never
+/// becomes part of a game.
+Package {
+    name: "life.studio"
+    caps: []
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "motion" }, Dep { name: "vein", allow_ffi: true }, Dep { name: "life", allow_ffi: true }]
+}

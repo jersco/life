@@ -511,6 +511,21 @@ watch.ends()
 for f in watch.faults { say("${f.who} ${f.wrong.says()} at ${f.from}") }
 ```
 
+## A room to look at models in
+
+`life.studio` is a package of its own for the tool a game is made with: shelves of everything the game has, with a search, and one
+thing at a time on a stand that turns, with metres on the ground. What it does can be stopped, slowed and wound back. A game gives a
+list and draws the one thing, with `life.land`, with sprites or on a canvas; for `life.land` there is `Stand`.
+
+```blood
+s.room = life.studio.Room.new(things, ["Noon", "Night"], 11.16)     // each thing: name, shelf, what it does, how large
+s.room.screen(mut v, e, facts, { mut v, on, camera => draw(on) })    // in `draw`; `on`: which, doing what, how far into it
+s.room.goes(f.time)                                                  // in `frame`
+s.room.take("hall.2", "half-gone")                                    // by words
+```
+
+`Shapes.listed` names all shapes a game has, and `Shapes.within` gives them as one of their files has them, or from another folder.
+
 ## Ways, ranks and turns
 
 What moves on a land is mostly one of a few things. They are small functions without a picture, which you may use anywhere:

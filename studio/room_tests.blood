@@ -1,0 +1,23 @@
+namespace life.studio
+
+priv fn room() -> Room {
+    Room.new([Thing { name: "hut", shelf: "Built" }, Thing { name: "Old smith", shelf: "People", many: true, acts: [Act { name: "Stands" }, Act { name: "Lies down", secs: 2.0 }] }])
+}
+
+test "a thing is found by its name, does what is asked, and its time is its own" {
+    let r = room()
+    r.goes(10.0)
+    assert !r.take("nobody") && r.take("old-smith", "lies-down")
+    assert r.shown.thing == 1u64 && r.shown.act == 1u64
+    r.goes(10.1)
+    assert std.f64.abs(r.shown.secs - 0.1) < 0.001
+    // Slowly, and then not at all.
+    r.on(.Speed(0.5))
+    r.goes(10.2)
+    assert std.f64.abs(r.shown.secs - 0.15) < 0.001
+    r.on(.To(1.5))
+    r.goes(10.3)
+    assert r.shown.secs == 1.5 && r.paused
+    r.on(.Which(-1))
+    assert r.shown.which == 0u64 && r.told().contains("\"act\":\"Lies down\"")
+}

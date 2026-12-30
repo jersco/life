@@ -105,6 +105,27 @@ priv fn Shapes.level(s: Shapes, i: u64, scale: f32) -> u64 {
     n
 }
 
+/// All of them, each with its file, a cut it stands for and of how many files it is.
+pub fn Shapes.listed(s: Shapes) -> Vec<(str, life.Cut, u64)> {
+    let out: Vec<(str, life.Cut, u64)> = []
+    for i in 0..s.names.len() {
+        for (key, n) in s.cuts {
+            if n != i.to_u32() { continue }
+            out.push((s.names[i].clone(), life.Cut { x: (key & 0xFFFFu32).to_u16(), y: (key >> 16u32).to_u16(), w: 1u16, h: 1u16, foot_x: 0i16, foot_y: 0i16 }, s.from[i].len() + 1u64))
+            break
+        }
+    }
+    out
+}
+
+/// The same shapes, each from another folder of `assets/`, and each only as its file `level` has it if that is said: for a tool that
+/// shows how they were, or how they look from afar.
+pub fn Shapes.within(s: Shapes, folder: str, level: Option<u64> = .None) -> Shapes {
+    let names = [ "$folder$n" for n in s.names ]
+    let from = [ if level is .Some(k) { [if i < k { std.f32.MAX } else { 0.0 } for i in 0..f.len()] } else { f.clone() } for f in s.from ]
+    Shapes { names, from, outlines: s.outlines.clone(), shader: s.shader.clone(), cut: s.cut.clone(), source: s.source.clone(), blocks: s.blocks.clone(), leaves: s.leaves.clone(), liquids: s.liquids.clone(), low: s.low.clone(), cuts: s.cuts.clone(), ..s }
+}
+
 /// The cut is the cloth of the shape given before it; or it is its lit windows.
 pub fn Shapes.cloth(mut s: Shapes, cut: life.Cut) { s.cuts.push((life.key_of(cut), CLOTH)) }
 pub fn Shapes.windows(mut s: Shapes, cut: life.Cut) { s.cuts.push((life.key_of(cut), WINDOWS)) }

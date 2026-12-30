@@ -1,0 +1,37 @@
+/// The stand of a game that draws its world with `life.land`: a piece of its ground, and on it the one thing that is looked at.
+namespace life.studio
+
+/// Keep it in your state. `packed` are the game's own shapes and crowds (`life.Packed.new`).
+pub struct Stand {
+    pub sheet: life.Sheet
+    pub packed: life.Packed
+    pub models: Vec<life.Model> = []
+    ground: life.Mesh
+}
+
+/// What stands on it: shapes and people as the game puts them in a world, and figures.
+pub struct Set {
+    pub world: life.World = life.World { wide: WIDE, high: HIGH }
+    pub figures: Vec<life.Figure> = []
+}
+
+/// `ground` is a mesh of yours with its pictures and the paint 0, which is laid all over the stand.
+pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: Vec<life.Model>, move ground: life.Mesh, repeat: f32 = 128.0) -> Stand {
+    let points: Vec<life.Point> = []
+    let triangles: Vec<u16> = []
+    let ink = ui.Color { r: 1.0, g: 0.5, b: 0.0, a: 1.0 }
+    for j in 0..=10u16 { for i in 0..=20u16 {
+        let (x, y) = (i.to_f32() * WIDE / 20.0, j.to_f32() * HIGH / 10.0)
+        points.push(life.Point { x, y, u: x / repeat, v: y * life.DEEP / repeat, color: ink })
+        if i < 20u16 && j < 10u16 { let a = j * 21u16 + i; for n in [a, a + 1u16, a + 21u16, a + 21u16, a + 1u16, a + 22u16] { triangles.push(n) } }
+    } }
+    let on = life.Mesh { wide: WIDE, high: HIGH, ..ground }
+    on.put(1u32, [life.Patch { points, triangles }])
+    Stand { sheet, packed, models, ground: on }
+}
+
+/// Draws it. `put` adds the records of a person, as `life.land_with` wants it.
+pub fn Stand.land<Msg>(s: Stand, mut v: ui.View<Msg>, camera: ui.Zoom, move on: Set, move show: life.Show, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
+    let bare = life.World { wide: WIDE, high: HIGH }
+    let _ = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, ..show }, s.models, put)
+}
