@@ -151,6 +151,27 @@ pub fn straightened(way: Vec<(f32, f32)>, off: f32 = 0.55) -> Vec<(f32, f32)> {
     out
 }
 
+/// The same way with every one of its places, each moved onto the line it lies along: whoever knows when each square is
+/// passed still does, and goes straight.
+pub fn drawn_straight(way: Vec<(f32, f32)>, off: f32 = 0.55) -> Vec<(f32, f32)> {
+    let out = way.clone()
+    let turns = life.straightened(way, off)
+    let here = 0u64
+    for t in 1..turns.len() {
+        let next = here + 1u64
+        while next + 1u64 < way.len() && way[next] != turns[t] { next += 1u64 }
+        let (a, b) = (way[here], way[next])
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+        let long = std.num.max<f32>(dx * dx + dy * dy, 0.000001)
+        for k in (here + 1u64)..next {
+            let on = ((way[k].0 - a.0) * dx + (way[k].1 - a.1) * dy) / long
+            out[k] = (a.0 + dx * on, a.1 + dy * on)
+        }
+        here = next
+    }
+    out
+}
+
 priv fn on_line(way: Vec<(f32, f32)>, from: u64, to: u64, off: f32) -> bool {
     let (a, b) = (way[from], way[to])
     let (dx, dy) = (b.0 - a.0, b.1 - a.1)

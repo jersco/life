@@ -1,0 +1,186 @@
+/// The words of a desk, once: the table a game fills in. The command line, its help and the MCP server are all read from it,
+/// so a word is written once and is the same by every door.
+namespace life.studio.desk
+
+/// What one argument of a word takes.
+@derive(Copy, Eq)
+pub enum Takes {
+    /// Text, one word.
+    Text
+    /// A whole or a broken number.
+    Number
+    /// There or not; given by its name, or as `--name`.
+    Flag
+    /// Several words, one after the other.
+    Words
+}
+
+/// One argument of a word: its name in the help and in a call, and what it takes.
+pub struct Arg {
+    pub name: str
+    pub about: str
+    pub takes: Takes = .Text
+    /// Given without a name, in the table's order.
+    pub bare: bool = false
+    pub needed: bool = false
+}
+
+/// What a word answers: its words, its pictures as PNG bytes, and whether it failed.
+pub struct Outcome {
+    pub words: str = ""
+    pub pictures: Vec<Vec<u8>> = []
+    pub failed: bool = false
+}
+
+/// One word of the table: its name, what it does, and what it takes. The doing of it is the game's, given to `by_words` as a
+/// closure in `main`: a stored function value can hold no service, so the doing cannot live in the table itself.
+pub struct Word {
+    pub name: str
+    pub about: str
+    pub args: Vec<Arg>
+}
+
+/// The word of that name, if there is one.
+pub fn word_named(words: Vec<Word>, name: str) -> Option<Word> {
+    for w in words { if w.name == name { return .Some(w.clone()) } }
+    .None
+}
+
+/// The names of a word's arguments, by commas.
+fn arg_names(w: Word) -> str { std.text.join(w.args.map { a => a.name.clone() }, ", ") }
+
+/// One argument of the word called `name`, if there is one.
+fn arg_named(w: Word, name: str) -> Option<Arg> {
+    for a in w.args { if a.name == name { return .Some(a.clone()) } }
+    .None
+}
+
+/// How a word is called, in one line.
+fn usage(w: Word) -> str {
+    let out = w.name.clone()
+    for a in w.args {
+        let part = if a.takes == .Flag {
+            if a.bare { a.name.clone() } else { "--${a.name}" }
+        } else if a.bare {
+            if a.takes == .Words { "<${a.name}...>" } else { "<${a.name}>" }
+        } else if a.takes == .Words { "--${a.name} <value...>" } else { "--${a.name} <value>" }
+        out.push(if a.needed { " $part" } else { " [$part]" })
+    }
+    out
+}
+
+/// The help of one word: how it is called, and what each argument is.
+pub fn help_word(w: Word) -> str {
+    let out = "${usage(w)}\n    ${w.about}\n"
+    for a in w.args {
+        let kind = match a.takes {
+            .Text => "text"
+            .Number => "a number"
+            .Flag => "there or not"
+            .Words => "words, several"
+        }
+        let bare = if a.bare && a.takes != .Flag { ", given without a name" } else { "" }
+        out.push("    ${a.name} ($kind$bare): ${a.about}\n")
+    }
+    out
+}
+
+/// The help of the whole table.
+pub fn help(words: Vec<Word>) -> str {
+    let out = "Every word of the desk. With no word the desk lends the window the numbers of the source.\n"
+    for w in words { out.push("\n${help_word(w)}") }
+    out.push("\nhelp [WORD]   this help, or the help of one word\n")
+    out
+}
+
+/// The words as a command line writes them, read against the table: bare words in their place, a flag by its name (or `--name`),
+/// a named argument as `--name value` or as `name value`. Answers the words in that same form, or why not.
+pub fn parse(w: Word, args: Vec<str>) -> (Vec<str>, str) {
+    let out: Vec<str> = []
+    let filled: Vec<u64> = [] // by the argument's place: how often it was given
+    for a in w.args { filled.push(0u64) }
+    let slot = 0u64 // the next bare argument that takes a word; flags are skipped over
+    let i = 0u64
+    while i < args.len() {
+        let token = args[i].clone()
+        i += 1u64
+        if token.starts_with("--") {
+            let body = token[2u64..token.len()].clone()
+            let (name, value, has_value) = if body.contains("=") {
+                let at = body.find("=") ?? 0u64
+                (body[0u64..at].clone(), body[at + 1u64..body.len()].clone(), true)
+            } else { (body, "", false) }
+            let .Some(a) = arg_named(w.clone(), name.clone()) else { return ([], "${w.name} takes no \"--$name\". It takes: ${arg_names(w.clone())}.") }
+            let at = place_of(w.clone(), a.name.clone())
+            if a.takes == .Flag { filled[at] += 1u64; out.push(a.name.clone()); continue }
+            let value = if has_value { value } else if i < args.len() { let v = args[i].clone(); i += 1u64; v } else { return ([], "${w.name} needs a value after --$name: ${a.about}.") }
+            filled[at] += 1u64
+            if a.takes == .Words { out.push(value) } else { out.push("--${a.name}"); out.push(value) }
+            continue
+        }
+        let named_arg = arg_named(w.clone(), token.clone())
+        if named_arg is .Some(a) {
+            if a.takes == .Flag && a.bare { filled[place_of(w.clone(), a.name.clone())] += 1u64; out.push(token.clone()); continue }
+            if !a.bare && a.takes != .Flag {
+                if i >= args.len() { return ([], "${w.name} needs a value after ${a.name}: ${a.about}.") }
+                filled[place_of(w.clone(), a.name.clone())] += 1u64
+                out.push("--${a.name}")
+                out.push(args[i].clone())
+                i += 1u64
+                continue
+            }
+        }
+        // A bare word: into the next bare argument that takes one.
+        while slot < w.args.len() && (!w.args[slot].bare || w.args[slot].takes == .Flag || filled[slot] > 0u64 && w.args[slot].takes != .Words) { slot += 1u64 }
+        if slot >= w.args.len() { return ([], "${w.name} takes no more words. It takes: ${arg_names(w.clone())}.") }
+        filled[slot] += 1u64
+        out.push(token.clone())
+        if w.args[slot].takes != .Words { slot += 1u64 }
+    }
+    for a in w.args {
+        if a.needed && filled[place_of(w.clone(), a.name.clone())] == 0u64 { return ([], "${w.name} needs ${a.name}: ${a.about}.") }
+    }
+    (out, "")
+}
+
+/// Where the argument of that name stands in the table.
+fn place_of(w: Word, name: str) -> u64 {
+    for k in 0..w.args.len() { if w.args[k].name == name { return k } }
+    0u64
+}
+
+/// Runs the desk by its words: no word lends the window; `help` says the words; an unknown word says so and says the help;
+/// `mcp` serves the words over MCP; every other word is done by `run`, the game's doing, with the word's name and its arguments
+/// as the command line takes them. Answers the exit status. Inline, so that `run` is called with the services `main` provides.
+@inline(always)
+pub fn by_words(words: Vec<Word>, d: Desk, args: Vec<str>, run: |str, Vec<str>| -> Outcome) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
+    if args.len() == 0u64 {
+        let code = try { lends(d)?; 0u8 } catch { std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("The desk cannot go on, $path: ${kind.message()}"); 1u8 } }
+        return code
+    }
+    if args[0u64] == "help" {
+        if args.len() > 1u64 {
+            let .Some(w) = word_named(words.clone(), args[1u64].clone()) else { std.sys.Stdio.eprintln("There is no word \"${args[1u64]}\".\n\n${help(words.clone())}"); return 1u8 }
+            std.sys.Stdio.write_out(help_word(w)) ?? ()
+            return 0u8
+        }
+        std.sys.Stdio.write_out(help(words.clone())) ?? ()
+        return 0u8
+    }
+    let .Some(w) = word_named(words.clone(), args[0u64].clone()) else {
+        std.sys.Stdio.eprintln("There is no word \"${args[0u64]}\".\n\n${help(words.clone())}")
+        return 1u8
+    }
+    let (given, wrong) = parse(w.clone(), args[1u64..args.len()].to_vec())
+    if wrong != "" { std.sys.Stdio.eprintln("$wrong\n\n${help_word(w.clone())}"); return 1u8 }
+    if w.name == "mcp" { serve_mcp(words.clone(), d.clone()); return 0u8 }
+    let out = run(w.name.clone(), given)
+    if out.failed {
+        if out.words != "" { std.sys.Stdio.eprintln(out.words) }
+        return 1u8
+    }
+    if out.words != "" { std.sys.Stdio.write_out(out.words) ?? () }
+    for p in out.pictures { std.sys.Stdio.write_out(p) ?? () }
+    0u8
+}
+

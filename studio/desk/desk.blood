@@ -9,6 +9,8 @@ pub struct Desk {
     /// Folders whose source has numbers to try.
     pub numbers: Vec<str> = []
     pub maker: Option<Maker> = .None
+    /// The desk program the MCP server builds afresh for each call, by its entry name, such as "realm.studio.desk.main".
+    pub program: str = ""
 }
 
 /// How often the source is looked at, in thousandths of a second.

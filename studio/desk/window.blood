@@ -1,0 +1,76 @@
+/// The one window a studio has: whoever is looking through it holds a lock file with their pid and the time, and the next
+/// looker waits for them. A lock left by one who is dead, or older than a minute, is taken over.
+namespace life.studio.desk
+
+/// Where the lock file lies, under the game's folder.
+priv const WINDOW_FILE: str = "build/studio/window.lock"
+/// How long a lock may stand before it is taken over for stale, in seconds.
+priv const WINDOW_STALE: u64 = 60u64
+/// How long to wait for the window before saying who has it, in thousandths of a second.
+priv const WINDOW_WAITED: u64 = 30000u64
+
+/// The folder, with every folder above it.
+pub fn makes_folder(path: str) needs { std.sys.Fs } {
+    let made = ""
+    for part in std.text.split(path, "/") {
+        made = if made == "" { part.clone() } else { "$made/$part" }
+        std.sys.Fs.create_dir(made) ?? ()
+    }
+}
+
+/// The pid and the second in the lock file at `path`, or zeroes where there is none, or it cannot be read.
+fn lock_holder(path: str) -> (u64, u64) needs { std.sys.Fs } {
+    let words = std.text.split(std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? []), " ")
+    let nums: Vec<u64> = []
+    for w in words { if w.trim() != "" { nums.push((try std.num.parse_u64(w.trim())).ok() ?? 0u64) } }
+    if nums.len() < 2u64 { return (0u64, 0u64) }
+    (nums[0u64], nums[1u64])
+}
+
+/// Whether a process of that pid is there.
+priv fn pid_alive(pid: u64) -> bool needs { std.sys.Process } {
+    let c = std.sys.command("/bin/kill")
+    std.sys.arg(mut c, "-0")
+    std.sys.arg(mut c, "$pid")
+    let ok = try { std.sys.Process.run_status(c)?.status is .Code(0) } catch { std.sys.IoError { .. } => false }
+    ok
+}
+
+/// The second of the wall clock now.
+priv fn now_seconds() -> u64 needs { std.sys.Clock } {
+    let ns = std.time.wall_ns()
+    if ns <= 0 { 0u64 } else { (ns / 1000000000).to_u64() }
+}
+
+/// Holds the one window for whoever is looking through it now: "" while held, or who holds it after waiting thirty seconds.
+/// Whoever holds it lets go with `lets_go_window`.
+pub fn holds_window(root: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let path = "$root/$WINDOW_FILE"
+    makes_folder("$root/build/studio")
+    let mine = std.sys.Process.pid().to_u64()
+    let waited = 0u64
+    while true {
+        let (pid, held_since) = lock_holder(path)
+        let now = now_seconds()
+        if pid == mine { return "" }
+        let age = now.saturating_sub(held_since)
+        if pid != 0u64 && age <= WINDOW_STALE && pid_alive(pid) {
+            if waited >= WINDOW_WAITED { return "The studio window is held by pid $pid, for $age s; waited 30 s for it and gave up. Try again when it is free." }
+            std.time.sleep(std.time.millis(200))
+            waited += 200u64
+            continue
+        }
+        let wrote = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("$mine $now\n"))?; true } catch { std.sys.IoError { .. } => false }
+        if !wrote { return "The window lock, $WINDOW_FILE, could not be written." }
+        // Two may find it free in the same moment: whoever wrote last has it, and the other waits on.
+        std.time.sleep(std.time.millis(30))
+        if lock_holder(path).0 == mine { return "" }
+    }
+    ""
+}
+
+/// Lets the window go, where this process holds it.
+pub fn lets_go_window(root: str) needs { std.sys.Fs, std.sys.Process } {
+    let (pid, _) = lock_holder("$root/$WINDOW_FILE")
+    if pid == std.sys.Process.pid().to_u64() { std.sys.Fs.remove("$root/$WINDOW_FILE") ?? () }
+}
