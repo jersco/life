@@ -25,10 +25,10 @@ pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: 
     let points: Vec<life.Point> = []
     let triangles: Vec<u16> = []
     let ink = ui.Color { r: 1.0, g: 0.5, b: 0.0, a: 1.0 }
-    for j in 0..=15u16 { for i in 0..=30u16 {
-        let (x, y) = (i.to_f32() * WIDE / 30.0, j.to_f32() * HIGH / 15.0)
+    for j in 0..=32u16 { for i in 0..=48u16 {
+        let (x, y) = (i.to_f32() * WIDE / 48.0, j.to_f32() * HIGH / 32.0)
         points.push(life.Point { x, y, u: x / repeat, v: y * life.DEEP / repeat, color: ink })
-        if i < 30u16 && j < 15u16 { let a = j * 31u16 + i; for n in [a, a + 1u16, a + 31u16, a + 31u16, a + 1u16, a + 32u16] { triangles.push(n) } }
+        if i < 48u16 && j < 32u16 { let a = j * 49u16 + i; for n in [a, a + 1u16, a + 49u16, a + 49u16, a + 1u16, a + 50u16] { triangles.push(n) } }
     } }
     let on = life.Mesh { wide: WIDE, high: HIGH, ..ground }
     on.put(1u32, [life.Patch { points, triangles }])
@@ -71,13 +71,14 @@ priv fn kept_of(files: Vec<File>, name: str) -> ui.Kept {
 }
 
 /// Draws it. `put` adds the records of a person, as `life.land_with` wants it.
-pub fn Stand.land<Msg>(s: Stand, mut v: ui.View<Msg>, camera: ui.Zoom, move on: Set, move show: life.Show, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
+pub fn Stand.land(s: Stand, mut v: ui.View<Msg>, camera: ui.Zoom, move on: Set, move show: life.Show, put: |mut Vec<Vec<u8>>, life.Sprite, f32|) {
     let bare = life.World { wide: WIDE, high: HIGH }
     let (many, there) = (s.crowds, on.changed)
-    let _ = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, ..show }, s.models, { mut piles, who, scale =>
+    let seen = life.land_with(mut v, "land", ui.Box.fill(), s.ground, s.sheet, bare, s.packed, camera, life.Show { layers: [life.Layer { sheet: s.sheet.clone(), world: on.world }], figures: on.figures, ..show }, s.models, { mut piles, who, scale =>
         let own: Vec<Vec<u8>> = [ [] for _ in 0..many ]
         put(mut own, who, scale)
         let from = if there is .Some((x, y)) && who.x == x && who.y == y { many } else { 0u64 }
         for k in 0..many { piles[from + k].append_copy(own[k]) }
     })
+    if seen.tap is .Some(t) { v.answer(.At(t.x, t.y, t.turn)) }
 }

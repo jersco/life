@@ -23,3 +23,22 @@ test "a thing is found by its name, does what is asked, and its time is its own"
     r.faults = [Fault { says: "Left hand jerks", at: 0.5 }]
     assert r.told().contains("Left hand jerks")
 }
+
+test "a whole shelf stands in rows, nothing on another, and whoever is tapped is taken" {
+    let things: Vec<Thing> = [ Thing { name: "hut $k", shelf: if k < 30u64 { "Built" } else { "Grown" }, size: 30.0 + k.to_f32() * 3.0 } for k in 0..34u64 ]
+    let r = Room.new(things)
+    let _ = r.take("hut-3")
+    let _ = r.on(.Together(true))
+    let (all, wide, deep) = r.rows()
+    assert all.len() == 30u64 && wide <= WIDE && deep <= HIGH
+    for a in all { for b in all {
+        assert a.thing == b.thing || std.f32.abs(a.x - b.x) >= (a.size + b.size) * 0.5 || std.f32.abs(a.y - b.y) >= std.num.max<f32>(a.size, b.size) * 0.4
+    } }
+    // On its body, which is above its foot on the screen.
+    for turn in [0.0f32, 90.0, 215.0] {
+        let _ = r.on(.Together(true))
+        let (up_x, up_y) = life.Round.of(turn).back(0.0, -0.3 * all[17u64].size)
+        let _ = r.on(.At(all[17u64].x + up_x, all[17u64].y + up_y, turn))
+        assert r.shown.thing == all[17u64].thing && !r.together
+    }
+}

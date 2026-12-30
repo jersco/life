@@ -3,7 +3,7 @@
 /// A game gives a list of its things and draws the one that is on the stand, however it draws: `life.land`, sprites, a canvas.
 ///
 ///     s.room = life.studio.Room.new(things())                    // once
-///     s.room.screen(mut v, e, facts, { mut v, on, camera => ... }) // in `draw`: `on` says what is to be seen, and how
+///     s.room.screen(mut v, e, facts, { mut v, all, camera => ... }) // in `draw`: `all` says what is to be seen, where, and how
 ///     s.room.goes(f.time)                                         // in `frame`
 ///     s.room.on(msg)                                              // in `on`
 ///     s.room.told()                                               // for `vein do state`
@@ -30,7 +30,7 @@ pub struct Act {
     pub secs: f32 = 0.0
 }
 
-/// What is on the stand.
+/// Something that is on the stand: the thing that is looked at, or the whole of its shelf.
 @derive(Copy)
 pub struct Shown {
     /// By their places in the lists.
@@ -44,23 +44,53 @@ pub struct Shown {
     pub level: Option<u64> = .None
     /// The light, by its place among `Room.lights`.
     pub light: u64 = 0
-    /// Its `Thing.size`, and which of the two it is while it is another than the game has.
-    pub size: f32 = 60.0
-    pub seen: Seen = .After
+    /// Where on the ground, and whether it is to be the one that was made anew.
+    pub x: f32 = 1200.0, pub y: f32 = 800.0
+    pub changed: bool = false
 }
 
 /// A thing that was changed: as it is now, as the game has it, or one beside the other.
 @derive(Copy, Eq)
 pub enum Seen { Before, After, Both }
 
-/// Where it is to stand on the ground, and whether it is the changed one that stands there: one place, or two beside each other on the
-/// screen.
-pub fn Shown.places(on: Shown, camera: ui.Zoom) -> Vec<(f32, f32, bool)> {
-    let (x, y) = (WIDE / 2.0, HIGH / 2.0)
-    if on.seen != .Both { return [(x, y, on.seen == .After)] }
-    let (a, b) = life.Round.of(camera.turn.x).back(on.size * 0.55, 0.0)
-    [(x - a, y - b, false), (x + a, y + b, true)]
+/// All that is to be seen: one, a thing and what was made of it beside each other on the screen, or a shelf in rows.
+fn Room.stands(r: Room, camera: ui.Zoom) -> Vec<Shown> {
+    let one = r.shown
+    let .Some(t) = r.thing() else { return [] }
+    if r.together { return [ Shown { thing: p.thing, x: p.x, y: p.y, secs: one.secs, light: one.light } for p in r.rows().0 ] }
+    let other = r.made is .Some(m) && m.other
+    if !other || r.seen != .Both { return [Shown { changed: other && r.seen == .After, ..one }] }
+    let (a, b) = life.Round.of(camera.turn.x).back(t.size * 0.55, 0.0)
+    [Shown { x: one.x - a, y: one.y - b, ..one }, Shown { x: one.x + a, y: one.y + b, changed: true, ..one }]
 }
+
+/// Where each thing of a shelf stands when all of it is seen.
+@derive(Copy)
+struct Placed { thing: u64, x: f32, y: f32, size: f32 }
+/// Rows from the back to the front, and how wide they are and how deep together.
+fn Room.rows(r: Room) -> (Vec<Placed>, f32, f32) {
+    let out: Vec<Placed> = []
+    let .Some(it) = r.thing() else { return (out, 0.0f32, 0.0f32) }
+    let (all, most) = (0.0f32, 0.0f32)
+    for t in r.things { if t.shelf == it.shelf { all += t.size * t.size * ACROSS * DOWN; most = std.num.max<f32>(most, t.size * ACROSS) } }
+    // As wide as the window shows of so much ground.
+    let wide = std.num.clamp<f32>(std.f32.sqrt(all * 1.9), most, WIDE - 40.0)
+    let (x, y, deep) = (0.0f32, 0.0f32, 0.0f32)
+    for i in 0..r.things.len() {
+        let t = r.things[i]
+        if t.shelf != it.shelf { continue }
+        if x > 0.0 && x + t.size * ACROSS > wide { y += deep; x = 0.0; deep = 0.0 }
+        deep = std.num.max<f32>(deep, t.size * DOWN)
+        out.push(Placed { thing: i, x: x + t.size * ACROSS / 2.0, y: y + t.size * DOWN / 2.0, size: t.size })
+        x += t.size * ACROSS
+    }
+    y += deep
+    for k in 0..out.len() { out[k].x += (WIDE - wide) / 2.0; out[k].y += (HIGH - y) / 2.0 }
+    (out, wide, y)
+}
+/// How much ground a thing has to itself, in its own size.
+priv const ACROSS: f32 = 1.05
+priv const DOWN: f32 = 0.95
 
 pub enum Msg {
     Find(str), Open(str), Take(u64), Act(u64), Which(i64), Level(Option<u64>), Light(u64)
@@ -69,13 +99,15 @@ pub enum Msg {
     Pause(bool), Speed(f32), To(f32), Step(f32)
     Grid(bool)
     Seen(Seen)
+    /// All of its shelf beside it, or it alone; and a place on the ground was tapped, that was turned so far.
+    Together(bool), At(f32, f32, f32)
     /// What was made of it goes into the game.
     Keep
 }
 
 /// The stand's ground, in points: what is on it stands in the middle.
-pub const WIDE: f32 = 1440.0
-pub const HIGH: f32 = 720.0
+pub const WIDE: f32 = 2400.0
+pub const HIGH: f32 = 1600.0
 
 pub struct Room {
     pub things: Vec<Thing> = []
@@ -94,6 +126,9 @@ pub struct Room {
     taken: u64 = 0
     spins: bool = false
     grid: bool = true
+    together: bool = false
+    /// Which of the two is seen while the desk made another than the game has.
+    seen: Seen = .After
     /// What the desk made of the thing on the stand, and its files as they come in; and what it said last.
     pub made: Option<Made> = .None
     coming: Vec<File> = []
@@ -117,7 +152,9 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
         .Find(words) => r.find = words.clone()
         .Open(shelf) => r.open = if r.open == shelf { "" } else { shelf.clone() }
         .Take(i) => if i < r.things.len() {
-            r.shown = Shown { thing: i, light: r.shown.light, size: r.things[i].size }
+            r.shown = Shown { thing: i, light: r.shown.light }
+            r.together = false
+            r.seen = .After
             r.made = .None
             r.said = ""
             r.coming = []
@@ -138,12 +175,28 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
         .Grid(on) => r.grid = on
         .Seen(to) => {
             // Two need more room than one.
-            if to != r.shown.seen && (to == .Both || r.shown.seen == .Both) { r.taken += 1u64 }
-            r.shown.seen = to
+            if to != r.seen && (to == .Both || r.seen == .Both) { r.taken += 1u64 }
+            r.seen = to
         }
+        .Together(on) => { r.together = on; r.taken += 1u64 }
+        .At(x, y, turn) => if r.together && r.under(x, y, turn) is .Some(i) { return r.on(.Take(i)) }
         .Keep => return if r.thing() is .Some(t) { .Some(.Keep(t.name.clone())) } else { .None }
     }
     .None
+}
+
+/// Whose place it is, or who stands before it as it is seen.
+priv fn Room.under(r: Room, x: f32, y: f32, turn: f32) -> Option<u64> {
+    let round = life.Round.of(turn)
+    let (best, near): (Option<u64>, f32) = (.None, 1.0e9)
+    for p in r.rows().0 {
+        // How far the tap is from its foot on the screen: up is behind it.
+        let (dx, dy) = round.on(x - p.x, y - p.y)
+        if std.f32.abs(dx) > p.size * 0.52 || dy > p.size * 0.30 || dy < 0.0 - p.size { continue }
+        let far = std.f32.abs(dx) + std.f32.abs(dy + p.size * 0.25)
+        if far < near { near = far; best = .Some(p.thing) }
+    }
+    best
 }
 
 /// What the desk is to look after: ask it when the line to it opens, and when the room does.

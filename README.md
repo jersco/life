@@ -518,12 +518,12 @@ round that does not close. In a model room, `room.faults` shows them beside the 
 ## A room to look at models in
 
 `life.studio` is a package of its own for the tool a game is made with: shelves of everything the game has, with a search, and one
-thing at a time on a stand that turns, with metres on the ground. What it does can be stopped, slowed and wound back. A game gives a
-list and draws the one thing, with `life.land`, with sprites or on a canvas; for `life.land` there is `Stand`.
+thing at a time on a stand that turns, with metres on the ground, or the whole of a shelf beside each other. What it does can be stopped, slowed and wound back. A game gives a
+list and draws what is on the stand, with `life.land`, with sprites or on a canvas; for `life.land` there is `Stand`.
 
 ```blood
 s.room = life.studio.Room.new(things, ["Noon", "Night"], 11.16)     // each thing: name, shelf, what it does, how large
-s.room.screen(mut v, e, facts, { mut v, on, camera => draw(on) })    // in `draw`; `on`: which, doing what, how far into it
+s.room.screen(mut v, e, facts, { mut v, all, camera => draw(all) })  // in `draw`; each of `all`: which, where, doing what, how far into it
 s.room.goes(f.time)                                                  // in `frame`
 s.room.take("hall.2", "half-gone")                                    // by words
 ```

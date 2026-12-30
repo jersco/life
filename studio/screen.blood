@@ -5,6 +5,8 @@ const SIDE: f32 = 208.0
 const RIGHT: f32 = 316.0
 /// The stand reaches this much below the window, so that what stands in its middle has the room over it.
 priv const LOW: f32 = 1.30
+/// How far off it may be looked at.
+priv const LEAST: f32 = 0.5
 
 /// One side of a studio's window.
 pub fn plate<M>(mut v: ui.View<M>, key: str, wide: f32, body: |mut ui.View<M>| -> ()) {
@@ -25,17 +27,17 @@ pub fn line_key<M>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, end: st
 
 /// The whole of it. `facts` are what the game knows of the thing, a word and a value each; `stand` draws it in the middle of a
 /// ground of `WIDE` by `HIGH` points under the camera, turned as that says.
-pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Shown, ui.Zoom| -> ()) {
+pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Vec<Shown>, ui.Zoom| -> ()) {
     v.row("room", ui.Box.fill()) { mut v =>
         r.shelves(mut v, e)
         let size = ui.Size { w: std.num.max<f32>(v.width() - SIDE - RIGHT, 320.0), h: v.height() }
         v.stack("middle", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             let was = v.open_room(ui.Size { h: size.h * LOW, ..size })
             v.stack("stand", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h * LOW) }) { mut v =>
-                let camera = life.eye(mut v, 24.0, 0.8, WIDE, HIGH, .Some((WIDE / 2.0, HIGH / 2.0)), .Box, false)
+                let camera = life.eye(mut v, 24.0, LEAST, WIDE, HIGH, .Some((WIDE / 2.0, HIGH / 2.0)), .Box, false)
                 r.aims(mut v, camera, size)
-                stand(mut v, r.shown, camera)
-                if r.grid && r.metre > 0.0 { r.metres(mut v, camera, size) }
+                stand(mut v, r.stands(camera), camera)
+                if r.together { r.names(mut v, e, camera, size) } else if r.grid && r.metre > 0.0 { r.metres(mut v, camera, size) }
                 // Its time goes on, and with it what is drawn.
                 v.keep_drawing()
             }
@@ -51,11 +53,14 @@ priv fn Room.aims(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) 
     let kept = v.kept("aimed", 2u64)
     let (sides, taken) = (r.sides.to_f32() + 1.0, r.taken.to_f32() + 1.0)
     if kept[1u64] != taken && r.shown.thing < r.things.len() {
-        let scale = std.num.clamp<f32>(size.h * (if r.shown.seen == .Both { 0.44f32 } else { 0.62 }) / std.num.max<f32>(r.things[r.shown.thing].size, 1.0), 0.8, 24.0)
+        let (_, wide, deep) = r.rows()
+        let fits = if r.together { std.num.min<f32>(size.w / std.num.max<f32>(wide, 1.0), size.h * 0.80 / std.num.max<f32>(deep, 1.0)) * 0.96 } else { size.h * (if r.seen == .Both { 0.44f32 } else { 0.62 }) / std.num.max<f32>(r.things[r.shown.thing].size, 1.0) }
+        let scale = std.num.clamp<f32>(fits, LEAST, 24.0)
         let token = if kept[1u64] == 0.0 { motion.INSTANT } else { motion.SETTLE }
         v.slide_to(camera.scale, scale, token)
         v.slide_to(camera.x, 0.0, token)
-        v.slide_to(camera.y, 0.0, token)
+        // The middle of the stand is low in the window; rows need all of it.
+        v.slide_to(camera.y, if r.together { 0.0 - 0.11 * size.h * life.DEEP } else { 0.0 }, token)
         kept[1u64] = taken
     }
     if kept[0u64] != sides {
@@ -72,6 +77,20 @@ priv fn Room.aims(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) 
 @derive(Copy)
 priv struct Lies { round: life.Round, x: f32, y: f32, k: f32 }
 priv fn Lies.at(l: Lies, x: f32, y: f32) -> ui.canvas.Pt { let (a, b) = l.round.on(x * l.k, y * l.k / life.DEEP); ui.canvas.Pt { x: l.x + a, y: l.y + b } }
+
+/// What each thing of a shelf is called, under it; pressed, it is taken.
+priv fn Room.names(r: Room, mut v: ui.View<Msg>, e: vein.Env, camera: ui.Zoom, size: ui.Size) {
+    let (round, k) = (life.Round.of(camera.turn.x), camera.scale.x)
+    for p in r.rows().0 {
+        let (x, y) = round.on((p.x - WIDE / 2.0) * k + camera.x.x, (p.y + p.size * 0.16 - HIGH / 2.0) * k + camera.y.x / life.DEEP)
+        let wide = std.num.max<f32>(p.size * ACROSS * k, 40.0)
+        let (left, top) = (size.w / 2.0 + x - wide / 2.0, size.h * LOW / 2.0 + y)
+        if left + wide < 0.0 || left > size.w || top < 0.0 || top > size.h * LOW { continue }
+        v.row("name${p.thing}", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col("in", ui.Box { w: .Fixed(wide), align: .Center }) { mut v => vein.span(mut v, e, "t", r.things[p.thing].name, .Caption, if p.thing == r.shown.thing { .Orange } else { .Primary }) }
+        }
+    }
+}
 
 /// Metres on the ground, and up behind the thing.
 priv fn Room.metres(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) {
@@ -93,7 +112,7 @@ priv fn Room.metres(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size
         }
         // How high: at the corner that is left on the screen.
         let foot = on.at(0.0 - far * round.c, far * round.s)
-        if r.shown.seen == .Both { foot.x -= r.shown.size * 0.55 * camera.scale.x }
+        if r.seen == .Both { foot.x -= r.things[r.shown.thing].size * 0.55 * camera.scale.x }
         for i in 0..many * 2 {
             let ink = ui.Color.from_rgb(if i % 2 == 0 { 0xffffffu32 } else { 0x60a5fau32 }, 0.7)
             let (a, b) = (i.to_f32() * k * step * UP, (i + 1).to_f32() * k * step * UP)
@@ -123,7 +142,7 @@ priv fn Room.shelves(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
                         for o in r.things { if o.shelf == t.shelf { many += 1u64 } }
                         line_key(mut v, e, "shelf$i", t.shelf, "$many", false, .Open(t.shelf.clone()))
                     }
-                    if r.open == t.shelf { line_key(mut v, e, "thing$i", t.name, "", i == r.shown.thing, .Take(i), .Secondary, 10.0) }
+                    if r.open == t.shelf { line_key(mut v, e, "thing$i", t.name, "", i == r.shown.thing && !r.together, .Take(i), .Secondary, 10.0) }
                 }
             }
         }
@@ -136,7 +155,7 @@ priv fn small(style: vein.ButtonStyle = .Bordered) -> vein.ButtonSpec { vein.But
 priv fn Room.sides_row(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
     v.col("under", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.all(12.0) }) { mut v =>
         v.spacer("space", .Fill, .Fill)
-        if r.shown.seen == .Both {
+        if r.seen == .Both && !r.together {
             v.row("which", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0 } }) { mut v =>
                 for (key, name) in [("was", "Before"), ("now", "After")] { v.col(key, ui.Box { w: .Fill, align: .Center }) { mut v => vein.span(mut v, e, "t", name, .Headline, .Primary) } }
             }
@@ -144,8 +163,9 @@ priv fn Room.sides_row(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
         v.row("sides", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { mut v =>
             let sides: [(str, f32); 4] = [("Front", 0.0), ("3/4", 45.0), ("Side", 90.0), ("Back", 180.0)]
             for (name, turn) in sides { vein.button(mut v, e, name, name, .Side(turn), small()) }
+            vein.button(mut v, e, "together", if r.together { "This one" } else { "The whole shelf" }, .Together(!r.together), small())
             vein.button(mut v, e, "spin", if r.spins { "Stand still" } else { "Go round" }, .Spin(!r.spins), small())
-            if r.metre > 0.0 { vein.button(mut v, e, "grid", if r.grid { "No metres" } else { "Metres" }, .Grid(!r.grid), small()) }
+            if r.metre > 0.0 && !r.together { vein.button(mut v, e, "grid", if r.grid { "No metres" } else { "Metres" }, .Grid(!r.grid), small()) }
         }
     }
 }
@@ -194,7 +214,7 @@ priv fn Room.made_drawn(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: Made) {
         v.scroll("wrong", ui.Box { w: .Fill, h: .Fixed(150.0) }) { mut v => vein.text(mut v, e, "words", m.wrong, .Caption, .Red) }
     }
     if m.other {
-        vein.picker(mut v, e, "seen", ["Before", "After", "Both"], match r.shown.seen { .Before => 0u64, .After => 1u64, .Both => 2u64 }, { i => .Seen(if i == 0u64 { .Before } else if i == 1u64 { .After } else { .Both }) })
+        vein.picker(mut v, e, "seen", ["Before", "After", "Both"], match r.seen { .Before => 0u64, .After => 1u64, .Both => 2u64 }, { i => .Seen(if i == 0u64 { .Before } else if i == 1u64 { .After } else { .Both }) })
         vein.button(mut v, e, "keep", "Keep it", .Keep, vein.ButtonSpec { fill: true, ..small(.Prominent) })
     }
     if r.said != "" { vein.text(mut v, e, "said", r.said, .Caption, .Secondary) }
