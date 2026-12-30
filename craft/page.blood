@@ -1,0 +1,49 @@
+/// Small flat pieces (signs, bars, letters, spots), each painted by one function of the place, and packed onto one picture.
+namespace life.craft
+
+/// Where a piece lies on its page, in pixels, and the point of it that stands where it is put.
+@derive(Copy)
+pub struct Place { x: u64, y: u64, w: u64, h: u64, foot_x: i64, foot_y: i64 }
+
+/// Grows downward as pieces come: the high ones first keep it small.
+pub struct Page { wide: u64, points: Vec<u8> = [], x: u64 = 2, y: u64 = 2, row: u64 = 0 }
+
+/// A piece of `w` by `h` pixels. `at` is given places in pixels from its foot, sixteen to a pixel, and tells the colour there
+/// as a screen shows it, 0 to 1, and how much covers what is behind.
+pub fn Page.piece(mut p: Page, w: u64, h: u64, foot: (i64, i64), at: |f32, f32| -> (Hue, f32) from { at }) -> Place {
+    if p.x + w + 2u64 > p.wide { p.x = 2u64; p.y += p.row + 3u64; p.row = 0u64 }
+    p.row = std.num.max(p.row, h)
+    while p.points.len() < (p.y + h + 2u64) * p.wide * 4u64 { p.points.push(0u8) }
+    for y in 0u64..h { for x in 0u64..w {
+        let (sum, cover) = (hue(0.0, 0.0, 0.0), 0.0f32)
+        for k in 0u64..16u64 {
+            let (tone, much) = at(x.to_f32() - foot.0.to_f32() + 0.125 + 0.25 * (k % 4u64).to_f32(), y.to_f32() - foot.1.to_f32() + 0.125 + 0.25 * (k / 4u64).to_f32())
+            let m = much.clamp(0.0, 1.0)
+            sum = sum.add(tone.mul(m))
+            cover += m
+        }
+        if cover <= 0.0 { continue }
+        let i = ((p.y + y) * p.wide + p.x + x) * 4u64
+        for (k, v) in [(0u64, sum.r), (1u64, sum.g), (2u64, sum.b)] { p.points[i + k] = (v / cover * 255.0).clamp(0.0, 255.0).round().to_u8() }
+        p.points[i + 3u64] = (cover / 16.0 * 255.0).round().to_u8()
+    } }
+    let place = Place { x: p.x, y: p.y, w, h, foot_x: foot.0, foot_y: foot.1 }
+    p.x += w + 3u64
+    place
+}
+pub fn Page.picture(p: Page) -> Picture { Picture { w: p.wide, h: p.points.len() / p.wide / 4u64, points: p.points.clone() } }
+
+/// `top` laid over `under`.
+pub fn over(under: (Hue, f32), top: (Hue, f32)) -> (Hue, f32) {
+    let (a, b) = (top.1.clamp(0.0, 1.0), under.1.clamp(0.0, 1.0))
+    let all = a + b * (1.0 - a)
+    if all <= 0.0 { (under.0, 0.0f32) } else { (top.0.mul(a / all).add(under.0.mul(b * (1.0 - a) / all)), all) }
+}
+
+/// How far a place is from the line between two others.
+pub fn off_line(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let t = (((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy).max(0.000001)).clamp(0.0, 1.0)
+    let (ex, ey) = (x - a.0 - t * dx, y - a.1 - t * dy)
+    (ex * ex + ey * ey).sqrt()
+}

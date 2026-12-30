@@ -1,0 +1,156 @@
+/// Letters out of a font (.ttf), as ink on a grid: for words that lie on a picture. A font's own weights are not read; `Ink.wider`
+/// makes letters bolder, and gives them an edge.
+namespace life.craft
+
+pub struct Face { file: Vec<u8>, glyf: u64, loca: u64, cmap: u64, hmtx: u64, wide_ones: u64, em: f32, long: bool }
+pub struct Ink { w: u64, h: u64, on: Vec<bool> }
+
+priv fn two(b: [u8], i: u64) -> u64 { b[i].to_u64() * 256u64 + b[i + 1u64].to_u64() }
+priv fn four(b: [u8], i: u64) -> u64 { two(b, i) * 65536u64 + two(b, i + 2u64) }
+priv fn signed(b: [u8], i: u64) -> i64 { let n = two(b, i).to_i64(); if n > 32767i64 { n - 65536i64 } else { n } }
+
+pub fn Face.read(move file: Vec<u8>) -> Option<Face> {
+    let find: fn([u8], str) -> u64 = { b, tag =>
+        let at = 0u64
+        for i in 0u64..two(b, 4u64) {
+            let same = true
+            for k in 0u64..4u64 { if b[12u64 + 16u64 * i + k] != tag.byte(k) { same = false } }
+            if same { at = four(b, 20u64 + 16u64 * i) }
+        }
+        at
+    }
+    let (glyf, loca, cmap, hmtx, head, hhea) = (find(file, "glyf"), find(file, "loca"), find(file, "cmap"), find(file, "hmtx"), find(file, "head"), find(file, "hhea"))
+    if glyf == 0u64 || loca == 0u64 || cmap == 0u64 || hmtx == 0u64 || head == 0u64 || hhea == 0u64 { return .None }
+    let table = 0u64
+    for i in 0u64..two(file, cmap + 2u64) {
+        let at = cmap + four(file, cmap + 8u64 + 8u64 * i)
+        if two(file, at) == 4u64 { table = at }
+    }
+    if table == 0u64 { return .None }
+    let (wide_ones, em, long) = (two(file, hhea + 34u64), two(file, head + 18u64).to_f32(), two(file, head + 50u64) == 1u64)
+    .Some(Face { file, glyf, loca, cmap: table, hmtx, wide_ones, em, long })
+}
+
+/// The number of the drawing of a letter, 0 for one the font does not have.
+priv fn Face.drawing(f: Face, letter: u64) -> u64 {
+    let b = f.file.view_of()
+    let n = two(b, f.cmap + 6u64) / 2u64
+    for k in 0u64..n {
+        let (end, start) = (two(b, f.cmap + 14u64 + 2u64 * k), two(b, f.cmap + 16u64 + 2u64 * n + 2u64 * k))
+        if letter > end { continue }
+        if letter < start { return 0u64 }
+        let step = two(b, f.cmap + 16u64 + 4u64 * n + 2u64 * k)
+        let spot = f.cmap + 16u64 + 6u64 * n + 2u64 * k
+        let far = two(b, spot)
+        if far == 0u64 { return (letter + step) % 65536u64 }
+        let g = two(b, spot + far + 2u64 * (letter - start))
+        return if g == 0u64 { 0u64 } else { (g + step) % 65536u64 }
+    }
+    0u64
+}
+
+/// The outline of a drawing as straight pieces, in the font's own measure. One put together of others is left empty.
+priv fn Face.outline(f: Face, g: u64) -> Vec<((f32, f32), (f32, f32))> {
+    let out: Vec<((f32, f32), (f32, f32))> = []
+    let b = f.file.view_of()
+    let (from, to) = if f.long { (four(b, f.loca + 4u64 * g), four(b, f.loca + 4u64 * g + 4u64)) } else { (2u64 * two(b, f.loca + 2u64 * g), 2u64 * two(b, f.loca + 2u64 * g + 2u64)) }
+    if to <= from { return out }
+    let at = f.glyf + from
+    let rings = signed(b, at)
+    if rings <= 0i64 { return out }
+    let ends: Vec<u64> = Vec.from_fn(rings.to_u64(), { k => two(b, at + 10u64 + 2u64 * k) })
+    let many = ends[ends.len() - 1u64] + 1u64
+    let i = at + 10u64 + 2u64 * rings.to_u64()
+    i += 2u64 + two(b, i)
+    let flags: Vec<u8> = []
+    while flags.len() < many {
+        let one = b[i]
+        i += 1u64
+        flags.push(one)
+        if (one & 8u8) != 0u8 { for _ in 0u8..b[i] { flags.push(one) }; i += 1u64 }
+    }
+    let both: Vec<Vec<f32>> = []
+    for (short, same) in [(2u8, 16u8), (4u8, 32u8)] {
+        let v = 0i64
+        let line: Vec<f32> = []
+        for one in flags {
+            if (one & short) != 0u8 {
+                v += if (one & same) != 0u8 { b[i].to_i64() } else { 0i64 - b[i].to_i64() }
+                i += 1u64
+            } else if (one & same) == 0u8 { v += signed(b, i); i += 2u64 }
+            line.push(v.to_f32())
+        }
+        both.push(line)
+    }
+    let first = 0u64
+    for end in ends {
+        let n = end + 1u64 - first
+        let spot: fn(Vec<Vec<f32>>, u64) -> (f32, f32) = { xy, k => (xy[0u64][k], xy[1u64][k]) }
+        let half: fn((f32, f32), (f32, f32)) -> (f32, f32) = { p, q => ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0) }
+        for k in 0u64..n {
+            let (j, before, after) = (first + k, first + (k + n - 1u64) % n, first + (k + 1u64) % n)
+            let (p, q) = (spot(both, j), spot(both, after))
+            if (flags[j] & 1u8) != 0u8 {
+                if (flags[after] & 1u8) != 0u8 { out.push((p, q)) }
+                continue
+            }
+            // A point beside the line draws it to itself, from the one before to the one after.
+            let from = if (flags[before] & 1u8) != 0u8 { spot(both, before) } else { half(spot(both, before), p) }
+            let to = if (flags[after] & 1u8) != 0u8 { q } else { half(p, q) }
+            let last = from
+            for s in 1u64..=8u64 {
+                let t = s.to_f32() / 8.0
+                let next = ((1.0 - t) * (1.0 - t) * from.0 + 2.0 * t * (1.0 - t) * p.0 + t * t * to.0, (1.0 - t) * (1.0 - t) * from.1 + 2.0 * t * (1.0 - t) * p.1 + t * t * to.1)
+                out.push((last, next))
+                last = next
+            }
+        }
+        first = end + 1u64
+    }
+    out
+}
+
+/// A line of letters `size` grains tall, with `edge` grains of room to its left and right. The line they stand on is 0.95 of the size
+/// under the top, of 1.25 in all.
+pub fn Face.written(f: Face, text: str, size: f32, edge: f32) -> Ink {
+    let lines: Vec<((f32, f32), (f32, f32))> = []
+    let (x, foot, k) = (edge, 0.95 * size, size / f.em)
+    for letter in std.bytes.of_str(text) {
+        let g = f.drawing(letter.to_u64())
+        for (a, b) in f.outline(g) { lines.push(((x + a.0 * k, foot - a.1 * k), (x + b.0 * k, foot - b.1 * k))) }
+        x += two(f.file.view_of(), f.hmtx + 4u64 * std.num.min(g, f.wide_ones - 1u64)).to_f32() * k
+    }
+    let ink = Ink { w: (x + edge).ceil().to_u64(), h: (1.25 * size).ceil().to_u64(), on: [] }
+    for row in 0u64..ink.h {
+        let y = row.to_f32() + 0.5
+        // Where the outline is crossed, and which way: what is wound round is ink, though pieces of a letter lie over each other.
+        let turns: Vec<(f32, i64)> = []
+        for (a, b) in lines { if (a.1 <= y) != (b.1 <= y) { turns.push((a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0), if a.1 < b.1 { 1i64 } else { 0i64 - 1i64 })) } }
+        turns.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
+        let (next, wound) = (0u64, 0i64)
+        for col in 0u64..ink.w {
+            while next < turns.len() && turns[next].0 <= col.to_f32() + 0.5 { wound += turns[next].1; next += 1u64 }
+            ink.on.push(wound != 0i64)
+        }
+    }
+    ink
+}
+
+pub fn Ink.at(i: Ink, x: f32, y: f32) -> bool { x >= 0.0 && y >= 0.0 && x < i.w.to_f32() && y < i.h.to_f32() && i.on[y.to_u64() * i.w + x.to_u64()] }
+
+/// The same with `by` more grains all round.
+pub fn Ink.wider(i: Ink, by: f32) -> Ink {
+    let r = by.floor().to_i64()
+    let on = i.on.clone()
+    let (w, h) = (i.w.to_i64(), i.h.to_i64())
+    for y in 0i64..h { for x in 0i64..w {
+        let at = (y * w + x).to_u64()
+        // Only what has bare paper beside it can spread.
+        if !i.on[at] || (x > 0i64 && x + 1i64 < w && y > 0i64 && y + 1i64 < h && i.on[at - 1u64] && i.on[at + 1u64] && i.on[at - i.w] && i.on[at + i.w]) { continue }
+        for dy in (0i64 - r)..=r { for dx in (0i64 - r)..=r {
+            if (dx * dx + dy * dy).to_f32() > by * by || x + dx < 0i64 || y + dy < 0i64 || x + dx >= w || y + dy >= h { continue }
+            on[((y + dy) * w + x + dx).to_u64()] = true
+        } }
+    } }
+    Ink { w: i.w, h: i.h, on }
+}

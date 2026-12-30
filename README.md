@@ -654,5 +654,8 @@ A shape that is baked can be photographed as it stands, in its own stuffs and wi
 `baked.photo(stuffs, life.craft.PhotoOptions { side: 192 })`. What has no shape is cast in metal from a few strokes, which are text:
 `life.craft.emblem("line 5 20,20 108,108\ngem 6 64,64", 0xc4a062, 128)`; `emblem.blood` tells all the strokes there are.
 
+Signs, bars and spots that are meant to be flat are functions of the place, packed onto one picture: `page.piece(w, h, foot, { x, y =>
+(colour, cover) })` tells where each came to lie, and `page.picture()` is the sheet. `life.craft.Face.read(font)` writes words on it.
+
 What moves is told in keys, and `life.craft.along([(0.0, 0.1), (0.3, 0.9), (1.0, 0.1)], t)` goes through them without a stop at any and
 never past one.
