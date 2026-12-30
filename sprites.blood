@@ -360,7 +360,8 @@ pub struct Bend {
     pub first: u32
     pub back: u32 = 0
     /// The share of the walk's time at which it is here. Said for every bend of a walk, or below 0 for none: then it goes
-    /// at one pace. So those who go in ranks keep them round a corner, where the outer one has farther to go.
+    /// at one pace. So those who go in ranks keep them round a corner, where the outer one has farther to go; and what rises
+    /// and sinks on the spot does so in as many pulls as you like.
     pub at: f32 = -1.0
     /// How far it is over the ground from the first bend of the world to this one: only in what is read from a note.
     along: f32 = 0.0
@@ -758,6 +759,10 @@ fn bends_of(walk: life.Walk, world: life.World) -> u64 {
     if walk.bend.to_u64() + n <= world.bends.len() { n } else { 0u64 }
 }
 
+/// As far as this goes, at least, whatever has its bends by time: what only rises and sinks where it is has a way too. Too short for its
+/// corners to be curves.
+const ON_THE_SPOT: f32 = 0.9
+
 /// The leg of a walk that a share of the whole way is on: its ends, the share of the leg gone, and its pieces.
 @derive(Copy)
 priv struct Leg { ax: f32, ay: f32, bx: f32, by: f32, al: f32, bl: f32, f: f32, first: u32, back: u32, gone: f32 = 0.0, whole: f32 = 0.0, from: f32 = 0.0, to: f32 = 0.0 }
@@ -806,11 +811,12 @@ priv fn leg(walk: life.Walk, world: life.World, share: f32) -> Leg {
         x = bx
         y = by
     }
+    let timed = world.bends[from].at >= 0.0
+    if timed { total = std.num.max<f32>(total, ON_THE_SPOT) }
     let left = share * total
     let on = whole
     on.whole = total
     on.gone = left
-    let timed = world.bends[from].at >= 0.0
     let was = 0.0f32
     for i in 0..=n {
         let (bx, by) = if i < n { (world.bends[from + i].x, world.bends[from + i].y) } else { (walk.to_x, walk.to_y) }

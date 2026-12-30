@@ -124,6 +124,7 @@ priv fn lengths(w: life.Walk, world: life.World, along: Vec<f32>) -> [f32; 2] {
     let (a, b) = (world.bends[from], world.bends[from + n - 1u64])
     let lead = life.over_ground(a.x - w.sprite.x, a.y - w.sprite.y)
     let long = lead + along[from + n - 1u64] - along[from] + life.over_ground(w.to_x - b.x, w.to_y - b.y)
+    if life.timed(w, world) { long = std.num.max<f32>(long, ON_THE_SPOT) }
     [if life.timed(w, world) { a.at * long } else { lead }, long]
 }
 
