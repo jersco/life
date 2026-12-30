@@ -11,6 +11,18 @@ priv const CLEARS: f32 = 0.36
 priv const NOT_YET: f32 = 1.0e9
 priv const NOBODY: u32 = 0xFFFFFFFFu32
 
+/// As far as somebody `wide` can go straight from one place toward another: there, or up to what stands in the way. Where a
+/// place in the ranks lies in a house or behind a wall, whoever has it stands on this side.
+pub fn Blocks.as_far(b: life.Blocks, x: f32, y: f32, to_x: f32, to_y: f32, wide: f32) -> (f32, f32) {
+    if b.wide == 0u64 || b.clear(x, y, to_x, to_y, wide) { return (to_x, to_y) }
+    let (near, far) = (0.0f32, 1.0f32)
+    for _ in 0..7u64 {
+        let t = (near + far) / 2.0
+        if b.clear(x, y, x + (to_x - x) * t, y + (to_y - y) * t, wide) { near = t } else { far = t }
+    }
+    (x + (to_x - x) * near, y + (to_y - y) * near)
+}
+
 /// Where somebody `wide` who stands at `x`, `y` and is bound for a place heads now: the place itself when they can go
 /// straight, else the first turn of the shortest way round. A place nobody can stand on, or none can come to, is gone
 /// to as near as one can; whoever is as near as that stays where they are.

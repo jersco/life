@@ -465,6 +465,7 @@ let ways = blocks.ways(x, y)
 if ways.long(blocks, foe_x, foe_y) is .Some(far) { … }          // how far it is, or none when no way leads there
 let (ax, ay) = blocks.toward(x, y, foe_x, foe_y, body.wide)    // where to head now: as far along as one can go straight
 if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether somebody so wide can go straight
+let (bx, by) = blocks.as_far(x, y, foe_x, foe_y, body.wide)    // as far straight that way as is open: a place on this side of a wall
 ```
 
 - **How somebody of such a crowd wants to go:** `life.arrives(from, to, pace, stop)` slows them down at the end of their way, and
