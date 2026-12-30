@@ -1,0 +1,241 @@
+/// Draws what the wilds are painted with, into `wilds/assets`: `ground.png`, four textures that repeat (grass,
+/// sand, rock, water), whose alpha says which parts come first where an edge is ragged; `trees.png`, three firs
+/// and the shadow of one; and `clouds.png`, the heads of clouds (`life.clouds` says what is in its colours). Run
+/// it with `blood run --release life.draw.main -- wilds`.
+namespace life.draw
+
+const WILDS_SIDE: i64 = 256
+
+/// Noise that repeats over 0 to 1, `across` by `down` cells of it.
+fn wilds_noise(across: i64, down: i64, seed: i64, x: f64, y: f64) -> f64 {
+    let u = x * across.to_f64()
+    let v = y * down.to_f64()
+    let (i, j) = (u.floor().to_i64(), v.floor().to_i64())
+    let (s, t) = (smooth_cubic(u - i.to_f64()), smooth_cubic(v - j.to_f64()))
+    let a = paired_dice(mod_of(i, across), mod_of(j, down), seed)
+    let b = paired_dice(mod_of(i + 1i64, across), mod_of(j, down), seed)
+    let c = paired_dice(mod_of(i, across), mod_of(j + 1i64, down), seed)
+    let d = paired_dice(mod_of(i + 1i64, across), mod_of(j + 1i64, down), seed)
+    (a * (1.0 - s) + b * s) * (1.0 - t) + (c * (1.0 - s) + d * s) * t
+}
+
+/// Layers of that noise, each twice as fine as the one before and half as strong, made even between 0 and 1.
+fn wilds_many(across: i64, down: i64, count: i64, seed: i64, x: f64, y: f64) -> f64 {
+    let sum = 0.0f64
+    let by = 2.0f64
+    for k in 0u64..count.to_u64() {
+        let cells_x = across << k.to_i64()
+        let cells_y = down << k.to_i64()
+        sum = sum + wilds_noise(cells_x, cells_y, seed + k.to_i64(), x, y) / by
+        by = by * 2.0
+    }
+    let full = 1.0f64
+    for _ in 0i64..count { full = full * 2.0 }
+    sum / (1.0 - 1.0 / full)
+}
+
+/// How far the nearest of points strewn over the square is, in cells, and its dice: grains, stones, the heads of
+/// clouds. `x` and `y` are in the square, 0 to 1.
+fn wilds_cells(count: i64, seed: i64, x: f64, y: f64) -> (f64, f64) {
+    let u = x * count.to_f64()
+    let v = y * count.to_f64()
+    let (i, j) = (u.floor().to_i64(), v.floor().to_i64())
+    let near = 9.0f64
+    let who = 0.0f64
+    for b in (0i64 - 1i64)..=1i64 {
+        for a in (0i64 - 1i64)..=1i64 {
+            let ca = mod_of(i + a, count)
+            let cb = mod_of(j + b, count)
+            let d = ((i + a).to_f64() + paired_dice(ca, cb, seed) - u).hypot((j + b).to_f64() + paired_dice(ca, cb, seed + 1i64) - v)
+            if d < near {
+                near = d
+                who = paired_dice(ca, cb, seed + 2i64)
+            }
+        }
+    }
+    (near, who)
+}
+
+/// Grass, the first of the wilds' four textures.
+fn wilds_grass(x: f64, y: f64) -> [f64; 4] {
+    let b = wilds_many(64i64, 20i64, 2i64, 30i64, x, y)
+    let broad = wilds_many(3i64, 3i64, 4i64, 1i64, x, y)
+    let fine = wilds_many(32i64, 32i64, 3i64, 20i64, x, y)
+    let dry = wilds_many(4i64, 4i64, 4i64, 40i64, x, y)
+    let c = mix_colour([62.0, 88.0, 36.0], [104.0, 126.0, 56.0], broad * 0.6 + fine * 0.4)
+    let c = mix_colour(c, [146.0, 140.0, 82.0], clamp01((dry - 0.52) * 1.6))
+    let c = mix_colour(c, [150.0, 168.0, 86.0], soft_step(0.52, 0.85, b) * 0.55)
+    [c[0], c[1], c[2], 30.0 + 200.0 * (fine * 0.5 + b * 0.5)]
+}
+
+/// Sand, the second texture, its ripples wandering with the broad patches.
+fn wilds_sand(x: f64, y: f64) -> [f64; 4] {
+    let r = wilds_many(3i64, 14i64, 3i64, 60i64, x + 0.04 * wilds_many(3i64, 3i64, 4i64, 1i64, x, y), y)
+    let g = wilds_many(32i64, 32i64, 3i64, 20i64, x, y)
+    let c = mix_colour([176.0, 154.0, 112.0], [222.0, 204.0, 160.0], r * 0.6 + g * 0.4)
+    [c[0], c[1], c[2], 30.0 + 200.0 * g]
+}
+
+/// Rock, the third texture, darkened where it cracks and where it chips.
+fn wilds_rock(x: f64, y: f64) -> [f64; 4] {
+    let fine = wilds_many(32i64, 32i64, 3i64, 20i64, x, y)
+    let cracks = wilds_cells(9i64, 80i64, x + 0.03 * fine, y)
+    let chips = wilds_cells(30i64, 90i64, x, y)
+    let b = wilds_many(2i64, 9i64, 4i64, 70i64, x, y)
+    let c = mix_colour([96.0, 92.0, 88.0], [172.0, 166.0, 156.0], b * 0.55 + cracks.1 * 0.25 + fine * 0.2)
+    let f = (0.80 + 0.28 * soft_step(0.75, 0.25, cracks.0)) * (0.92 + 0.10 * soft_step(0.6, 0.2, chips.0))
+    [c[0] * f, c[1] * f, c[2] * f, 30.0 + 200.0 * (b * 0.6 + (1.0 - cracks.0.min(1.0)) * 0.4)]
+}
+
+/// Water, the fourth texture.
+fn wilds_water(x: f64, y: f64) -> [f64; 4] {
+    let k = wilds_many(4i64, 8i64, 4i64, 100i64, x, y)
+    let c = mix_colour([46.0, 92.0, 118.0], [96.0, 152.0, 172.0], k)
+    [c[0], c[1], c[2], 40.0 + 180.0 * k]
+}
+
+/// The four textures in their 2 by 2 places, as `wilds/assets/ground.png`.
+fn wilds_ground() needs { std.sys.Fs, std.sys.Stdio } {
+    // Held as 32-bit floats.
+    let ground: Vec<f32> = Vec.filled((WILDS_SIDE * WILDS_SIDE * 16i64).to_u64(), 0.0f32)
+    for n in 0i64..4i64 {
+        for y in 0i64..WILDS_SIDE {
+            for x in 0i64..WILDS_SIDE {
+                let at = (((n / 2i64) * WILDS_SIDE + y) * WILDS_SIDE * 2i64 + (n % 2i64) * WILDS_SIDE + x) * 4i64
+                let (xf, yf) = (x.to_f64() / WILDS_SIDE.to_f64(), y.to_f64() / WILDS_SIDE.to_f64())
+                let colour = if n == 0i64 { wilds_grass(xf, yf) } else if n == 1i64 { wilds_sand(xf, yf) } else if n == 2i64 {
+                    wilds_rock(xf, yf)
+                } else { wilds_water(xf, yf) }
+                ground[at.to_u64()] = colour[0].to_f32()
+                ground[(at + 1i64).to_u64()] = colour[1].to_f32()
+                ground[(at + 2i64).to_u64()] = colour[2].to_f32()
+                ground[(at + 3i64).to_u64()] = colour[3].to_f32()
+            }
+        }
+    }
+    let pixels: Vec<u8> = Vec.filled(ground.len(), 0u8)
+    for i in 0u64..ground.len() { pixels[i] = whole_byte(ground[i].to_f64()) }
+    write_png_rgba("wilds/assets/ground.png", (WILDS_SIDE * 2i64).to_u64(), (WILDS_SIDE * 2i64).to_u64(), pixels)
+}
+
+/// One point of the firs picture, laid over what is there: a point that shows through lets the old colour in.
+fn wilds_dot(mut trees: Vec<f32>, x: i64, y: i64, colour: [f64; 3], a: f64) {
+    if x < 0i64 || y < 0i64 || x >= 336i64 || y >= 116i64 || a <= 0.0 { return }
+    let at = ((y * 336i64 + x) * 4i64).to_u64()
+    let was = trees[at + 3u64].to_f64() / 255.0
+    let now = a + was * (1.0 - a)
+    for c in 0u64..3u64 { trees[at + c] = ((colour[c] * a + trees[at + c].to_f64() * was * (1.0 - a)) / now).to_f32() }
+    trees[at + 3u64] = (now * 255.0).to_f32()
+}
+
+/// Absolute value of a whole number here, small ones only.
+fn wilds_abs(x: i64) -> i64 { if x < 0i64 { 0i64 - x } else { x } }
+
+/// The three firs and the shadow of one, as `wilds/assets/trees.png`. Each fir is 72 by 116, lit from the left;
+/// its foot is at 36, 110. The shadow is 120 by 60, foot at 6, 52.
+fn wilds_trees() needs { std.sys.Fs, std.sys.Stdio } {
+    let trees: Vec<f32> = Vec.filled((336i64 * 116i64 * 4i64).to_u64(), 0.0f32)
+    let talls: [i64; 3] = [100i64, 84i64, 92i64]
+    let broadests: [i64; 3] = [25i64, 27i64, 21i64]
+    for n in 0i64..3i64 {
+        let left = n * 72i64
+        let tall = talls[n.to_u64()]
+        let broadest = broadests[n.to_u64()]
+        let top = 110i64 - tall
+        for y in 98i64..=110i64 {
+            for x in (0i64 - 3i64)..=3i64 {
+                let colour = mix_colour([96.0, 70.0, 46.0], [48.0, 34.0, 26.0], (x + 3i64).to_f64() / 6.0)
+                wilds_dot(mut trees, left + 36i64 + x, y, colour, 1.0)
+            }
+        }
+        // Boughs, from the lowest up: each a skirt with a torn hem, darker under the one over it.
+        for k in 0i64..9i64 {
+            let t = k.to_f64() / 8.0
+            let hem = 102.0 - t * (tall - 20i64).to_f64()
+            let high = 24.0 - 9.0 * t
+            let half = broadest.to_f64() * (1.0 - t * 0.80)
+            let y_from = std.num.max(top, (hem - high).floor().to_i64())
+            let y_to = (hem + 6.0).floor().to_i64()
+            for y in y_from..=y_to {
+                for x in (0i64 - 34i64)..=34i64 {
+                    let down = (y.to_f64() - (hem - high)) / high
+                    let reach = half * down.max(0.0).pow(0.8)
+                    let ax = wilds_abs(x)
+                    let torn = 5.5 * paired_dice(((x + 40i64).to_f64() / 2.0).floor().to_i64(), k, 200i64 + n) * ax.to_f64() / half + ax.to_f64() * 0.10
+                    if down < 0.0 || ax.to_f64() > reach || y.to_f64() > hem + 4.0 - torn { continue }
+                    let lit = 0.5 - 0.5 * x.to_f64() / half
+                    let tuft = paired_dice(x + 50i64, y, 300i64 + n * 7i64)
+                    let c = mix_colour([22.0, 40.0, 34.0], [72.0, 98.0, 66.0], clamp01(0.20 + 0.50 * lit + 0.35 * (down - 0.5) + 0.30 * (tuft - 0.5)))
+                    let f = 0.72 + 0.28 * t
+                    wilds_dot(mut trees, left + 36i64 + x, y, [c[0] * f, c[1] * f, c[2] * f], 1.0)
+                }
+            }
+        }
+    }
+    for y in 0i64..60i64 {
+        for x in 0i64..120i64 {
+            // It lies away to the right and back, broad at the foot and thin at the top.
+            let along = (x.to_f64() - 6.0) / 108.0
+            let off = (y.to_f64() - (52.0 - along * 40.0)).abs()
+            let across = 1.5 + (3.0 + 13.0 * ((along * 5.0).min(1.57)).sin()) * (1.0 - along)
+            let a = if along < 0.0 { 0.0 } else { 0.62 * soft_step(1.0, 0.45, off / across) * soft_step(1.0, 0.86, along) }
+            wilds_dot(mut trees, 216i64 + x, y, [16.0, 20.0, 30.0], a)
+        }
+    }
+    let pixels: Vec<u8> = Vec.filled(trees.len(), 0u8)
+    for i in 0u64..trees.len() { pixels[i] = whole_byte(trees[i].to_f64()) }
+    write_png_rgba("wilds/assets/trees.png", 336u64, 116u64, pixels)
+}
+
+/// How high the clouds stand at one point of the square they repeat over, 0 to 1.
+fn wilds_cloud_height(high: Vec<f32>, x: i64, y: i64) -> f64 {
+    high[(mod_of(y, WILDS_SIDE) * WILDS_SIDE + mod_of(x, WILDS_SIDE)).to_u64()].to_f64()
+}
+
+/// The heads of clouds, as `wilds/assets/clouds.png`: round heads of three sizes heaped on each other; how high
+/// each place is in the green, how bright in the red as the sun has it from the upper left, and a mist that tears
+/// their rims in the blue.
+fn wilds_clouds() needs { std.sys.Fs, std.sys.Stdio } {
+    // Held as 32-bit floats.
+    let counts: [i64; 3] = [5i64, 11i64, 23i64]
+    let muches: [f64; 3] = [1.0, 0.5, 0.24]
+    let seeds: [i64; 3] = [400i64, 410i64, 420i64]
+    let high: Vec<f32> = Vec.filled((WILDS_SIDE * WILDS_SIDE).to_u64(), 0.0f32)
+    for y in 0i64..WILDS_SIDE {
+        for x in 0i64..WILDS_SIDE {
+            let sum = 0.0f64
+            let all = 0.0f64
+            for h in 0u64..3u64 {
+                let cell = wilds_cells(counts[h], seeds[h], x.to_f64() / WILDS_SIDE.to_f64(), y.to_f64() / WILDS_SIDE.to_f64())
+                let d = cell.0
+                sum = sum + muches[h] * (1.0 - d * d).max(0.0).sqrt()
+                all = all + muches[h]
+            }
+            high[(y * WILDS_SIDE + x).to_u64()] = (sum / all).to_f32()
+        }
+    }
+    let clouds: Vec<f32> = Vec.filled((WILDS_SIDE * WILDS_SIDE * 3i64).to_u64(), 0.0f32)
+    for y in 0i64..WILDS_SIDE {
+        for x in 0i64..WILDS_SIDE {
+            let light = 0.0f64
+            for k in [1i64, 3i64, 7i64] {
+                light = light + (wilds_cloud_height(high, x + k, y + k) - wilds_cloud_height(high, x - k, y - k)) / k.to_f64().sqrt()
+            }
+            let h = soft_step(0.25, 0.98, wilds_cloud_height(high, x, y))
+            let at = ((y * WILDS_SIDE + x) * 3i64).to_u64()
+            clouds[at] = (255.0 * clamp01(0.30 + 0.45 * h + light * 0.42)).to_f32()
+            clouds[at + 1u64] = (255.0 * h).to_f32()
+            clouds[at + 2u64] = (255.0 * wilds_many(6i64, 6i64, 5i64, 500i64, x.to_f64() / WILDS_SIDE.to_f64(), y.to_f64() / WILDS_SIDE.to_f64())).to_f32()
+        }
+    }
+    let rgb: Vec<u8> = Vec.filled(clouds.len(), 0u8)
+    for i in 0u64..clouds.len() { rgb[i] = whole_byte(clouds[i].to_f64()) }
+    write_png_rgb("wilds/assets/clouds.png", WILDS_SIDE.to_u64(), WILDS_SIDE.to_u64(), rgb)
+}
+
+/// Makes and writes all three of the wilds' pictures.
+pub fn make_wilds() needs { std.sys.Fs, std.sys.Stdio } {
+    wilds_ground()
+    wilds_trees()
+    wilds_clouds()
+}

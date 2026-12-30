@@ -1,0 +1,104 @@
+/// What the drawers share: numbers that are bent, chance from a place, and writing a picture
+/// or a file of bytes.
+namespace life.draw
+
+/// Between 0 and 1, cut at both ends.
+pub fn clamp01(t: f64) -> f64 { t.clamp(0.0, 1.0) }
+
+/// From `a` toward `b` by `t`.
+pub fn mix_number(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+
+/// From colour `a` toward `b` by `t`, point by point.
+pub fn mix_colour(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+    [mix_number(a[0], b[0], t), mix_number(a[1], b[1], t), mix_number(a[2], b[2], t)]
+}
+
+/// Soft at both ends, the cubic way: 0 at 0 and 1 at 1, still at both.
+pub fn smooth_cubic(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+/// Soft at both ends, the quintic way, stiller still.
+pub fn smooth_quintic(t: f64) -> f64 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+
+/// 0 at `a`, 1 at `b`, soft at both ends; `a` may be the larger.
+pub fn soft_step(a: f64, b: f64, t: f64) -> f64 { smooth_cubic(clamp01((t - a) / (b - a))) }
+
+/// The nearest whole number: a half rounds up, even below 0.
+pub fn rounded(x: f64) -> f64 { (x + 0.5).floor() }
+
+/// A number as one byte of a picture: rounded as above, and cut to 0..255.
+pub fn whole_byte(x: f64) -> u8 { rounded(x).clamp(0.0, 255.0).to_u8() }
+
+/// `a` over `n`, rounded down even when `a` is under 0. `n` is positive in every use here.
+pub fn floor_div(a: i64, n: i64) -> i64 {
+    let q = a / n
+    if a % n != 0i64 && a < 0i64 { q - 1i64 } else { q }
+}
+
+/// What is left of `a` by `n`, in 0..`n` even when `a` is under 0.
+pub fn mod_of(a: i64, n: i64) -> i64 { a - floor_div(a, n) * n }
+
+/// Chance from two places and a seed: 0 up to 1, the same on every machine. The multiplying wraps round at 32 bits.
+@overflow(wrap)
+pub fn paired_dice(x: i64, y: i64, seed: i64) -> f64 {
+    let h = (x.to_u32() * 374761393u32) + (y.to_u32() * 668265263u32) + (seed.to_u32() * 1274126177u32)
+    let h = (h ^ (h >> 13u32)) * 1274126177u32
+    (h ^ (h >> 16u32)).to_f64() / 4294967295.0
+}
+
+/// How long a way of three numbers is.
+pub fn length3(x: f64, y: f64, z: f64) -> f64 { x.hypot(y).hypot(z) }
+
+/// One knot of the sine noise: a sine of the place, kept between 0 and 1 by dropping what is whole.
+pub fn sine_value(at_x: i64, at_y: i64, cells: i64, seed: i64) -> f64 {
+    let n = (mod_of(at_x + cells, cells).to_f64() * 127.1 + mod_of(at_y + cells, cells).to_f64() * 311.7 + seed.to_f64() * 74.7).sin() * 43758.5453
+    n - n.floor()
+}
+
+/// Noise that repeats over a square of `side` points, `cells` knots to a side, smoothed between them.
+/// `px` and `py` are points in the square.
+pub fn sine_noise(cells: i64, seed: i64, side: i64, px: i64, py: i64) -> f64 {
+    let x = px.to_f64() / side.to_f64() * cells.to_f64()
+    let y = py.to_f64() / side.to_f64() * cells.to_f64()
+    let (i, j) = (x.floor().to_i64(), y.floor().to_i64())
+    let (u, v) = (smooth_cubic(x - i.to_f64()), smooth_cubic(y - j.to_f64()))
+    let a = sine_value(i, j, cells, seed)
+    let b = sine_value(i + 1i64, j, cells, seed)
+    let c = sine_value(i, j + 1i64, cells, seed)
+    let d = sine_value(i + 1i64, j + 1i64, cells, seed)
+    (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v
+}
+
+/// Says what was done, on the error stream.
+pub fn told(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(what) }
+
+/// Writes `bytes` to `file`, and says how many there were.
+pub fn save_bytes(file: str, bytes: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let many = bytes.len()
+        std.sys.Fs.write(file, bytes.clone())?
+        told("$file $many bytes")
+    } catch { _ => told("$file could not be written") }
+}
+
+/// Writes points of four numbers a pixel (colour and alpha) as a PNG.
+pub fn write_png_rgba(file: str, wide: u64, high: u64, pixels: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let bytes = image.png_encode(image.Image { w: wide.to_u32(), h: high.to_u32(), pixels: pixels.clone() })?
+        let many = bytes.len()
+        std.sys.Fs.write(file, bytes)?
+        told("$file $many bytes")
+    } catch { _ => told("$file could not be written") }
+}
+
+/// Writes points of three numbers a pixel (colour only) as a PNG, with nothing showing through: the picture
+/// package writes four numbers a pixel and no fewer.
+pub fn write_png_rgb(file: str, wide: u64, high: u64, rgb: Vec<u8>) needs { std.sys.Fs, std.sys.Stdio } {
+    let pixels: Vec<u8> = Vec.with_capacity(wide * high * 4u64)
+    for p in 0u64..wide * high {
+        pixels.push(rgb[p * 3u64])
+        pixels.push(rgb[p * 3u64 + 1u64])
+        pixels.push(rgb[p * 3u64 + 2u64])
+        pixels.push(255u8)
+    }
+    write_png_rgba(file, wide, high, pixels)
+}

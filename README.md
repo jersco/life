@@ -209,7 +209,7 @@ if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
 
 Clouds go over the box of the land, with its camera: `life.clouds(mut v, "clouds", ui.Box.fill(), "asset:clouds.png", sky, wide,
 high, camera, light)`. `life.Clouds.of` takes how closed they are at the crossings of a grid, one every four tiles or so. They are
-painted with a picture of chance of yours; `scripts/wilds.mjs` makes one. `life.Drift` says how those that pass over the open land
+painted with a picture of chance of yours; `blood run --release life.draw.main -- wilds` makes one. `life.Drift` says how those that pass over the open land
 look: how few, how large, how thick.
 
 A veil lies over the land and all that stands on it, under your controls, and is lifted a tile at a time where your game tells
@@ -304,7 +304,7 @@ show.flames.push(life.Flame { x, y, lift: ridge, high: 34.0, smoke: 2.5, run_x: 
 - A `life.Lamp` at the same place, or a little before it, flickers with it: both ask `flicker` (`shader/light.blood`).
 - The eye's ray is followed through each (`shader/flames.blood`, `shader/blaze.blood`) in 6 to 18 steps, the fewer the smaller it is seen;
   under 34 pixels it is one plate and has no sparks. Over 24 fires, those that are not close get cheaper still. What it is
-  torn by is a block of soft noise, `assets/drift.png`, made by `node scripts/drift.mjs`; `shader/drift.blood` reads it.
+  torn by is a block of soft noise, `assets/drift.png`, made by `blood run --release life.draw.main -- drift`; `shader/drift.blood` reads it.
 
 ## Flares
 
@@ -335,7 +335,7 @@ A `Shaft`, a `Comet` and a `Drop` are said anew for each picture (`life.Live`), 
 They are bodies in space, as fires are (`shader/spells.blood`): smoke and flames are followed along the eye's ray, ice is cut out of
 it facet by facet, lightning strays to two sides of its line. So they turn with the land. Only what lies on the ground, the
 circles, frost and burns, is a picture, `assets/signs.webp`, drawn with [Bloodshot](https://github.com/jersco/bloodshot) by
-`node scripts/signs.mjs` (its first lines say what it needs).
+`draw/signs.blood` (its first lines say how).
 
 What breaks off is a `life.Chunk`: a block with real sides, turned as you say and lit by the hour, with a soft shadow. No two are
 alike, for the `seed` knocks in their corners; what they are `of` says how they break and take the light. Whoever moves them says
@@ -373,7 +373,7 @@ as the shape has it: a wall said to be higher than it is never looks broken at i
 ## A shape's file
 
 `shapes.shape(cut, "hut")` draws `assets/hut.0.v` and `hut.0.i` from near, and `hut.1.v`, `hut.1.i` from far, wherever a
-sprite has that cut. `scripts/hut.mjs` makes the example's, and is short. A corner is 20 bytes, little-endian:
+sprite has that cut. `blood run --release life.draw.main -- hut` makes the example's, and is short. A corner is 20 bytes, little-endian:
 
 | Bytes | |
 | --- | --- |
@@ -591,7 +591,6 @@ written in Blood too: a file in `shader/`, that calls `life.shader.…` ([above]
 
 ## Coming from 0.2
 
-- `scripts/light.mjs` is `scripts/parts.mjs`, and puts in all parts.
 - A crowd's numbers have the place that is chosen after how many spots there are (`more.zw`), where two were spare.
 
 ## Coming from 0.1

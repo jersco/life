@@ -44,7 +44,7 @@ pub struct Drift {
 
 /// Paints them over a world `wide` by `high` under `camera`, over the box that shows the land. `noise` is a square picture that
 /// repeats, `side` pixels a side: how bright the heads of the clouds are in its red, how high they stand in its green, and in
-/// its blue how torn their rims are. The example's is made by `scripts/wilds.mjs`.
+/// its blue how torn their rims are. The example's is made by `blood run --release life.draw.main -- wilds`.
 /// `next` is the light a second from now, as `Show.next`.
 pub fn clouds<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, noise: str, sky: life.Clouds, wide: f32, high: f32, camera: ui.Zoom,
     light: life.Sky, drift: life.Drift = life.Drift {}, side: u32 = 1024u32, next: Option<life.Sky> = .None, rate: u32 = 30u32) {

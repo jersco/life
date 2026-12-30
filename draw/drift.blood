@@ -1,0 +1,97 @@
+/// Makes `assets/drift.png`, the chance that fire and smoke are torn by (`shader/drift.blood`): a block of soft
+/// noise, 64 by 64 by 32, that goes on into itself on every side. Its 32 layers lie 8 beside each other, each with
+/// a rim of one point of its other side. Red is a layer and green the one over it, so that one read finds a place
+/// between two. Run it with `blood run --release life.draw.main -- drift`.
+namespace life.draw
+
+const DRIFT_SIDE: i64 = 64
+const DRIFT_HIGH: i64 = 32
+const DRIFT_ACROSS: i64 = 8
+const DRIFT_TILE: i64 = 66
+
+/// Which way it rises at each knot: twelve ways, by chance that is the same every time.
+const DRIFT_WAYS: [[i64; 3]; 12] = [
+    [1i64, 1i64, 0i64], [-1i64, 1i64, 0i64], [1i64, -1i64, 0i64], [-1i64, -1i64, 0i64],
+    [1i64, 0i64, 1i64], [-1i64, 0i64, 1i64], [1i64, 0i64, -1i64], [-1i64, 0i64, -1i64],
+    [0i64, 1i64, 1i64], [0i64, -1i64, 1i64], [0i64, 1i64, -1i64], [0i64, -1i64, -1i64],
+]
+
+/// Chance from a place in space and what it is layered for: the multiplying wraps round at 32 bits.
+@overflow(wrap)
+fn drift_chance(x: i64, y: i64, z: i64, own: i64) -> u32 {
+    let h = (x.to_u32() * 374761393u32) + (y.to_u32() * 668265263u32) + (z.to_u32() * 2147483647u32) + (own.to_u32() * 1274126177u32)
+    let h = (h ^ (h >> 13u32)) * 1274126177u32
+    let h = (h ^ (h >> 16u32)) * 2246822519u32
+    h ^ (h >> 13u32)
+}
+
+/// How it rises at one knot of the grid of `nx` by `nx` by `nz`, from the place inside its cell.
+fn drift_at(i: i64, j: i64, k: i64, f: f64, g: f64, h: f64, a: i64, b: i64, c: i64, nx: i64, nz: i64, own: i64) -> f64 {
+    let d = DRIFT_WAYS[(drift_chance((i + a) % nx, (j + b) % nx, (k + c) % nz, own) % 12u32).to_u64()]
+    d[0].to_f64() * (f - a.to_f64()) + d[1].to_f64() * (g - b.to_f64()) + d[2].to_f64() * (h - c.to_f64())
+}
+
+/// Soft noise that goes on into itself: `x`, `y` and `z` are points in a grid of `nx` by `nx` by `nz` cells.
+fn drift_rises(x: f64, y: f64, z: f64, nx: i64, nz: i64, own: i64) -> f64 {
+    let (i, j, k) = (x.floor().to_i64(), y.floor().to_i64(), z.floor().to_i64())
+    let (f, g, h) = (x - i.to_f64(), y - j.to_f64(), z - k.to_f64())
+    let (u, v, w) = (smooth_quintic(f), smooth_quintic(g), smooth_quintic(h))
+    let low_front = mix_number(drift_at(i, j, k, f, g, h, 0i64, 0i64, 0i64, nx, nz, own), drift_at(i, j, k, f, g, h, 1i64, 0i64, 0i64, nx, nz, own), u)
+    let low_back = mix_number(drift_at(i, j, k, f, g, h, 0i64, 1i64, 0i64, nx, nz, own), drift_at(i, j, k, f, g, h, 1i64, 1i64, 0i64, nx, nz, own), u)
+    let high_front = mix_number(drift_at(i, j, k, f, g, h, 0i64, 0i64, 1i64, nx, nz, own), drift_at(i, j, k, f, g, h, 1i64, 0i64, 1i64, nx, nz, own), u)
+    let high_back = mix_number(drift_at(i, j, k, f, g, h, 0i64, 1i64, 1i64, nx, nz, own), drift_at(i, j, k, f, g, h, 1i64, 1i64, 1i64, nx, nz, own), u)
+    mix_number(mix_number(low_front, low_back, v), mix_number(high_front, high_back, v), w)
+}
+
+/// One layer of the noise: `cells` knots to a side and `cells_z` down, `much` as strong, `own` the chance seed extra.
+fn drift_layer(x: i64, y: i64, z: i64, cells: i64, cells_z: i64, much: f64, own: i64) -> f64 {
+    let px = x.to_f64() / DRIFT_SIDE.to_f64() * cells.to_f64()
+    let py = y.to_f64() / DRIFT_SIDE.to_f64() * cells.to_f64()
+    let pz = z.to_f64() / DRIFT_HIGH.to_f64() * cells_z.to_f64()
+    much * drift_rises(px, py, pz, cells, cells_z, own)
+}
+
+/// One layer of the block at one point of a tile, as a number for the picture: 255 times the spread value there.
+fn drift_from(even: Vec<f32>, layer: i64, y: i64, x: i64) -> f32 {
+    255.0 * even[(((layer % DRIFT_HIGH) * DRIFT_SIDE + (y + DRIFT_SIDE - 1i64) % DRIFT_SIDE) * DRIFT_SIDE + (x + DRIFT_SIDE - 1i64) % DRIFT_SIDE).to_u64()]
+}
+
+/// Makes and writes `assets/drift.png`.
+pub fn make_drift() needs { std.sys.Fs, std.sys.Stdio } {
+    // Held as 32-bit floats: what is read back is the rounded number.
+    let all: Vec<f32> = Vec.filled((DRIFT_SIDE * DRIFT_SIDE * DRIFT_HIGH).to_u64(), 0.0f32)
+    let (low, high) = (9.0f64, -9.0f64)
+    for z in 0i64..DRIFT_HIGH {
+        for y in 0i64..DRIFT_SIDE {
+            for x in 0i64..DRIFT_SIDE {
+                let sum = drift_layer(x, y, z, 4i64, 4i64, 1.0, 1i64) + drift_layer(x, y, z, 8i64, 8i64, 0.5, 2i64) + drift_layer(x, y, z, 16i64, 8i64, 0.25, 3i64)
+                all[((z * DRIFT_SIDE + y) * DRIFT_SIDE + x).to_u64()] = sum.to_f32()
+                low = low.min(sum)
+                high = high.max(sum)
+            }
+        }
+    }
+    // Evenly spread: as much of it is under a half as over it, and all of 0 to 1 is used.
+    let order: Vec<u64> = Vec.from_fn(all.len(), { k => k })
+    order.sort_by({ a, b => if all[a] < all[b] { .Less } else if all[a] > all[b] { .Greater } else { .Equal } })
+    let even: Vec<f32> = Vec.filled(all.len(), 0.0f32)
+    for rank in 0u64..order.len() {
+        let at = order[rank]
+        even[at] = mix_number((all[at].to_f64() - low) / (high - low), rank.to_f64() / all.len().to_f64(), 0.6).to_f32()
+    }
+    let wide = (DRIFT_ACROSS * DRIFT_TILE).to_u64()
+    let tall = (DRIFT_HIGH / DRIFT_ACROSS * DRIFT_TILE).to_u64()
+    let out: Vec<f32> = Vec.filled(wide * tall * 3u64, 0.0f32)
+    for z in 0i64..DRIFT_HIGH {
+        for y in 0i64..DRIFT_TILE {
+            for x in 0i64..DRIFT_TILE {
+                let to = (((z / DRIFT_ACROSS * DRIFT_TILE + y) * DRIFT_ACROSS * DRIFT_TILE + z % DRIFT_ACROSS * DRIFT_TILE + x) * 3i64).to_u64()
+                out[to] = drift_from(even, z, y, x)
+                out[to + 1u64] = drift_from(even, z + 1i64, y, x)
+            }
+        }
+    }
+    let rgb: Vec<u8> = Vec.filled(wide * tall * 3u64, 0u8)
+    for i in 0u64..out.len() { rgb[i] = whole_byte(out[i].to_f64()) }
+    write_png_rgb("assets/drift.png", wide, tall, rgb)
+}

@@ -1,0 +1,111 @@
+/// Draws the siege's ground, `siege/assets/ground.png`: grass and trodden earth side by side, 512 pixels square,
+/// each of which repeats. Their alpha says which parts come first where a layer's edge is ragged. Run it with
+/// `blood run --release life.draw.main -- siege`.
+namespace life.draw
+
+const SIEGE_SIDE: i64 = 512
+
+/// Marks strewn over the square, held as 32-bit floats: how near the middle of the nearest one each point is, and
+/// its dice, the nearest in both.
+struct SiegeStrewn { near: Vec<f32>, whose: Vec<f32> }
+
+/// What the nearest mark says at one point of the square: how near its middle, and its dice.
+fn SiegeStrewn.value(s: SiegeStrewn, x: i64, y: i64) -> (f64, f64) {
+    let at = (y * SIEGE_SIDE + x).to_u64()
+    (s.near[at].to_f64(), s.whose[at].to_f64())
+}
+
+/// Strews `count` marks of `wide` by `high`, leaned a little, over the square: each point takes the mark whose
+/// middle it is nearest, 1 there and 0 outside.
+fn siege_strewn(count: i64, wide: f64, high: f64, seed: i64) -> SiegeStrewn {
+    let near: Vec<f32> = Vec.filled((SIEGE_SIDE * SIEGE_SIDE).to_u64(), 0.0f32)
+    let whose: Vec<f32> = Vec.filled((SIEGE_SIDE * SIEGE_SIDE).to_u64(), 0.0f32)
+    for n in 0i64..count {
+        let x = paired_dice(n, 1i64, seed) * SIEGE_SIDE.to_f64()
+        let y = paired_dice(n, 2i64, seed) * SIEGE_SIDE.to_f64()
+        let big = 0.5 + paired_dice(n, 3i64, seed)
+        let lean = (paired_dice(n, 4i64, seed) - 0.5) * 1.2
+        let (w, h) = (wide * big, high * big)
+        for j in (-h).ceil().to_i64()..=h.floor().to_i64() {
+            for i in (-(w + h)).ceil().to_i64()..=(w + h).floor().to_i64() {
+                let d = 1.0 - ((i.to_f64() - lean * j.to_f64()) / w).hypot(j.to_f64() / h)
+                if d <= 0.0 { continue }
+                let at = (mod_of((y + j.to_f64()).floor().to_i64(), SIEGE_SIDE) * SIEGE_SIDE + mod_of((x + i.to_f64()).floor().to_i64(), SIEGE_SIDE)).to_u64()
+                if d > near[at].to_f64() {
+                    near[at] = d.to_f32()
+                    whose[at] = paired_dice(n, 5i64, seed).to_f32()
+                }
+            }
+        }
+    }
+    SiegeStrewn { near, whose }
+}
+
+/// Noise that repeats over the square, `across` by `down` cells of it. `px` and `py` are points in the square.
+fn siege_noise(across: i64, down: i64, seed: i64, px: i64, py: i64) -> f64 {
+    let x = px.to_f64() / SIEGE_SIDE.to_f64() * across.to_f64()
+    let y = py.to_f64() / SIEGE_SIDE.to_f64() * down.to_f64()
+    let (i, j) = (x.floor().to_i64(), y.floor().to_i64())
+    let (u, v) = (smooth_cubic(x - i.to_f64()), smooth_cubic(y - j.to_f64()))
+    let a = paired_dice(mod_of(i, across), mod_of(j, down), seed)
+    let b = paired_dice(mod_of(i + 1i64, across), mod_of(j, down), seed)
+    let c = paired_dice(mod_of(i, across), mod_of(j + 1i64, down), seed)
+    let d = paired_dice(mod_of(i + 1i64, across), mod_of(j + 1i64, down), seed)
+    (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v
+}
+
+/// Layers of that noise, each twice as fine as the one before and half as strong, made even between 0 and 1.
+fn siege_many(from: i64, count: i64, seed: i64, px: i64, py: i64) -> f64 {
+    let sum = 0.0f64
+    let by = 2.0f64
+    for k in 0u64..count.to_u64() {
+        let cells = from << k.to_i64()
+        sum = sum + siege_noise(cells, cells, seed + k.to_i64(), px, py) / by
+        by = by * 2.0
+    }
+    let full = 1.0f64
+    for _ in 0i64..count { full = full * 2.0 }
+    sum / (1.0 - 1.0 / full)
+}
+
+/// The grass: broad patches, dry places, and the blades strewn over it.
+fn siege_grass(blades: SiegeStrewn, x: i64, y: i64) -> [f64; 4] {
+    let (b, who) = blades.value(x, y)
+    let up = (b * 1.6).min(1.0)
+    let c = mix_colour([58.0, 82.0, 34.0], [98.0, 118.0, 52.0], siege_many(3i64, 5i64, 1i64, x, y) * 0.7 + siege_many(24i64, 4i64, 20i64, x, y) * 0.3)
+    let c = mix_colour(c, [142.0, 136.0, 78.0], ((siege_many(4i64, 4i64, 40i64, x, y) - 0.52).max(0.0)) * 1.6)
+    let c = mix_colour(c, mix_colour([66.0, 96.0, 38.0], [150.0, 162.0, 84.0], who), up * 0.62)
+    [c[0], c[1], c[2], 30.0 + 200.0 * (siege_many(24i64, 4i64, 20i64, x, y) * 0.55 + up * 0.45)]
+}
+
+/// The trodden earth: clods, and the stones strewn over it.
+fn siege_earth(stones: SiegeStrewn, x: i64, y: i64) -> [f64; 4] {
+    let (s, who) = stones.value(x, y)
+    let k = siege_many(10i64, 5i64, 60i64, x, y)
+    let c = mix_colour([98.0, 80.0, 58.0], [156.0, 134.0, 100.0], k * 0.75 + siege_many(24i64, 4i64, 20i64, x, y) * 0.25)
+    if s > 0.0 {
+        let shaded = mix_colour(c, mix_colour([128.0, 118.0, 104.0], [176.0, 168.0, 152.0], who), (s * 4.0).min(1.0) * 0.9)
+        let f = 0.82 + 0.3 * s
+        c = [shaded[0] * f, shaded[1] * f, shaded[2] * f]
+    }
+    [c[0], c[1], c[2], 30.0 + 200.0 * k]
+}
+
+/// Makes and writes `siege/assets/ground.png`.
+pub fn make_siege() needs { std.sys.Fs, std.sys.Stdio } {
+    let blades = siege_strewn(26000i64, 1.1, 5.5, 7i64)
+    let stones = siege_strewn(420i64, 4.2, 3.0, 9i64)
+    let pixels: Vec<u8> = Vec.filled((SIEGE_SIDE * 2i64 * SIEGE_SIDE * 4i64).to_u64(), 0u8)
+    for y in 0i64..SIEGE_SIDE {
+        for x in 0i64..SIEGE_SIDE * 2i64 {
+            let lx = x % SIEGE_SIDE
+            let colour = if x / SIEGE_SIDE == 0i64 { siege_grass(blades, lx, y) } else { siege_earth(stones, lx, y) }
+            let at = ((y * SIEGE_SIDE * 2i64 + x) * 4i64).to_u64()
+            pixels[at] = whole_byte(colour[0])
+            pixels[at + 1u64] = whole_byte(colour[1])
+            pixels[at + 2u64] = whole_byte(colour[2])
+            pixels[at + 3u64] = whole_byte(colour[3])
+        }
+    }
+    write_png_rgba("siege/assets/ground.png", (SIEGE_SIDE * 2i64).to_u64(), SIEGE_SIDE.to_u64(), pixels)
+}

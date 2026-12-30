@@ -1,0 +1,143 @@
+/// Draws `assets/soil.png`: the chance that `shader/surface.blood` reads, worked out ahead, so that a pixel reads
+/// once what it would have to mix out of ten. Three layers, one under the other, 512 pixels square, that repeat.
+/// The first covers 768 points of the land: how its borders wander, its meadow's patches, its snow's drifts, light
+/// and dark. The second covers 128: the grit of bare earth as light falls on it, blades of grass, the glitter of
+/// snow; and in its alpha a number of chance for each pixel, for what moves or is larger than a layer (`grain`
+/// there). The third covers 256: the waves of water, how high they are and how they lean across and down, and
+/// where foam is torn. Run it with `blood run --release life.draw.main -- soil`.
+namespace life.draw
+
+const SOIL_SIDE: i64 = 512
+const SOIL_ROWS: i64 = 27
+
+/// Chance from a place and a seed: 0 up to 1. The multiplying wraps round at 32 bits.
+@overflow(wrap)
+fn soil_hash(i: i64, j: i64, seed: i64) -> f64 {
+    let h = (i.to_u32() * 0x27d4eb2du32) ^ (j.to_u32() * 0x165667b1u32) ^ ((seed + 1i64).to_u32() * 0x9e3779b1u32)
+    let h = (h ^ (h >> 15u32)) * 0x85ebca6bu32
+    let h = (h ^ (h >> 13u32)) * 0xc2b2ae35u32
+    (h ^ (h >> 16u32)).to_f64() / 4294967296.0
+}
+
+/// One knot of a turned grid: places that lie on the same knot of the tiled plane take the same chance.
+fn soil_turned_at(a: i64, b: i64, n: i64, seed: i64, i: i64, j: i64) -> f64 {
+    let p = floor_div(a * i + b * j, n)
+    let q = floor_div(a * j - b * i, n)
+    soil_hash(i - p * a + q * b, j - p * b - q * a, seed)
+}
+
+/// Soft chance on a grid that lies turned: `a` and `b` are how many of its cells one side of the picture crosses
+/// along the one and along the other, so that it repeats all the same. `x` and `y` are in the picture, 0 to 1.
+fn soil_turned(a: i64, b: i64, seed: i64, x: f64, y: f64) -> f64 {
+    let n = a * a + b * b
+    let u = a.to_f64() * x - b.to_f64() * y
+    let v = b.to_f64() * x + a.to_f64() * y
+    let (i, j) = (u.floor().to_i64(), v.floor().to_i64())
+    let (s, t) = (smooth_cubic(u - i.to_f64()), smooth_cubic(v - j.to_f64()))
+    let top_left = soil_turned_at(a, b, n, seed, i, j)
+    let top_right = soil_turned_at(a, b, n, seed, i + 1i64, j)
+    let bottom_left = soil_turned_at(a, b, n, seed, i, j + 1i64)
+    let bottom_right = soil_turned_at(a, b, n, seed, i + 1i64, j + 1i64)
+    (top_left * (1.0 - s) + top_right * s) * (1.0 - t) + (bottom_left * (1.0 - s) + bottom_right * s) * t
+}
+
+/// Chance along a line, `cells` of them to a side, another line for each `row`.
+fn soil_along(cells: i64, seed: i64, x: f64, row: i64) -> f64 {
+    let u = x * cells.to_f64()
+    let i = u.floor().to_i64()
+    let s = smooth_cubic(u - i.to_f64())
+    soil_hash(mod_of(i, cells), row, seed) * (1.0 - s) + soil_hash(mod_of(i + 1i64, cells), row, seed) * s
+}
+
+/// How the land's borders wander in the first layer.
+fn soil_edge(x: f64, y: f64) -> f64 {
+    let s = 0.0f64
+    s = s + soil_turned(31i64, 23i64, 1i64, x, y) * 0.52
+    s = s + soil_turned(30i64, 103i64, 2i64, x, y) * 0.26
+    s = s + soil_turned(-145i64, 288i64, 3i64, x, y) * 0.09
+    s
+}
+
+/// The meadow's patches in the first layer.
+fn soil_field(x: f64, y: f64) -> f64 {
+    let s = 0.0f64
+    s = s + soil_turned(8i64, 27i64, 4i64, x, y) * 0.65
+    s = s + soil_turned(-57i64, 115i64, 5i64, x, y) * 0.35
+    s
+}
+
+/// The snow's drifts in the first layer.
+fn soil_drift(x: f64, y: f64) -> f64 {
+    let s = 0.0f64
+    s = s + soil_turned(18i64, 14i64, 6i64, x, y) * 0.5
+    s = s + soil_turned(18i64, 63i64, 7i64, x, y) * 0.3
+    s = s + soil_turned(-107i64, 213i64, 8i64, x, y) * 0.2
+    s
+}
+
+/// Light and dark in the first layer.
+fn soil_patch(x: f64, y: f64) -> f64 { soil_turned(22i64, 17i64, 9i64, x, y) }
+
+/// The grit of bare earth in the second layer.
+fn soil_grit(x: f64, y: f64) -> f64 {
+    let s = 0.0f64
+    s = s + soil_turned(112i64, 85i64, 10i64, x, y) * 0.5
+    s = s + soil_turned(97i64, 331i64, 11i64, x, y) * 0.3
+    s = s + soil_turned(-229i64, 457i64, 12i64, x, y) * 0.2
+    s
+}
+
+/// How high the water stands in the third layer.
+fn soil_waves(x: f64, y: f64) -> f64 {
+    let s = 0.0f64
+    s = s + soil_turned(17i64, 13i64, 18i64, x, y) * 0.79
+    s = s + soil_turned(-60i64, 119i64, 19i64, x, y) * 0.21
+    s
+}
+
+/// Where the foam is torn in the third layer.
+fn soil_torn(x: f64, y: f64) -> f64 {
+    let s = 0.0f64
+    s = s + soil_turned(33i64, 25i64, 20i64, x, y) * 0.6
+    s = s + soil_turned(30i64, 103i64, 21i64, x, y) * 0.4
+    s
+}
+
+/// Makes and writes `assets/soil.png`: the three layers one under the other.
+pub fn make_soil() needs { std.sys.Fs, std.sys.Stdio } {
+    let pixels: Vec<u8> = Vec.filled((SOIL_SIDE * SOIL_SIDE * 3i64 * 4i64).to_u64(), 0u8)
+    for j in 0i64..SOIL_SIDE {
+        for i in 0i64..SOIL_SIDE {
+            let x = (i.to_f64() + 0.5) / SOIL_SIDE.to_f64()
+            let y = (j.to_f64() + 0.5) / SOIL_SIDE.to_f64()
+            let first = ((j * SOIL_SIDE + i) * 4i64).to_u64()
+            pixels[first] = whole_byte(soil_edge(x, y) / 0.87 * 255.0)
+            pixels[first + 1u64] = whole_byte(soil_field(x, y) * 255.0)
+            pixels[first + 2u64] = whole_byte(soil_drift(x, y) * 255.0)
+            pixels[first + 3u64] = whole_byte(soil_patch(x, y) * 255.0)
+            // The light comes over the grit from the upper right: what is higher than its neighbour there shines.
+            let here = soil_grit(x, y)
+            let there = soil_grit(x - 0.24 / 128.0, y + 0.20 / 128.0)
+            let earth = (here - 0.5) * 0.45 + ((here - there) * 2.6).clamp(-0.45, 0.45)
+            // Strokes from the root up, light at the tip, in rows that wander.
+            let row = y * SOIL_ROWS.to_f64() + soil_along(115i64, 14i64, x, 0i64)
+            let k = row.floor().to_i64()
+            let up = row - k.to_f64()
+            let blade = (soil_along(294i64, 15i64, x + soil_hash(mod_of(k, SOIL_ROWS), 0i64, 16i64) + up * 0.7 / 294.0, mod_of(k, SOIL_ROWS)) - 0.5) * (1.0 - 0.6 * up)
+            let second = (((j + SOIL_SIDE) * SOIL_SIDE + i) * 4i64).to_u64()
+            pixels[second] = whole_byte((earth / 1.35 + 0.5) * 255.0)
+            pixels[second + 1u64] = whole_byte((blade + 0.5) * 255.0)
+            pixels[second + 2u64] = whole_byte(soft_step(0.93, 0.985, soil_turned(236i64, 176i64, 13i64, x, y)) * 255.0)
+            pixels[second + 3u64] = whole_byte(soil_hash(i, j, 17i64) * 255.0)
+            // How much higher a wave is 1.3 points on, as `water` has it.
+            let high = soil_waves(x, y)
+            let on = 1.3 / 256.0
+            let third = (((j + SOIL_SIDE * 2i64) * SOIL_SIDE + i) * 4i64).to_u64()
+            pixels[third] = whole_byte(high * 255.0)
+            pixels[third + 1u64] = whole_byte(((soil_waves(x + on, y) - high) * 2.0 + 0.5) * 255.0)
+            pixels[third + 2u64] = whole_byte(((soil_waves(x, y + on) - high) * 2.0 + 0.5) * 255.0)
+            pixels[third + 3u64] = whole_byte(soil_torn(x, y) * 255.0)
+        }
+    }
+    write_png_rgba("assets/soil.png", SOIL_SIDE.to_u64(), (SOIL_SIDE * 3i64).to_u64(), pixels)
+}

@@ -1,0 +1,8 @@
+/// Pictures and shapes made by code, written into the assets of this repo and of its example, siege and wilds: run it
+/// with a word for each (`drift`, `soil`, `ground`, `siege`, `wilds`, `hut`, `folk`, or `all`), and it writes the same
+/// files the examples and shaders read. Nothing of it is in what a game runs.
+Package {
+    name: "life.draw"
+    entry: "life.draw.main"
+    deps: [Dep { name: "life.craft" }, Dep { name: "image", source: .Blood }]
+}

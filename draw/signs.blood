@@ -1,0 +1,76 @@
+/// What a land's spells draw on the ground, `assets/signs.webp`: 2048 by 1024 in 8 squares of 512, the three rings of six circles
+/// first, then frost and a burn, how bright (red) and when it comes (green). They are Bloodshot's: `signs.film` is a film whose every
+/// frame is one leaf. In a checkout of Bloodshot copy it to `src/examples/flagship/signs.blood`, `./scripts/bloodshot build signs`, and
+///
+///     SIGNS=sigil ./target/signs --size 1024x1024 --scale 1 --stills SHOTS/sigil --at f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13,f14,f15,f16,f17
+///     SIGNS=fern ./target/signs --size 1024x1024 --scale 1 --stills SHOTS/fern --at f0,f1,f2,f3
+///
+/// Then `blood run --release life.draw.main -- signs SHOTS`. They keep no colours: a point says how bright it is, as its root, so that
+/// the faint is not lost, and three pictures lie over each other in red, green and blue. The file is without a loss and larger than the one
+/// that is kept, which has the same points and was packed by Chrome: pack a new one there too.
+namespace life.draw
+
+/// A leaf is a square of so many points.
+const LEAF: u64 = 512u64
+
+/// What a byte of a picture is as light.
+fn sign_light(b: u8) -> f64 {
+    let x = b.to_f64() / 255.0
+    if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).pow(2.4) }
+}
+/// The light of every point of a leaf, from a picture twice as large each way.
+fn sign_leaf(file: str) -> Vec<f64> needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let p = image.decode(std.sys.Fs.read(file)?.view_of(), image.Caps.default())?
+    let row = p.w.to_u64() * 4u64
+    Vec.from_fn(LEAF * LEAF, { i =>
+        let at = i / LEAF * 2u64 * row + i % LEAF * 8u64
+        (sign_light(p.pixels[at]) + sign_light(p.pixels[at + 4u64]) + sign_light(p.pixels[at + row]) + sign_light(p.pixels[at + row + 4u64])) / 4.0
+    })
+}
+/// A leaf blurred over `far` points, along `step`: 1 for its rows, `LEAF` for its columns.
+fn sign_blurred(leaf: Vec<f64>, far: f64, step: u64) -> Vec<f64> {
+    let r = (far * 2.5).ceil().to_i64()
+    let share = Vec.from_fn((2 * r + 1).to_u64(), { i => let d = i.to_f64() - r.to_f64(); (0.0 - d * d / (2.0 * far * far)).exp() })
+    let all = 0.0f64
+    for s in share { all += s }
+    Vec.from_fn(leaf.len(), { i =>
+        let along = (i / step % LEAF).to_i64()
+        let sum = 0.0f64
+        for k in std.num.max(-r, 0 - along)..std.num.min(r + 1, LEAF.to_i64() - along) { sum += leaf[(i.to_i64() + k * step.to_i64()).to_u64()] * share[(k + r).to_u64()] }
+        sum / all
+    })
+}
+/// Light shines about itself, near and wide; at the rim of the square nothing is left.
+fn sign_shines(leaf: Vec<f64>, most: f64, near: f64, wide: f64) -> Vec<f64> {
+    let a = sign_blurred(sign_blurred(leaf, near, 1u64), near, LEAF)
+    let b = sign_blurred(sign_blurred(leaf, wide, 1u64), wide, LEAF)
+    Vec.from_fn(leaf.len(), { i =>
+        let (x, y) = (i % LEAF, i / LEAF)
+        let rim = std.num.min(std.num.min(x, LEAF - 1u64 - x), std.num.min(y, LEAF - 1u64 - y)).to_f64()
+        (leaf[i] + a[i] * 0.9 + b[i] * 0.8) * most * (rim / 6.0).min(1.0)
+    })
+}
+/// Sixty four steps are enough, and half as much to keep.
+fn sign_byte(x: f64) -> u8 { whole_byte(rounded(63.0 * x.clamp(0.0, 1.0).sqrt()) * 255.0 / 63.0) }
+
+fn make_signs(shots: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let leaves = std.tasks.par_map_dynamic(Vec.from_fn(22u64, { k => k }), 1u64, { k =>
+        let file = if k < 18u64 { "$shots/sigil/f$k.png" } else { "$shots/fern/f${k - 18u64}.png" }
+        let leaf = sign_leaf(file) ?? Vec.filled(LEAF * LEAF, 0.0f64)
+        if k < 18u64 { sign_shines(leaf, 1.1, 1.5, 5.0) } else if k % 2u64 == 0u64 { sign_shines(leaf, 0.8, 1.3, 4.0) } else { leaf.map({ x => x * x }) }
+    })
+    let wide = LEAF * 4u64
+    let pixels: Vec<u8> = Vec.from_fn(wide * LEAF * 2u64 * 4u64, { i => if i % 4u64 == 3u64 { 255u8 } else { 0u8 } })
+    for k in 0u64..leaves.len() {
+        // Three rings to a circle, in the three colours; then frost and the burn, brightness and time.
+        let (square, colour) = if k < 18u64 { (k / 3u64, k % 3u64) } else { (6u64 + (k - 18u64) / 2u64, k % 2u64) }
+        for i in 0u64..leaves[k].len() {
+            let (x, y) = (square % 4u64 * LEAF + i % LEAF, square / 4u64 * LEAF + i / LEAF)
+            pixels[(y * wide + x) * 4u64 + colour] = sign_byte(leaves[k][i])
+        }
+    }
+    try {
+        // All of it is kept: what lies in the three colours must not run into each other.
+        save_bytes("assets/signs.webp", image.webp_encode(image.Image { w: wide.to_u32(), h: (LEAF * 2u64).to_u32(), pixels: pixels.clone() })?)
+    } catch { _ => told("assets/signs.webp could not be written") }
+}

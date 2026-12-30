@@ -1,0 +1,40 @@
+/// Makes what the pictures and shapes in this repo are painted and built from: `blood run --release
+/// life.draw.main -- WORD`, run from the repo's root, writes them all.
+///
+///     drift    `assets/drift.png`
+///     soil     `assets/soil.png`
+///     ground   `example/assets/ground.png`
+///     siege    `siege/assets/ground.png`
+///     wilds    `wilds/assets/ground.png`, `trees.png` and `clouds.png`
+///     hut      `example/assets/hut.0.v` and `.i`, `hut.1.v` and `.i`, and `stuff.png`
+///     folk     `example/assets/hero.v` and `.i`, `sheep.v`, `.i` and `.s.i`
+///     all      all of the above
+///     signs SHOTS   `assets/signs.webp`, out of what Bloodshot made of `draw/signs.film`
+namespace life.draw
+
+pub fn main() {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let word = if args.len() > 0u64 { args[0].clone() } else { "" }
+        match word {
+            "drift" => make_drift()
+            "soil" => make_soil()
+            "ground" => make_ground()
+            "siege" => make_siege()
+            "wilds" => make_wilds()
+            "hut" => make_hut()
+            "folk" => make_folk()
+            "signs" => make_signs(if args.len() > 1u64 { args[1].clone() } else { "." })
+            "all" => {
+                make_drift()
+                make_soil()
+                make_ground()
+                make_siege()
+                make_wilds()
+                make_hut()
+                make_folk()
+            }
+            _ => told("drift | soil | ground | siege | wilds | hut | folk | signs SHOTS | all")
+        }
+    }
+}

@@ -1,0 +1,116 @@
+/// Draws the example's hut: its shape, `example/assets/hut.0.v` and `hut.0.i` (and the same as `hut.1`, from far),
+/// and its stuffs, `example/assets/stuff.png`: plaster, thatch and wood, 128 pixels square, with how high each
+/// place is in the alpha. README.md, "A shape's file", says what the numbers are. Run it with
+/// `blood run --release life.draw.main -- hut`.
+namespace life.draw
+
+const HUT_SIDE: i64 = 128
+const HUT_TALL: f64 = 1.5
+
+/// Puts one little-endian 16-bit number into a corner being built.
+fn hut_put16(mut corner: Vec<u8>, at: u64, value: i64) {
+    let u = (value & 65535i64).to_u64()
+    corner[at] = (u & 255u64).to_u8()
+    corner[at + 1u64] = ((u >> 8u64) & 255u64).to_u8()
+}
+
+/// Puts one 8-bit number into a corner being built, two's complement below 0.
+fn hut_put8(mut corner: Vec<u8>, at: u64, value: i64) {
+    corner[at] = ((value & 255i64).to_u64()).to_u8()
+}
+
+/// A flat face, its corners anticlockwise from outside; `stuff` its stuff, `what` what else it is, `piece` which
+/// piece it is of. Points go down to the right of the picture in x, up in y.
+fn hut_face(mut corners: Vec<u8>, mut triangles: Vec<u64>, points: [[f64; 3]], stuff: u8, what: u8, piece: i64) {
+    let e1 = [points[1][0] - points[0][0], points[1][1] - points[0][1], points[1][2] - points[0][2]]
+    let e2 = [points[2][0] - points[0][0], points[2][1] - points[0][1], points[2][2] - points[0][2]]
+    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
+    let long = length3(n[0], n[1], n[2])
+    let first = corners.len() / 20u64
+    let total = 0.0f64
+    for p in points { total = total + p[1] }
+    let high = (total / points.len().to_f64() / HUT_TALL).clamp(0.0, 1.0)
+    for p in points {
+        let corner: Vec<u8> = Vec.filled(20u64, 0u8)
+        for k in 0u64..3u64 { hut_put16(mut corner, k * 2u64, rounded(p[k] * 4096.0).to_i64()) }
+        hut_put16(mut corner, 6u64, rounded(high * 255.0).to_i64() * 128i64 + (piece * 47i64) % 128i64)
+        for k in 0u64..3u64 { hut_put8(mut corner, 8u64 + k, rounded(n[k] / long * 127.0).to_i64()) }
+        let open = if p[1] < 0.05 { 0.55 } else { 1.0 }
+        hut_put8(mut corner, 11u64, rounded(open * 127.0).to_i64())
+        let along = if n[0].abs() > n[2].abs() { p[2] } else { p[0] }
+        hut_put16(mut corner, 12u64, rounded(along * 2048.0).to_i64())
+        hut_put16(mut corner, 14u64, rounded(-p[1] * 2048.0).to_i64())
+        corner[16u64] = stuff
+        corner[17u64] = 0u8
+        corner[18u64] = what
+        for b in corner { corners.push(b) }
+    }
+    for k in 2u64..points.len() {
+        triangles.push(first)
+        triangles.push(first + k - 1u64)
+        triangles.push(first + k)
+    }
+}
+
+/// Five faces of a box (no bottom): x goes down to the right of the picture, z down to the left, y up; a tile is 1.
+fn hut_box(mut corners: Vec<u8>, mut triangles: Vec<u64>, x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64, stuff: u8, what: u8, piece: i64) {
+    hut_face(mut corners, mut triangles, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], stuff, what, piece)
+    hut_face(mut corners, mut triangles, [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], stuff, what, piece)
+    hut_face(mut corners, mut triangles, [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], stuff, what, piece)
+    hut_face(mut corners, mut triangles, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], stuff, what, piece)
+    hut_face(mut corners, mut triangles, [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], stuff, what, piece)
+}
+
+/// The colour of one point of one of the hut's four stuffs: plaster, thatch, wood, and a flat grey.
+fn hut_stuff_colour(kind: i64, x: i64, y: i64) -> [f64; 4] {
+    if kind == 0i64 {
+        let k = 0.6 * sine_noise(6i64, 1i64, HUT_SIDE, x, y) + 0.4 * sine_noise(32i64, 2i64, HUT_SIDE, x, y)
+        [188.0 + 40.0 * k, 176.0 + 40.0 * k, 150.0 + 36.0 * k, 90.0 + 120.0 * k]
+    } else if kind == 1i64 {
+        let k = 0.65 * sine_noise(64i64, 3i64, HUT_SIDE, x, (y / 16i64) * 16i64) + 0.35 * (1.0 - (y % 16i64).to_f64() / 16.0)
+        [120.0 + 80.0 * k, 96.0 + 66.0 * k, 52.0 + 38.0 * k, 40.0 + 200.0 * k]
+    } else if kind == 2i64 {
+        let k = 0.7 * sine_noise(64i64, 3i64, HUT_SIDE, x, 3i64) + 0.3 * sine_noise(32i64, 2i64, HUT_SIDE, x, y)
+        [74.0 + 46.0 * k, 52.0 + 34.0 * k, 34.0 + 24.0 * k, 60.0 + 150.0 * k]
+    } else { [128.0, 128.0, 128.0, 128.0] }
+}
+
+/// Makes and writes the hut: its shape near and far, and its stuffs.
+pub fn make_hut() needs { std.sys.Fs, std.sys.Stdio } {
+    let corners: Vec<u8> = []
+    let triangles: Vec<u64> = []
+    // Stuffs: plaster 0, thatch 1, wood 2.
+    hut_box(mut corners, mut triangles, -0.6, 0.6, 0.0, 0.62, -0.45, 0.45, 0u8, 0u8, 1i64)
+    for x in [-0.6f64, 0.6f64] {
+        for z in [-0.45f64, 0.45f64] { hut_box(mut corners, mut triangles, x - 0.05, x + 0.05, 0.0, 0.64, z - 0.05, z + 0.05, 2u8, 0u8, 2i64) }
+    }
+    hut_box(mut corners, mut triangles, -0.13, 0.13, 0.0, 0.42, 0.45, 0.48, 2u8, 0u8, 3i64)
+    for x in [-0.38f64, 0.38f64] { hut_box(mut corners, mut triangles, x - 0.09, x + 0.09, 0.24, 0.42, 0.45, 0.47, 2u8, 1u8, 4i64) }
+    hut_box(mut corners, mut triangles, 0.6, 0.62, 0.24, 0.42, -0.1, 0.1, 2u8, 1u8, 4i64)
+    let (e, y, r, w) = (0.70f64, 0.58f64, 1.22f64, 0.56f64)
+    hut_face(mut corners, mut triangles, [[-e, y, w], [e, y, w], [e, r, 0.0], [-e, r, 0.0]], 1u8, 0u8, 5i64)
+    hut_face(mut corners, mut triangles, [[e, y, -w], [-e, y, -w], [-e, r, 0.0], [e, r, 0.0]], 1u8, 0u8, 6i64)
+    for s in [1.0f64, -1.0f64] {
+        let x = s * 0.6
+        hut_face(mut corners, mut triangles, [[x, 0.62, s * 0.45], [x, 0.62, -s * 0.45], [x, 1.14, 0.0]], 0u8, 0u8, 7i64)
+    }
+    hut_box(mut corners, mut triangles, 0.26, 0.42, 0.95, 1.42, -0.2, -0.04, 0u8, 0u8, 8i64)
+    let tri_bytes: Vec<u8> = []
+    for t in triangles { tri_bytes.push_u16_le(t.to_u16()) }
+    for far in 0i64..2i64 {
+        save_bytes("example/assets/hut.$far.v", corners)
+        save_bytes("example/assets/hut.$far.i", tri_bytes)
+    }
+    let pixels: Vec<u8> = Vec.filled((HUT_SIDE * 4i64 * HUT_SIDE * 4i64).to_u64(), 0u8)
+    for y in 0i64..HUT_SIDE {
+        for x in 0i64..HUT_SIDE * 4i64 {
+            let colour = hut_stuff_colour(x / HUT_SIDE, x % HUT_SIDE, y)
+            let at = ((y * HUT_SIDE * 4i64 + x) * 4i64).to_u64()
+            pixels[at] = whole_byte(colour[0])
+            pixels[at + 1u64] = whole_byte(colour[1])
+            pixels[at + 2u64] = whole_byte(colour[2])
+            pixels[at + 3u64] = whole_byte(colour[3])
+        }
+    }
+    write_png_rgba("example/assets/stuff.png", (HUT_SIDE * 4i64).to_u64(), HUT_SIDE.to_u64(), pixels)
+}

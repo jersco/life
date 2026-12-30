@@ -1,0 +1,33 @@
+/// Draws the example's ground, `example/assets/ground.png`: two textures side by side that each repeat, grass and
+/// water, 128 pixels square. Their alpha says which parts come first where a layer's edge is ragged. Run it with
+/// `blood run --release life.draw.main -- ground`.
+namespace life.draw
+
+const GROUND_SIDE: i64 = 128
+
+/// The colour of one point of one of the two textures: grass first, then water.
+fn ground_colour(texture: i64, x: i64, y: i64) -> [f64; 4] {
+    if texture == 0i64 {
+        let k = 0.6 * sine_noise(8i64, 1i64, GROUND_SIDE, x, y) + 0.4 * sine_noise(32i64, 2i64, GROUND_SIDE, x, y)
+        [70.0 + 50.0 * k, 125.0 + 60.0 * k, 55.0 + 25.0 * k, 40.0 + 200.0 * sine_noise(16i64, 3i64, GROUND_SIDE, x, y)]
+    } else {
+        let k = 0.7 * sine_noise(6i64, 4i64, GROUND_SIDE, x, (y * 2i64) % GROUND_SIDE) + 0.3 * sine_noise(32i64, 2i64, GROUND_SIDE, x, y)
+        [45.0 + 40.0 * k, 105.0 + 60.0 * k, 165.0 + 60.0 * k, 40.0 + 200.0 * sine_noise(16i64, 3i64, GROUND_SIDE, x, y)]
+    }
+}
+
+/// Makes and writes `example/assets/ground.png`.
+pub fn make_ground() needs { std.sys.Fs, std.sys.Stdio } {
+    let pixels: Vec<u8> = Vec.filled((GROUND_SIDE * 2i64 * GROUND_SIDE * 4i64).to_u64(), 0u8)
+    for y in 0i64..GROUND_SIDE {
+        for x in 0i64..GROUND_SIDE * 2i64 {
+            let colour = ground_colour(x / GROUND_SIDE, x % GROUND_SIDE, y)
+            let at = ((y * GROUND_SIDE * 2i64 + x) * 4i64).to_u64()
+            pixels[at] = whole_byte(colour[0])
+            pixels[at + 1u64] = whole_byte(colour[1])
+            pixels[at + 2u64] = whole_byte(colour[2])
+            pixels[at + 3u64] = whole_byte(colour[3])
+        }
+    }
+    write_png_rgba("example/assets/ground.png", (GROUND_SIDE * 2i64).to_u64(), GROUND_SIDE.to_u64(), pixels)
+}

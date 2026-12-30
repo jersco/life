@@ -11,7 +11,7 @@ const MEADOW_FULL: f32 = 0.9
 /// 0..1 how much of grass's own colour stays: a quarter less than painted
 const MEADOW_SAT: f32 = 0.80
 const MEADOW_DIM: f32 = 0.86
-/// How broad its patches are stands in scripts/soil.mjs (`field`).
+/// How broad its patches are stands in draw/soil.blood (`field`).
 /// 0.25..0.45 patch value below which all is dark moss
 const MOSS_TO: f32 = 0.26
 /// 0.38..0.60 patch value above which none is moss
@@ -55,7 +55,7 @@ fn lamps_now(numbers: life.GroundNumbers) -> simd<f32, 2> { bgpu.zw(numbers.art)
 
 /// Chance that changes softly from one whole number to the next, 0 to 1. The picture holds a number for each, and the
 /// sampler mixes the four round a place in one go. Whatever lies still on the land and is small enough to repeat is not
-/// asked for here but read from `soil`, where it is worked out already (scripts/soil.mjs): each `grain` costs a read.
+/// asked for here but read from `soil`, where it is worked out already (draw/soil.blood): each `grain` costs a read.
 fn grain(p: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> f32 {
     let i = bgpu.floor2(p)
     let f = p - i

@@ -1,0 +1,260 @@
+/// Draws the example's hero and its sheep: `example/assets/hero.v`, `hero.i`, `sheep.v`, `sheep.i` and
+/// `sheep.s.i`. Both are rings, one over (or behind) another, with a skin between them. `shader/hero.blood` and
+/// `shader/sheep.blood` say what a corner has. Run it with `blood run --release life.draw.main -- folk`.
+namespace life.draw
+
+/// One ring of a body: where it is, how wide across and along, its colour, and what a corner of it has besides.
+@derive(Copy)
+struct FolkRing {
+    at: [f64; 3]
+    r: [f64; 2]
+    colour: [u8; 3]
+    on_first: u8 = 0u8
+    on_second: u8 = 0u8
+    on_weight: f64 = 0.0
+    part: u8 = 0u8
+    when: f64 = 0.0
+    takes: f64 = 1.0
+    about: [f64; 2] = [0.0, 0.0]
+}
+
+/// A ring of a hero, hanging on one bone.
+fn hero_ring(at: [f64; 3], r: [f64; 2], colour: [u8; 3], bone: u8) -> FolkRing {
+    FolkRing { at, r, colour, on_first: bone, on_second: bone }
+}
+
+/// A ring of a hero, hanging between two bones.
+fn hero_ring_between(at: [f64; 3], r: [f64; 2], colour: [u8; 3], first: u8, second: u8, weight: f64) -> FolkRing {
+    FolkRing { at, r, colour, on_first: first, on_second: second, on_weight: weight }
+}
+
+/// A ring of a sheep: `part` 0 its body, 1 its head, 2 a leg, 3 its shadow; `about` what that turns about (up,
+/// forward); `when` a leg's turn, 0 to 1.
+fn sheep_ring(at: [f64; 3], r: [f64; 2], colour: [u8; 3], part: u8, when: f64, takes: f64, about: [f64; 2]) -> FolkRing {
+    FolkRing { at, r, colour, part, when, takes, about }
+}
+
+/// No shadow yet: this stands for a mark past the last triangle that is never reached.
+const FOLK_NO_SHADOW: u64 = 18446744073709551615u64
+
+/// A body being skinned: its corners as bytes, its triangles, how many corners, and where its shadow's triangles
+/// begin (`FOLK_NO_SHADOW` while there is no shadow).
+struct FolkBody {
+    corners: Vec<u8>
+    triangles: Vec<u64>
+    count: u64
+    last: u64
+    hero: bool
+}
+
+/// One signed byte for a corner, from a number already rounded.
+fn folk_signed_byte(value: i64) -> u8 { ((value & 255i64).to_u64()).to_u8() }
+
+/// Puts a place or a way into a corner being built: three numbers as 32-bit floats, little-endian.
+fn folk_push_place(mut corner: Vec<u8>, values: [f64; 3]) {
+    for v in values { corner.push_u32_le(v.to_f32().to_bits()) }
+}
+
+/// Puts a way and how open it is into a corner being built: four signed bytes, each 127 at most.
+fn folk_push_ways(mut corner: Vec<u8>, n: [f64; 3], open: f64) {
+    for k in 0u64..3u64 { corner.push(folk_signed_byte(rounded(n[k] * 127.0).to_i64())) }
+    corner.push(folk_signed_byte(rounded(open * 127.0).to_i64()))
+}
+
+/// One corner of a hero, 24 bytes: place, way and openness, colour, and the bones it hangs on.
+fn folk_hero_corner(p: [f64; 3], n: [f64; 3], ring: FolkRing) -> Vec<u8> {
+    let corner: Vec<u8> = []
+    folk_push_place(mut corner, p)
+    folk_push_ways(mut corner, n, (0.55 + p[1] * 0.4).min(1.0))
+    for c in ring.colour { corner.push(c) }
+    corner.push(255u8)
+    corner.push(ring.on_first)
+    corner.push(ring.on_second)
+    corner.push(whole_byte(ring.on_weight * 255.0))
+    corner.push(0u8)
+    corner
+}
+
+/// One corner of a sheep, 32 bytes: place, way and openness, colour, its part and turn, and what it turns about.
+fn folk_sheep_corner(p: [f64; 3], n: [f64; 3], ring: FolkRing) -> Vec<u8> {
+    let corner: Vec<u8> = []
+    folk_push_place(mut corner, p)
+    folk_push_ways(mut corner, n, (0.35 + p[1]).min(1.0))
+    for c in ring.colour { corner.push(c) }
+    corner.push(255u8)
+    corner.push(ring.part)
+    corner.push(whole_byte(ring.when * 255.0))
+    corner.push(whole_byte(ring.takes * 255.0))
+    corner.push(0u8)
+    corner.push_u32_le(ring.about[0].to_f32().to_bits())
+    corner.push_u32_le(ring.about[1].to_f32().to_bits())
+    corner
+}
+
+/// Adds one triangle, turned one way or the other as the body was skinned.
+fn folk_add(mut body: FolkBody, a: u64, b: u64, c: u64, turned: bool) {
+    if turned {
+        body.triangles.push(a)
+        body.triangles.push(b)
+        body.triangles.push(c)
+    } else {
+        body.triangles.push(a)
+        body.triangles.push(c)
+        body.triangles.push(b)
+    }
+}
+
+/// Draws the skin between rings: `up` when they lie flat, one over another; else they stand, one behind another.
+fn folk_skin(mut body: FolkBody, rings: [FolkRing], up: bool, sides: u64) {
+    let first = body.count
+    let axis: u64 = if up { 1u64 } else { 2u64 }
+    for k in 0u64..rings.len() {
+        let ring = rings[k]
+        let before = if k == 0u64 { ring } else { rings[k - 1u64] }
+        let after = if k + 1u64 >= rings.len() { ring } else { rings[k + 1u64] }
+        let along_raw = after.at[axis] - before.at[axis]
+        let along = if along_raw == 0.0 { 0.001 } else { along_raw }
+        let along_sign = if along > 0.0 { 1.0 } else if along < 0.0 { -1.0 } else { 0.0 }
+        for i in 0u64..sides {
+            let t = i.to_f64() / sides.to_f64() * 2.0 * std.f64.PI
+            let (s, c) = t.sin_cos()
+            let px = ring.at[0] + c * ring.r[0]
+            let py = if up { ring.at[1] } else { ring.at[1] + s * ring.r[1] }
+            let pz = if up { ring.at[2] + s * ring.r[1] } else { ring.at[2] }
+            let p = [px, py, pz]
+            let slope = -(after.r[0] + after.r[1] - (before.r[0] + before.r[1])) / 2.0 / along.abs() * along_sign
+            let n = if up { [c / ring.r[0].max(0.001), 0.0, s / ring.r[1].max(0.001)] } else { [c / ring.r[0].max(0.001), s / ring.r[1].max(0.001), 0.0] }
+            let l = length3(n[0], n[1], n[2])
+            n = [n[0] / l, n[1] / l, n[2] / l]
+            n[axis] = slope
+            // At its ends a skin is closed and looks outward.
+            if k == 0u64 { n[axis] = -along_sign * 3.0 }
+            if k == rings.len() - 1u64 { n[axis] = along_sign * 3.0 }
+            let m = length3(n[0], n[1], n[2])
+            let way = [n[0] / m, n[1] / m, n[2] / m]
+            let corner = if body.hero { folk_hero_corner(p, way, ring) } else { folk_sheep_corner(p, way, ring) }
+            for b in corner { body.corners.push(b) }
+            body.count = body.count + 1u64
+        }
+    }
+    let turned = up == (rings[rings.len() - 1u64].at[axis] > rings[0].at[axis])
+    for k in 0u64..rings.len() - 1u64 {
+        for i in 0u64..sides {
+            folk_add(mut body, first + k * sides + i % sides, first + (k + 1u64) * sides + i % sides, first + k * sides + (i + 1u64) % sides, turned)
+            folk_add(mut body, first + k * sides + (i + 1u64) % sides, first + (k + 1u64) * sides + i % sides, first + (k + 1u64) * sides + (i + 1u64) % sides, turned)
+        }
+    }
+    for i in 2u64..sides {
+        folk_add(mut body, first, first + i - 1u64, first + i, turned)
+        folk_add(mut body, first + (rings.len() - 1u64) * sides, first + (rings.len() - 1u64) * sides + i, first + (rings.len() - 1u64) * sides + i - 1u64, turned)
+    }
+}
+
+/// Writes a body: its corners, its triangles, and its shadow's triangles in a file of their own if it has them.
+fn folk_save(body: FolkBody, name: str) needs { std.sys.Fs, std.sys.Stdio } {
+    save_bytes("example/assets/$name.v", body.corners)
+    let main_end = std.num.min(body.last, body.triangles.len())
+    let main_bytes: Vec<u8> = []
+    for i in 0u64..main_end { main_bytes.push_u16_le(body.triangles[i].to_u16()) }
+    save_bytes("example/assets/$name.i", main_bytes)
+    if body.last < FOLK_NO_SHADOW {
+        let shadow_bytes: Vec<u8> = []
+        for i in body.last..body.triangles.len() { shadow_bytes.push_u16_le(body.triangles[i].to_u16()) }
+        save_bytes("example/assets/$name.s.i", shadow_bytes)
+    }
+    told("$name ${body.count} corners, ${body.triangles.len() / 3u64} triangles")
+}
+
+/// Makes and writes the hero and the sheep.
+pub fn make_folk() needs { std.sys.Fs, std.sys.Stdio } {
+    let skin_colour: [u8; 3] = [224u8, 172u8, 132u8]
+    let tunic: [u8; 3] = [168u8, 44u8, 38u8]
+    let belt: [u8; 3] = [70u8, 46u8, 28u8]
+    let hose: [u8; 3] = [92u8, 84u8, 74u8]
+    let boot: [u8; 3] = [58u8, 38u8, 26u8]
+    let hair: [u8; 3] = [84u8, 52u8, 28u8]
+    let hood: [u8; 3] = [196u8, 152u8, 62u8]
+    // Bones: hip 0, chest 1, head 2, arm 3 and leg 9 on one side, 3 and 9 more on the other.
+    let (hip, chest, head, arm0, leg0) = (0u8, 1u8, 2u8, 3u8, 9u8)
+    let hero = FolkBody { corners: [], triangles: [], count: 0u64, last: FOLK_NO_SHADOW, hero: true }
+    folk_skin(mut hero, [
+        hero_ring([0.0, 0.72, 0.0], [0.20, 0.155], tunic, hip), hero_ring([0.0, 0.90, 0.0], [0.165, 0.125], tunic, hip),
+        hero_ring_between([0.0, 1.00, 0.0], [0.145, 0.108], belt, hip, chest, 0.3), hero_ring_between([0.0, 1.05, 0.0], [0.145, 0.108], belt, hip, chest, 0.6),
+        hero_ring([0.0, 1.06, 0.0], [0.142, 0.105], tunic, chest), hero_ring([0.0, 1.28, 0.0], [0.185, 0.125], tunic, chest),
+        hero_ring([0.0, 1.42, 0.0], [0.170, 0.100], hood, chest), hero_ring_between([0.0, 1.49, 0.0], [0.075, 0.070], hood, chest, head, 0.3),
+        hero_ring([0.0, 1.53, 0.0], [0.055, 0.055], skin_colour, head),
+    ], true, 14u64)
+    folk_skin(mut hero, [
+        hero_ring([0.0, 1.52, 0.02], [0.050, 0.055], skin_colour, head), hero_ring([0.0, 1.57, 0.02], [0.078, 0.088], skin_colour, head),
+        hero_ring([0.0, 1.66, 0.01], [0.092, 0.104], skin_colour, head), hero_ring([0.0, 1.70, 0.00], [0.098, 0.110], hair, head),
+        hero_ring([0.0, 1.77, -0.01], [0.082, 0.094], hair, head), hero_ring([0.0, 1.81, -0.02], [0.030, 0.036], hair, head),
+    ], true, 12u64)
+    for (side, more) in [(1.0f64, 0u8), (-1.0f64, 3u8)] {
+        let (arm, leg) = (arm0 + more, leg0 + more)
+        folk_skin(mut hero, [
+            hero_ring_between([side * 0.170, 1.44, 0.0], [0.045, 0.050], tunic, chest, arm, 0.5),
+            hero_ring([side * 0.190, 1.38, 0.0], [0.058, 0.060], tunic, arm),
+            hero_ring_between([side * 0.228, 1.16, 0.0], [0.046, 0.048], tunic, arm, arm + 1u8, 0.3),
+            hero_ring_between([side * 0.236, 1.10, 0.0], [0.043, 0.045], tunic, arm, arm + 1u8, 0.7),
+            hero_ring([side * 0.262, 0.91, 0.02], [0.038, 0.040], tunic, arm + 1u8),
+            hero_ring_between([side * 0.262, 0.90, 0.02], [0.027, 0.030], skin_colour, arm + 1u8, arm + 2u8, 0.5),
+            hero_ring([side * 0.268, 0.82, 0.03], [0.026, 0.044], skin_colour, arm + 2u8),
+            hero_ring([side * 0.268, 0.75, 0.035], [0.014, 0.024], skin_colour, arm + 2u8),
+        ], true, 8u64)
+        folk_skin(mut hero, [
+            hero_ring_between([side * 0.080, 0.93, 0.0], [0.080, 0.095], hose, hip, leg, 0.5),
+            hero_ring([side * 0.082, 0.80, 0.0], [0.080, 0.090], hose, leg),
+            hero_ring_between([side * 0.088, 0.56, 0.01], [0.056, 0.062], hose, leg, leg + 1u8, 0.3),
+            hero_ring_between([side * 0.088, 0.48, 0.01], [0.054, 0.058], hose, leg, leg + 1u8, 0.7),
+            hero_ring([side * 0.090, 0.37, 0.0], [0.056, 0.062], hose, leg + 1u8),
+            hero_ring([side * 0.090, 0.36, 0.0], [0.064, 0.070], boot, leg + 1u8),
+            hero_ring_between([side * 0.092, 0.14, -0.01], [0.046, 0.052], boot, leg + 1u8, leg + 2u8, 0.5),
+            hero_ring([side * 0.092, 0.07, 0.03], [0.050, 0.105], boot, leg + 2u8),
+            hero_ring([side * 0.092, 0.00, 0.05], [0.052, 0.140], boot, leg + 2u8),
+        ], true, 8u64)
+    }
+    folk_save(hero, "hero")
+
+    let wool: [u8; 3] = [226u8, 220u8, 204u8]
+    let face: [u8; 3] = [52u8, 44u8, 40u8]
+    let black: [u8; 3] = [0u8, 0u8, 0u8]
+    let sheep = FolkBody { corners: [], triangles: [], count: 0u64, last: FOLK_NO_SHADOW, hero: false }
+    folk_skin(mut sheep, [
+        sheep_ring([0.0, 0.70, -0.52], [0.04, 0.04 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.69, -0.48], [0.15, 0.15 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.67, -0.36], [0.24, 0.24 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.65, -0.12], [0.27, 0.27 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.66, 0.14], [0.27, 0.27 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.70, 0.34], [0.23, 0.23 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.74, 0.46], [0.14, 0.14 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+        sheep_ring([0.0, 0.75, 0.50], [0.04, 0.04 * 1.02], wool, 0u8, 0.0, 1.0, [0.0, 0.0]),
+    ], false, 12u64)
+    folk_skin(mut sheep, [
+        sheep_ring([0.0, 0.80, 0.34], [0.09, 0.09 * 1.05], wool, 1u8, 0.0, 0.3, [0.76, 0.40]),
+        sheep_ring([0.0, 0.87, 0.44], [0.115, 0.115 * 1.05], wool, 1u8, 0.0, 1.0, [0.76, 0.40]),
+        sheep_ring([0.0, 0.91, 0.54], [0.10, 0.10 * 1.05], wool, 1u8, 0.0, 1.0, [0.76, 0.40]),
+        sheep_ring([0.0, 0.90, 0.55], [0.075, 0.075 * 1.05], face, 1u8, 0.0, 1.0, [0.76, 0.40]),
+        sheep_ring([0.0, 0.84, 0.66], [0.060, 0.060 * 1.05], face, 1u8, 0.0, 1.0, [0.76, 0.40]),
+        sheep_ring([0.0, 0.80, 0.74], [0.030, 0.030 * 1.05], face, 1u8, 0.0, 1.0, [0.76, 0.40]),
+    ], false, 10u64)
+    for s in [1.0f64, -1.0f64] {
+        let ears_x: [f64; 3] = [0.09, 0.13, 0.19]
+        let ears_r: [f64; 3] = [0.012, 0.034, 0.012]
+        folk_skin(mut sheep, [
+            sheep_ring([s * ears_x[0], 0.93 - ears_x[0] * 0.2, 0.49], [0.028, ears_r[0]], face, 1u8, 0.0, 1.0, [0.76, 0.40]),
+            sheep_ring([s * ears_x[1], 0.93 - ears_x[1] * 0.2, 0.49 + 0.012], [0.028, ears_r[1]], face, 1u8, 0.0, 1.0, [0.76, 0.40]),
+            sheep_ring([s * ears_x[2], 0.93 - ears_x[2] * 0.2, 0.49 + 0.012 * 2.0], [0.028, ears_r[2]], face, 1u8, 0.0, 1.0, [0.76, 0.40]),
+        ], false, 6u64)
+    }
+    for (x, z, when) in [(0.12f64, 0.30f64, 0.0f64), (-0.12f64, 0.30f64, 0.5f64), (0.12f64, -0.32f64, 0.5f64), (-0.12f64, -0.32f64, 0.0f64)] {
+        folk_skin(mut sheep, [
+            sheep_ring([x, 0.50, z], [0.055, 0.055], wool, 2u8, when, 1.0, [0.52, z]), sheep_ring([x, 0.36, z], [0.036, 0.036], face, 2u8, when, 1.0, [0.52, z]),
+            sheep_ring([x, 0.04, z], [0.026, 0.026], face, 2u8, when, 1.0, [0.52, z]), sheep_ring([x, 0.0, z], [0.032, 0.032], face, 2u8, when, 1.0, [0.52, z]),
+        ], true, 6u64)
+    }
+    sheep.last = sheep.triangles.len()
+    folk_skin(mut sheep, [
+        sheep_ring([0.0, 0.0, 0.0], [1.0, 1.0], black, 3u8, 0.0, 1.0, [0.0, 0.0]), sheep_ring([0.0, 0.001, 0.0], [0.001, 0.001], black, 3u8, 0.0, 1.0, [0.0, 0.0]),
+    ], true, 14u64)
+    folk_save(sheep, "sheep")
+}

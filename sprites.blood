@@ -472,7 +472,7 @@ fn land_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: Ve
 /// The picture of chance that the shaders read under a sky.
 fn grain() -> ui.Texture { ui.Texture { source: "asset:life/grain.png", wide: 256u32, high: 256u32, across: 1u32, down: 1u32 } }
 
-/// The same for the ground, with what lies still on the land worked out ahead (scripts/soil.mjs).
+/// The same for the ground, with what lies still on the land worked out ahead (draw/soil.blood).
 fn soil() -> ui.Texture { ui.Texture { source: "asset:life/soil.png", wide: 512u32, high: 1536u32, across: 1u32, down: 3u32 } }
 
 /// One draw of records cut from `sheet`, with the picture of chance or without.
