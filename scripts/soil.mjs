@@ -1,4 +1,4 @@
-// Draws assets/soil.png: the chance that `surface.wgsl` reads, worked out ahead, so that a pixel reads once what it would
+// Draws assets/soil.png: the chance that `shader/surface.blood` reads, worked out ahead, so that a pixel reads once what it would
 // have to mix out of ten. Three layers, one under the other, 512 pixels square, that repeat. Run it after a change.
 //   node scripts/soil.mjs
 // The first covers 768 points of the land: how its borders wander, its meadow's patches, its snow's drifts, light and dark.

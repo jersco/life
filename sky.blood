@@ -1,6 +1,6 @@
 /// The light of an hour, for all that is drawn of a world. Amounts are of light, not
 /// of colour on a screen: 1 lights a white thing white. The shaders add up sun, sky and the ground's own glow, and then
-/// bring the sum to what a screen can show (`as_seen` in light.part.wgsl).
+/// bring the sum to what a screen can show (`as_seen` in shader/light.blood).
 namespace life
 
 @derive(Copy)

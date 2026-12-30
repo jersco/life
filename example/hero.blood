@@ -11,7 +11,7 @@ priv const STEPS: f32 = 1.5
 /// Beats he waves for when he is there.
 priv const WAVES: u64 = 16u64
 
-/// What he does, as hero.wgsl numbers it.
+/// What he does, as shader/hero.blood numbers it.
 priv const WAITS: f32 = 0.0
 priv const WALKS: f32 = 1.0
 priv const GREETS: f32 = 2.0

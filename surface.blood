@@ -213,7 +213,7 @@ fn ground_ahead(surface: life.Mesh, show: life.Show) -> Vec<ui.Draw> {
 /// Whether nothing under such a paint shows, where a point's `color.a` is 1.
 fn covers(p: life.Paint) -> bool { !p.water && p.soft <= 0.0 && p.ragged <= 0.0 && p.tint.a >= 1.0 && p.cover >= 0.0 }
 
-/// The bytes of one point, as `surface.wgsl` reads them.
+/// The bytes of one point, as `shader/surface.blood` reads them.
 const POINT: u64 = 20u64
 priv const POINTS: u64 = 65536u64
 priv const PAINTS: u64 = 16u64
@@ -233,7 +233,7 @@ priv fn under_of(p: life.Paint, last: u32, lit: bool) -> f32 {
     std.num.max<f32>(p.band, 0.0)
 }
 
-/// What the shader is given of the light and the paints: see `surface.wgsl`.
+/// What the shader is given of the light and the paints: see `shader/surface.blood`.
 priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.Lamps, coarse: u32) -> Vec<f32> {
     let last = std.num.max<u32>(m.textures.across, 1u32) * std.num.max<u32>(m.textures.down, 1u32) - 1u32
     let none = life.four(0.0, 0.0, 0.0, 0.0)
@@ -349,7 +349,7 @@ fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32, paints: Vec<life.Paint>
     .Some(life.Piece { id, place: ui.Kept.of(place.view_of()), points: ui.Kept.of(data.view_of()), solid: ui.Kept.of(solid.view_of()), rest: ui.Kept.of(rest.view_of()), by })
 }
 
-/// The bytes of one point of a `life.Mixed`, as `mixed.wgsl` reads them.
+/// The bytes of one point of a `life.Mixed`, as `shader/mixed.blood` reads them.
 priv const MIXED_POINT: u64 = 28u64
 
 /// `m` as the still ground of a piece: where its points count from, the points and the triangles.

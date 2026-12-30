@@ -1,37 +1,30 @@
 /// What the shaders are told as records is what `records.blood` says.
 namespace life.records_tests
 
-/// What a shader's code says of the bytes of its records.
-fn reads(shader: ui.Shader) -> str {
-    let out = ""
-    for line in shader.code.lines() { if line.starts_with("--- ") { break }; if line.starts_with("field ") { out = "$out$line\n" } }
-    out
-}
-
 test "each record lies as its shader reads it" {
     let flame: Option<life.FlameRec> = .None
-    assert life.Record.layout(flame) == reads(life.flames_shader()) && life.record_size(flame) == life.flames_shader().record.to_u64()
+    assert life.Record.layout(flame) == life.record_read(life.flames_shader()) && life.record_size(flame) == life.flames_shader().record.to_u64()
     let flare: Option<life.FlareRec> = .None
-    assert life.Record.layout(flare) == reads(life.flares_shader()) && life.record_size(flare) == life.flares_shader().record.to_u64()
+    assert life.Record.layout(flare) == life.record_read(life.flares_shader()) && life.record_size(flare) == life.flares_shader().record.to_u64()
     let chunk: Option<life.ChunkRec> = .None
-    assert life.Record.layout(chunk) == reads(life.chunks_shader()) && life.record_size(chunk) == life.chunks_shader().record.to_u64()
-    assert life.Record.layout(chunk) == reads(life.chunks_shade_shader())
+    assert life.Record.layout(chunk) == life.record_read(life.chunks_shader()) && life.record_size(chunk) == life.chunks_shader().record.to_u64()
+    assert life.Record.layout(chunk) == life.record_read(life.chunks_shade_shader())
     let plate: Option<life.PlateRec> = .None
-    assert life.Record.layout(plate) == reads(life.air_shader()) && life.record_size(plate) == life.air_shader().record.to_u64()
+    assert life.Record.layout(plate) == life.record_read(life.air_shader()) && life.record_size(plate) == life.air_shader().record.to_u64()
     let fore: Option<life.ForeRec> = .None
-    assert life.Record.layout(fore) == reads(life.fore_shader()) && life.record_size(fore) == life.fore_shader().record.to_u64()
+    assert life.Record.layout(fore) == life.record_read(life.fore_shader()) && life.record_size(fore) == life.fore_shader().record.to_u64()
     let shade: Option<life.ShadeRec> = .None
-    assert life.Record.layout(shade) == reads(life.shade_shader()) && life.record_size(shade) == life.shade_shader().record.to_u64()
+    assert life.Record.layout(shade) == life.record_read(life.shade_shader()) && life.record_size(shade) == life.shade_shader().record.to_u64()
     let solid: Option<life.SolidRec> = .None
-    assert life.Record.layout(solid) == reads(life.solids_shader()) && life.record_size(solid) == life.solids_shader().record.to_u64()
+    assert life.Record.layout(solid) == life.record_read(life.solids_shader()) && life.record_size(solid) == life.solids_shader().record.to_u64()
     let sprite: Option<life.SpriteRec> = .None
-    assert life.Record.layout(sprite) == reads(life.sprites_shader()) && life.record_size(sprite) == life.sprites_shader().record.to_u64()
+    assert life.Record.layout(sprite) == life.record_read(life.sprites_shader()) && life.record_size(sprite) == life.sprites_shader().record.to_u64()
     let cover: Option<life.CoverRec> = .None
-    assert life.Record.layout(cover) == reads(life.veil_shader()) && life.record_size(cover) == life.veil_shader().record.to_u64()
+    assert life.Record.layout(cover) == life.record_read(life.veil_shader()) && life.record_size(cover) == life.veil_shader().record.to_u64()
     let standing: Option<life.StandingRec> = .None
-    assert life.Record.layout(standing) == reads(life.shapes_shader()) && life.Record.layout(standing) == reads(life.shapes_cut_shader())
+    assert life.Record.layout(standing) == life.record_read(life.shapes_shader()) && life.Record.layout(standing) == life.record_read(life.shapes_cut_shader())
     let piece: Option<life.PieceRec> = .None
-    assert life.Record.layout(piece) == reads(life.surface_shader()) && life.Record.layout(piece) == reads(life.mixed_shader())
+    assert life.Record.layout(piece) == life.record_read(life.surface_shader()) && life.Record.layout(piece) == life.record_read(life.mixed_shader())
 }
 
 test "where a herd's home and a veil corner begin is where they are packed" {

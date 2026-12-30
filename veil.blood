@@ -1,6 +1,6 @@
 /// A veil over a land: a sea of mist where the land is not known, lifted where its keeper tells it, over time, and
 /// parted ahead of those who walk. Its field lies on a grid of tile corners, which the graphics chip reads between
-/// them, and `veil.wgsl` gives it its look.
+/// them, and `shader/veil.blood` gives it its look.
 namespace life
 
 /// Tiles a quad of the veil spans: one corner value covers two tiles each way.
@@ -60,7 +60,7 @@ pub struct Veil {
     stirred: Vec<u32> = []
     walked: Vec<life.Walked> = []
     parted: f32 = 0.0
-    /// For each quad, its bytes as `veil.wgsl` reads them, row by row, and which bands of rows changed.
+    /// For each quad, its bytes as `shader/veil.blood` reads them, row by row, and which bands of rows changed.
     records: Vec<u8> = []
     fresh: Vec<bool> = []
     /// A number that changes whenever what is known or watched does.

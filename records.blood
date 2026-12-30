@@ -42,7 +42,7 @@ fn two(a: f32, b: f32) -> simd<f32, 2> { std.simd.f32x2.from_array([a, b]) }
 /// A word's four bytes, least first: what a field of `unorm8` is filled with where the bytes already stand in a word.
 fn word8(w: u32) -> [u8; 4] { [(w & 255u32).to_u8(), ((w >> 8u32) & 255u32).to_u8(), ((w >> 16u32) & 255u32).to_u8(), ((w >> 24u32) & 255u32).to_u8()] }
 
-/// The first line of a comment: a WGSL comment is one line.
+/// The first line of a comment: it is one line there.
 fn one_line(doc: str) -> str {
     let i = 0u64
     while i < doc.len() {
@@ -113,6 +113,13 @@ fn record_layout(s: std.meta.Schema) -> (str, u64) {
         size += one * count
     }
     (text, (size + 3u64) / 4u64 * 4u64)
+}
+
+/// Where a shader reads each field of its records, in the words of `Record.layout`: a test holds the two side by side.
+fn record_read(shader: ui.Shader) -> str {
+    let out = ""
+    for line in shader.code.lines() { if line.starts_with("--- ") { break }; if line.starts_with("field ") { out = "$out$line\n" } }
+    out
 }
 
 /// Writes `Record.put`, `Record.layout` and `Record.size` for a struct of the kinds a record has (see `record_field`).

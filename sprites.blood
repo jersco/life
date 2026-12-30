@@ -182,16 +182,16 @@ pub struct Lamps {
     pub bulks: Vec<life.Bulk> = []
 }
 
-/// As many as `sprites.wgsl` and `surface.wgsl` have room for.
+/// As many as `shader/sprites.blood` and `shader/surface.blood` have room for.
 priv const LAMPS: u64 = 40u64
 priv const BULKS: u64 = 24u64
 /// How many of the lamps may be carried.
 priv const CARRIED: u64 = 8u64
-/// The land about the lamps in so many patches each way, and how many lamps are kept for one: `lamps_near` in lamps.part.wgsl.
+/// The land about the lamps in so many patches each way, and how many lamps are kept for one: `lamps_near` in shader/lamps.blood.
 priv const PATCHES: u64 = 12u64
 priv const FOR_ONE: u64 = 16u64
 
-/// From where to where a bulk is along the tiles, as `along` in lamps.part.wgsl has it.
+/// From where to where a bulk is along the tiles, as `along` in shader/lamps.blood has it.
 priv fn Bulk.sides(b: Bulk) -> [f32; 4] {
     let (x, y) = ((b.x + 2.0 * b.y) * 0.70710678, (2.0 * b.y - b.x) * 0.70710678)
     [x - b.wide, y - b.deep, x + b.wide, y + b.deep]
@@ -440,7 +440,7 @@ fn dented(mut n: life.LandNumbers, dents: Vec<life.Dent>) {
     n.grows = life.four(std.simd.f32x4.to_array(n.grows)[0u64], many.to_f32(), 0.0, 0.0)
 }
 
-/// As many as `sprites.wgsl` has room for.
+/// As many as `shader/sprites.blood` has room for.
 priv const SPOTS: u64 = 8u64
 
 /// What the shaders of a land are given: the light, the sheet, the lamps, how dark shadows are and whom nothing may hide.
@@ -546,7 +546,7 @@ pub fn World.within(w: life.World, x0: f32, y0: f32, x1: f32, y1: f32, time: f64
     (sprites, walks)
 }
 
-/// The bytes of one record, as `sprites.wgsl` reads them.
+/// The bytes of one record, as `shader/sprites.blood` reads them.
 const RECORD: u64 = life.record_size<life.SpriteRec>(.None)
 priv const GLOWS: u32 = 1u32
 priv const MARK: u32 = 2u32

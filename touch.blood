@@ -29,7 +29,7 @@ pub fn Under.before(u: Under, found: Under, nearer: bool) -> bool {
 /// How far beside something small a finger still means it, in points of the land; and up to how many units across it is small.
 priv const BESIDE_IT: f32 = 4.0
 priv const SMALL: f32 = 1.6
-/// How much of a unit of height is one of the screen's across the land (`shapes.part.wgsl`).
+/// How much of a unit of height is one of the screen's across the land (`shader/shape.blood`).
 priv const UPRIGHT: f32 = 0.612375
 
 /// The outline of the shape in `file`, which was given before.

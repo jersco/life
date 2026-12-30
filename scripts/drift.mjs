@@ -1,4 +1,4 @@
-// Makes assets/drift.png, the chance that fire and smoke are torn by (drift.part.wgsl): `node scripts/drift.mjs`.
+// Makes assets/drift.png, the chance that fire and smoke are torn by (shader/drift.blood): `node scripts/drift.mjs`.
 // A block of soft noise, 64 x 64 x 32, that goes on into itself on every side. Its 32 layers lie 8 beside each other, each with a
 // rim of one point of its other side. Red is a layer and green the one over it, so that one read finds a place between two.
 import { dirname, join } from 'node:path'

@@ -15,7 +15,7 @@ pub struct Shapes {
     /// One of a shape's own units is as long as a tile of the ground: that many points of the world from corner to corner.
     pub tile: f32 = 48.0
     /// Shaders of your own for them: one that leaves no pixel out, and one that cuts them open and fades them. They are given
-    /// what `shapes.wgsl` and `shapes_cut.wgsl` are; begin with copies of those.
+    /// what `shader/shapes.blood` and `shader/shapes_cut.blood` are; begin with copies of those.
     pub shader: Option<ui.Shader> = .None
     pub cut: Option<ui.Shader> = .None
     /// Their stuffs, one picture of squares, and how many there are of them.
@@ -140,7 +140,7 @@ struct Stands { shape: u32, sprite: u32, own: ui.Color }
 /// From how large on the first of a shape's two files is drawn, if nothing else is said.
 priv const NEAR: f32 = 0.8
 
-/// In so many steps something built goes round, as shapes.part.wgsl has it.
+/// In so many steps something built goes round, as shader/shape.blood has it.
 priv const ROUND_IN: f32 = 1024.0
 priv fn halved(c: f32) -> f32 { std.num.min<f32>(c * 0.5, 1.0) }
 
@@ -155,7 +155,7 @@ fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left
     let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
         // How much was gone and is to be, both in one number.
         .Breaks(was, is, high) => (if s.glows { 7.0f32 } else { 6.0f32 }, life.hundredths(was) + 256.0 * life.hundredths(is), if s.rooms { 0.0 - high } else { high }) } }
-    // What is built is turned in steps so small that a door swings smoothly. What sways is grown, and may be left out from afar: leaves.part.wgsl.
+    // What is built is turned in steps so small that a door swings smoothly. What sways is grown, and may be left out from afar: shader/leaves.blood.
     let turns = std.f32.floor(s.turn * ROUND_IN + 0.5)
     let steps = if s.sways { 0.0f32 } else { turns - ROUND_IN * std.f32.floor(turns / ROUND_IN) }
     let kind: f32 = 8.0 * steps + if red { 1.0 } else if !s.sways { 0.0 } else { match s.afar { .Grows => 2.0, .Goes => 3.0, .Stays => 4.0 } }

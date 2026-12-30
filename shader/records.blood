@@ -1,6 +1,7 @@
+/// What a shader is told of each thing it draws, as the structs of `records.blood` have it in bytes: a test holds the two side by
+/// side.
 namespace life.shader
 
-/// Made from records.blood, where it is said what each is: change it there.
 @derive(Copy)
 pub struct Flame {
     /// where in the world, how far lifted, how high its flames are in points

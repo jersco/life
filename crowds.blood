@@ -3,7 +3,7 @@
 /// with their square of the land (`Packed.grown`): their shader moves them by the clock, so a thousand cost no more than
 /// one.
 ///
-/// Their shader is given the land's light, lamps and `spots` as `shapes.wgsl` has them. README.md has the whole of it.
+/// Their shader is given the land's light, lamps and `spots` as `shader/shapes.blood` has them. README.md has the whole of it.
 namespace life
 
 /// One shape that many have.

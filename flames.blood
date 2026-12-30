@@ -1,4 +1,4 @@
-/// Fires that burn on a land: hearths, torches, houses. Each fills its space (flames.wgsl), so that it is looked round as a
+/// Fires that burn on a land: hearths, torches, houses. Each fills its space (shader/flames.blood), so that it is looked round as a
 /// house is, and logs and people stand in it.
 namespace life
 
@@ -48,7 +48,7 @@ pub fn fires<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, flames: Vec<life.Fla
     let _ = ui.View.door(mut v, key, b, ui.Door { draws: [life.flames_draw(flames, light)], camera: .Some(camera), wide, high: if tilted { high * life.DEEP } else { high }, moving: 60u32, taps: false })
 }
 
-/// The chance that fire and smoke are torn by (scripts/drift.mjs, drift.part.wgsl).
+/// The chance that fire and smoke are torn by (scripts/drift.mjs, shader/drift.blood).
 fn drift_block() -> ui.Texture { ui.Texture { source: "asset:life/drift.png", wide: 528u32, high: 264u32, across: 1u32, down: 1u32 } }
 
 /// What spells draw on the ground (scripts/signs.mjs, `sign_square`).

@@ -159,7 +159,7 @@ if seen.tap is .Some(tap) { v.answer(.Tapped(tap)) }
 - **Layers** are what changes: the first is who walks there, by the sheet of the land; others are marks, fires, what is
   shown over their heads (`over`), what is not touched by the light (`lit: false`).
 - **Snow** lies on whatever looks up of the shapes, by how much lies on the plain (`Sky.how`): roofs, walls and trees. A shader of your own
-  for shapes calls `snowed` (leaves.part.wgsl).
+  for shapes calls `snowed` (`shader/leaves.blood`).
 - **`Show.spots`** are those whom nothing may hide: what stands before them is seen through. A crowd is one spot that is `wide`: woods and
   houses open as wide before it.
 - **`Show.chosen`** is a place: what stands there has a thin warm rim, which does not stir. `life.mark` makes the ring under somebody, the edge of a lot, the place
@@ -218,7 +218,7 @@ ahead of them. Draw it once over the land's box, after the land and before your 
 `life.veil(mut v, "veil", ui.Box.fill(), veil, wide, high, camera, light)`; it takes the same noise picture and `light` as
 `life.clouds`, and reads the picture three times a pixel: for what bends the mist, its billows and its wisps. Then, from your
 app's `fn frame`, call `life.veil_frame(mut f, "veil", veil, clock)`: it eases only the tiles that are changing, and sends
-only the rows of the field that changed. The veil's shader keeps all its look in named constants at the top of `veil.wgsl`.
+only the rows of the field that changed. The veil's shader keeps all its look in named constants at the top of `shader/veil.blood`.
 
 ## Ways round what stands in the way
 
@@ -254,29 +254,35 @@ mix the numbers of two for what lies between. Under a sky
 
 ## Parts for your shaders
 
-What your shaders share with Life's they take from it, each part on a line of its own:
+Shaders are written in Blood, with [bgpu](https://github.com/jersco/bgpu): files in a folder `shader/` of your package, which
+`vein shaders` translates. What yours share with Life's they call by its name, and nothing has to be said beside it:
 
-```wgsl
-#include "life/numbers.part.wgsl"
-@group(0) @binding(3) var<uniform> numbers: LandNumbers;
-#include "life/light.part.wgsl"
-#include "life/lamps.part.wgsl"
+```blood
+namespace my.app.shader.tent
+
+/// @fragment
+pub fn fs(v: Varying, @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    let sun = v.n.dot(life.shader.to_sun(numbers.hour)).max(0.0)
+    life.shader.as_seen(v.c.scale(sun), numbers.hour).to4(1.0) * bgpu.door_cover(door, v.at)
+}
 ```
 
-A part uses what your shader declares, and has no others in it: take those it needs as well. The parts are
+What a function needs of the numbers and of the door it takes as arguments. The files of `shader/` are
 
-| Part | Gives you | Needs |
-| --- | --- | --- |
-| `numbers` | what each shader is given, as a struct: `LandNumbers` for crowds and for shapes, `ShineNumbers` for figures. It is made from `numbers.blood`, which says what each is | nothing |
-| `light` | `as_seen(light)`: what the screen shows of it; `on_screen(place)`: where a place of the land is; `how_deep(place, lift)`: its depth; `to_sun()`, `to_eye()` | `numbers.hour` |
-| `lamps` | `lamplight(place)`: what they throw there; under a `Sky.mood`, `lamps_on(place, high, normal, narrow)`: what falls on a side that faces somewhere, and its glint; `lamps_from(place)`: which way somebody's shadow falls | the light, `numbers.lit`, and your `lamps_now()`: how dark it is and how many are lit |
-| `herd` | `roamed(s, shy)`, `circled(s)`: where one is by now, how it looks, how far its legs have gone; `herd_place(…)`: where a point of its body is | the light, and a crowd's numbers |
-| `bones` | `stand(f, 0.0)`: the body as it is by now; `carried(point, bone)`, `limb(…)`, `tread(…)`; `stood(…)`: where a point of it is on the screen | your `pivot`, `parent`, `pose` and `once` |
-| `shapes` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its records, `vs`, and `painted(…)`: the look of a point | the light, the lamps, the leaves, the crops and the numbers |
-| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` | the clock and the zoom of the door, and `numbers.hour` |
-| `crops` | rows of stalks: `is_crop`, `crop_sways`: how far the wind takes them, `crop_tone`: ripe ears and green leaves, each a little different | the light |
+| File | Gives you |
+| --- | --- |
+| `numbers` | what each shader is told, as a struct (they are `life.LandNumbers` for crowds and for shapes, `life.ShineNumbers` for figures): the app fills the same struct that the shader reads |
+| `light` | `as_seen`: what the screen shows of an amount of light; `on_screen`: where a place of the land is; `how_deep`: its depth; `to_sun`, `to_eye` |
+| `lamps` | `lamplight`: what they throw at a place; under a `Sky.mood`, `lamps_on`: what falls on a side that faces somewhere, and its glint; `lamps_from`: which way somebody's shadow falls. They take how dark it is and how many are lit |
+| `herd` | `roamed`, `circled`: where one is by now, how it looks, how far its legs have gone; `herd_place`: where a point of its body is |
+| `bones` | `Body`: a skeleton and how it is bent; `limb`, `tread` bend it, `moment` and `between` lead over from what it did before; `carried`: where a point of the mesh has come to; `stood`: where that is on the screen |
+| `shape` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its records, `vs`, and `painted`: the look of a point |
+| `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` |
+| `crops` | rows of stalks: `is_crop`, `crop_sways`: how far the wind takes them, `crop_tone`: ripe ears and green leaves, each a little different |
+| `noise` | `dice`, `grain`: chance, rough and smooth; `lit`: a colour of the screen as an amount of light |
+| `records` | what comes with each thing drawn |
 
-Each file begins with what it asks of you. `example/hero.wgsl` and `example/sheep.wgsl` use the first four, `shapes.wgsl` the last three.
+`example/shader/hero.blood` and `example/shader/sheep.blood` use the first five, `shader/shapes.blood` the next three.
 
 ## Fires
 
@@ -289,10 +295,10 @@ show.flames.push(life.Flame { x, y, lift: ridge, high: 34.0, smoke: 2.5, run_x: 
   along a line, as far to both sides: one such fire is far cheaper than a row of them, and gives one column of smoke. A
   `smoke` over 1 goes up that many times as high.
 - Put it where it is: the depth of the land hides it, and it is right from every side.
-- A `life.Lamp` at the same place, or a little before it, flickers with it: both ask `flicker` (`light.part.wgsl`).
-- The eye's ray is followed through each (`flames.wgsl`, `blaze.part.wgsl`) in 6 to 18 steps, the fewer the smaller it is seen;
+- A `life.Lamp` at the same place, or a little before it, flickers with it: both ask `flicker` (`shader/light.blood`).
+- The eye's ray is followed through each (`shader/flames.blood`, `shader/blaze.blood`) in 6 to 18 steps, the fewer the smaller it is seen;
   under 34 pixels it is one plate and has no sparks. Over 24 fires, those that are not close get cheaper still. What it is
-  torn by is a block of soft noise, `assets/drift.png`, made by `node scripts/drift.mjs`; `drift.part.wgsl` reads it.
+  torn by is a block of soft noise, `assets/drift.png`, made by `node scripts/drift.mjs`; `shader/drift.blood` reads it.
 
 ## Flares
 
@@ -320,7 +326,7 @@ on to the others; `life.ice_runs` breaks out of the ground along a way and says 
 
 A `Shaft`, a `Comet` and a `Drop` are said anew for each picture (`life.Live`), for whoever throws them knows where they are.
 
-They are bodies in space, as fires are (`spells.part.wgsl`): smoke and flames are followed along the eye's ray, ice is cut out of
+They are bodies in space, as fires are (`shader/spells.blood`): smoke and flames are followed along the eye's ray, ice is cut out of
 it facet by facet, lightning strays to two sides of its line. So they turn with the land. Only what lies on the ground, the
 circles, frost and burns, is a picture, `assets/signs.webp`, drawn with [Bloodshot](https://github.com/jersco/bloodshot) by
 `node scripts/signs.mjs` (its first lines say what it needs).
@@ -407,7 +413,7 @@ blade both sides.
 wave of light runs over all fields along the wind. With 16 it is a stalk, whose `v` is how high up it is; without, the dark inside of a row.
 
 If your shapes need more than Life's shaders have, water or glass, give `Shapes.shader` and `Shapes.cut` your own.
-Begin with copies of `shapes.wgsl` and `shapes_cut.wgsl`; who is drawn when, and with what, stays Life's.
+Begin with copies of `shader/shapes.blood` and `shader/shapes_cut.blood`; who is drawn when, and with what, stays Life's.
 
 ## People, herds and heroes
 
@@ -535,19 +541,21 @@ shafts (`Show.shafts`) come down, and the picture runs from teal darks to orange
 the alpha of a texture how high each place of it is. The first eight lamps may be carried (`Lamp.goes_x`), and their light goes along; one that is `thrown` flares up where it lands.
 Its last number is 1 for lamps in every pixel and 0 for a weaker machine, where the corners of the ground ask them.
 
+## Shaders were WGSL
+
+Life's shaders are Blood now, and the parts `life/NAME.part.wgsl` are gone. A shader of yours that took one with `#include` is
+written in Blood too: a file in `shader/`, that calls `life.shader.…` ([above](#parts-for-your-shaders)).
+
 ## Coming from 0.7
 
 - Shaders of your own that take `light` have one number more after `how`: `mood: vec4<f32>`; those that take `lamps` have
   `stands: array<vec4<f32>, 24>`, `hides: array<vec4<f32>, 10>`, `carried: array<vec4<f32>, 8>`, `grid: vec4<f32>` and
   `near: array<vec4<f32>, 144>` (which lamps reach which patch of the land) after `lamps`.
-- The marks `// ---- The light:` … `// ---- End of the light.` with what stands between them become
-  `#include "life/light.part.wgsl"`, and so with the other parts; `shapes` no longer has the light and the lamps in it.
-  `scripts/parts.mjs` is gone. A part of your own is a file `NAME.part.wgsl` beside your shaders.
 - `grain.png` comes with the package: take your copy out of your `assets/`.
 - `Ground.jumped` is new: say it when the eye goes to another place at once.
 - `life.Tap.mods` are the keys held with a tap.
 - `Show.holds` is new, for a land with lists over it. Clouds hold without being asked.
-- A shader has no `struct Numbers` of its own any more: include `life/numbers.part.wgsl` and take `LandNumbers` or `ShineNumbers`.
+- A shader has no numbers of its own any more: take `life.LandNumbers` or `life.ShineNumbers`.
   The six of the light are in `numbers.hour`, the lamps and what stands in their light in `numbers.lit`.
 
 ## Coming from 0.6
@@ -586,10 +594,11 @@ The types have the same names and fields. In your app:
 
 ## Shaders
 
-`sprites.wgsl`, `surface.wgsl`, `shapes.wgsl`, `shapes_cut.wgsl`, `clouds.wgsl`, `veil.wgsl`, `flames.wgsl`, `flares.wgsl`, `solids.wgsl`, `shade.wgsl`, `chunks.wgsl` and `chunks_shade.wgsl` are the shaders; `shaders.gen.blood` is what they
-translate to, and is committed, so that nobody who uses Life needs a tool. What they are given stands in `numbers.blood`; `blood test life -k numbers` writes `numbers.part.wgsl` from it and
-fails until it is the newest. The bytes given for each thing drawn are declared once too, in `records.blood`, and their WGSL (`records.part.wgsl`) is made from that: a record there is
-filled by field name (`life.Record.put`), and its size is `life.record_size`, so the shader and its bytes cannot come apart. After a change:
+The files of `shader/` with a `/// @fragment` in them are the shaders, the others what they share. `shaders.gen.blood` is what
+they translate to, for the web, Apple's and Android's graphics, and is committed, so that nobody who uses Life needs a tool.
+What they are told stands in `shader/numbers.blood`: the app fills the struct that the shader reads. The bytes given for each
+thing drawn are declared in `records.blood`, filled by field name (`life.Record.put`) and measured by `life.record_size`; a test
+holds them beside what the shaders read (`life.record_read`), so the two cannot come apart. After a change:
 
 ```sh
 vein shaders "$PWD"

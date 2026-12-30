@@ -8,10 +8,10 @@ pub struct Shaft { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub wide: f32 = 
 /// Into how many plates the fog of a screen is cut: lamps are asked at their corners.
 priv const FOG_ACROSS: u64 = 16u64
 priv const FOG_DOWN: u64 = 20u64
-/// How high it lies over the ground, in points: to the knee of who walks in it. The same as in `fog.part.wgsl`.
+/// How high it lies over the ground, in points: to the knee of who walks in it. The same as in `shader/fog.blood`.
 priv const FOG_LIES: f32 = 6.0
 
-/// The records of `air.wgsl`. Fog costs the most, so it is left out where there is none.
+/// The records of `shader/air.blood`. Fog costs the most, so it is left out where there is none.
 fn air_records(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>) -> Vec<u8> {
     let plates = (if light.mood[2u64] > 0.0 { FOG_ACROSS * FOG_DOWN } else { 0u64 }) + shafts.len() * 2u64 + (if lamps.night > 0.0 { lamps.all.len() } else { 0u64 })
     let out: Vec<u8> = Vec.with_capacity<u8>(plates * life.record_size<life.PlateRec>(.None))

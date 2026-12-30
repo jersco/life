@@ -65,7 +65,7 @@ priv fn roamer_size() -> u64 { life.record_size<life.RoamerRec>(.None) }
 /// Smaller than this nobody sees in what order trees stand.
 priv const SEEN: f32 = 0.16
 /// Seen smaller than 0.40 what goes from afar is gone and what stands for it has grown, and from 0.50 on all is there as it
-/// is: the shader does that (`forest` in sprites.wgsl) by the eye of each frame, so that a zoom changes nothing at once. Left
+/// is: the shader does that (`forest` in shader/sprites.blood) by the eye of each frame, so that a zoom changes nothing at once. Left
 /// out it is only from a little farther, so that it is there before it is seen again.
 priv const LEFT_OUT: f32 = 0.32
 /// How many squares are packed at a time: those in view first, then those beside them.

@@ -71,7 +71,7 @@ priv const SUN_Z: f32 = 0.7194
 priv const CELL: f32 = 0.2
 /// No shadow is reckoned further than this from 0, 0.
 priv const FAR: f32 = 32.0
-/// The eye: along the diagonal of the ground, a third of the way down. As in solids.wgsl.
+/// The eye: along the diagonal of the ground, a third of the way down. As in shader/solids.blood.
 priv const EYE_SIDE: f32 = 0.6123724
 priv const EYE_UP: f32 = 0.5
 /// How deep two things may sink into each other and still count as side by side.
@@ -284,7 +284,7 @@ priv fn fallen(s: life.Solid) -> life.Fallen {
     f
 }
 
-/// The shadow of `solids` on the ground, as records of `shade.wgsl`: a square for each place that is not all in the sun.
+/// The shadow of `solids` on the ground, as records of `shader/shade.blood`: a square for each place that is not all in the sun.
 fn shade_of(solids: [life.Solid]) -> Vec<u8> {
     let all: Vec<life.Fallen> = Vec.with_capacity<life.Fallen>(solids.len())
     let (x0, y0, x1, y1) = (FAR, FAR, 0.0 - FAR, 0.0 - FAR)

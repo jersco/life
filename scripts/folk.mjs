@@ -1,5 +1,5 @@
 // Draws the example's hero and its sheep: example/assets/hero.v, hero.i, sheep.v, sheep.i and sheep.s.i. Both are rings, one over (or
-// behind) another, with a skin between them. hero.wgsl and sheep.wgsl say what a corner has. Run it after a change.
+// behind) another, with a skin between them. shader/hero.blood and shader/sheep.blood say what a corner has. Run it after a change.
 //   node scripts/folk.mjs
 import { writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

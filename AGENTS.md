@@ -14,7 +14,7 @@ blood test --release life   # the tests
 
 ## What must stay true
 
-- **What a shader is given is declared once, in Blood** (`numbers.blood`, `records.blood`), and its WGSL is made from that. Never write such a struct in WGSL by hand, never fill numbers by position.
+- **What a shader is given is declared once, in Blood** (`shader/numbers.blood`, `records.blood`): the shader reads the struct that the app fills. Never fill numbers by position.
 - **Nothing is made anew for a picture that did not change.** Time runs in the shader; the app hands over a world only when something begins or ends.
 - **Every painter gives the same picture:** Metal, WebGPU, WebGL2 and Vulkan. An addition works on all, or says where it does not.
 - Measure before making anything faster, and say the number in the commit.

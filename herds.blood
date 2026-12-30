@@ -1,7 +1,7 @@
 /// Who lives on the land by the clock: herds that graze and go on, birds that circle. Each is told once where its home is.
 /// From then on the graphics chip alone moves it, so that a thousand cost no more than one, and nothing is sent for them.
 ///
-/// Their shapes and how their legs go are the app's: its shader has the part `herd.part.wgsl`, which says where each is.
+/// Their shapes and how their legs go are the app's: its shader has the part `shader/herd.blood`, which says where each is.
 namespace life
 
 /// One of them.
