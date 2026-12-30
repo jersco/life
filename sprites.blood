@@ -936,9 +936,9 @@ pub fn Walk.goes_on(walk: life.Walk, world: life.World, was: Going, now: f64, se
     out
 }
 
-/// The same without the turn from another way.
 /// The seconds somebody takes to turn round where they arrive.
 priv const ARRIVES: f64 = 0.45
+/// The same without the turn from another way.
 priv fn walking_at(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.Sprite {
     let secs = std.num.max<f64>(walk.secs.to_f64(), 0.001)
     // What a person has just done, and for how long they have not any more.
@@ -1040,6 +1040,9 @@ priv fn strays(walk: life.Walk, on: Leg, dx: f32, dy: f32, returning: bool) -> (
 /// Who has so much to catch up with, in points a second, goes with the legs for that though they walk as well.
 priv const HASTES: f32 = 14.0
 
+/// So far over the ground, in points, somebody goes without turning to where they go; for twice as far they turn wholly.
+priv const SHUFFLES: f32 = 5.0
+
 /// `s`, which is on its way or at the end of it, where it is while it still catches up with that way; and a person's steps
 /// and face as they go there.
 priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: bool, now: f64) -> life.Sprite {
@@ -1075,6 +1078,8 @@ priv fn led(walk: life.Walk, world: life.World, s: life.Sprite, on: Leg, going: 
     // They turn to it as they set out, and as they come to stand.
     let some = std.num.clamp<f32>(t * walk.off_secs / 0.25, 0.0, 1.0)
     if !going { some = std.num.min<f32>(some, (1.0 - t) * walk.off_secs / 0.5) }
+    // For a step or less nobody turns away from what they look at.
+    some *= std.num.clamp<f32>((life.over_ground(walk.off_x, walk.off_y) + life.over_ground(walk.off_vx, walk.off_vy) * secs * 0.15 - SHUFFLES) / SHUFFLES, 0.0, 1.0)
     let step = world.stride(cut) * std.num.max<f32>(s.size, 0.1)
     let steps = (if going { s.cut.y.to_f32() / 65535.0 } else { walk.legs }) + life.over_ground(walk.off_x, walk.off_y) * (1.0 - left) / step
     out.cut = life.Cut { x: life.share(faced + turn * some), y: life.share(steps), ..cut }
