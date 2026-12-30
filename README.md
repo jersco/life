@@ -348,6 +348,7 @@ along its edges.
 s.world.sprites[i].answers = .Breaks(0.3, 0.6, 2.0)
 s.world.sprites[i].begun = (now % 3600.0).to_f32()
 shapes.blocks = [3u32, 4u32]   // which of the stuffs are laid of stone: those break in blocks, the others splinter
+shapes.worn = 0.8              // what is built has stood in the weather: patches wider than a square of its stuff, damp at its foot
 ```
 
 A wall of stone, under 2.2 tiles high, is masonry all through, and its crest is ragged: nothing hangs in the air.

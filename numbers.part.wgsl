@@ -26,7 +26,7 @@ struct HourNumbers {
     hour: Hour, // offset 0
 };
 
-// abi: size=4032 align=16
+// abi: size=4048 align=16
 struct LandNumbers {
     hour: Hour, // offset 0
     sheet: vec4<f32>, // offset 96
@@ -36,7 +36,8 @@ struct LandNumbers {
     grows: vec4<f32>, // offset 3888
     turns: array<vec4<f32>, 2>, // offset 3904
     blocks: vec4<f32>, // offset 3936
-    liquid: Liquid, // offset 3952
+    worn: vec4<f32>, // offset 3952
+    liquid: Liquid, // offset 3968
 };
 
 // abi: size=48 align=16

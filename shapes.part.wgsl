@@ -249,6 +249,14 @@ fn leaded(at: vec3<f32>, px: f32) -> f32 {
     return mix(0.62, glass * (1.0 - 0.92 * bar), smoothstep(1.4, 3.2, px));
 }
 
+// The colour `own` of what has stood in the weather. The stuff's own heights, seen many times as large, say where it is
+// lighter and where darker, so that no square of it looks like the next; damp climbs from the ground.
+fn weathered(own: vec3<f32>, v: Varying, up: f32, small: f32) -> vec3<f32> {
+    let patch_ = clamp((textureSampleLevel(stuff, door_round, v.uv * 0.19 + v.own.xy, v.what.x, max(small - 2.4, 2.6)).a - 0.5) * 2.6, -0.5, 0.5);
+    let damp = (1.0 - smoothstep(0.0, 0.42 + 0.5 * patch_, v.at.z)) * (1.0 - smoothstep(0.5, 0.8, up));
+    return own * (1.0 + numbers.worn.x * 0.85 * patch_) * mix(vec3<f32>(1.0), vec3<f32>(0.46, 0.50, 0.38), damp * 0.8 * numbers.worn.x);
+}
+
 // The colour of a place on it, without what cuts it. `dx` and `dy` are how its place in its stuff changes over a pixel, `wx` and `wy` how that in the world does.
 fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32>) -> vec4<f32> {
     let px = door.zoom * door.scale;
@@ -268,6 +276,7 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
         if ((v.what.y & 10u) == 2u) { own = v.own.rgb * (0.35 + 0.65 * clamp(own.g * 1.5, 0.0, 1.0)); }
         if (leaf) { own = leaf_tone(v.tint.rgb, v.dark.y, raw.g * 18.0) * (0.42 + 0.66 * clamp(v.n.w, 0.0, 1.0)); }
         else { own *= v.tint.rgb; }
+        if (numbers.worn.x > 0.0 && (v.what.y & 255u) == 0u) { own = weathered(own, v, n.z, small); }
     }
     // Its hollows and edges, from how high its picture says it is.
     let near_ = smoothstep(0.5, 1.6, px);

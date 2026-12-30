@@ -26,6 +26,9 @@ pub struct Shapes {
     stuffs: u32 = 0
     /// Which of them break in blocks, as what is laid of stone does: the others splinter and burn (`Answer.Breaks`). Of the first 96.
     pub blocks: Vec<u32> = []
+    /// How worn what is built is, 0 to 1: lighter and darker patches larger than a square of its stuff, so that one does not see
+    /// it repeat, and damp that climbs its foot.
+    pub worn: f32 = 0.0
     /// Which of them are a deep liquid, shaded by depth, reflection and rings: see `life.Liquid`. Of the first 96.
     pub liquids: Vec<u32> = []
     /// By place in the sheet, in order: where the cut is, and which shape it is (or what else).
@@ -285,6 +288,7 @@ fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
     own.sheet = life.four(s.stuffs.to_f32(), s.tile, std.simd.f32x4.lane(land.sheet, 2u64), std.simd.f32x4.lane(land.sheet, 3u64))
     own.more = life.four(far, std.simd.f32x4.lane(land.more, 1u64), std.simd.f32x4.lane(land.more, 2u64), std.simd.f32x4.lane(land.more, 3u64))
     own.blocks = s.block_bits()
+    own.worn = life.four(s.worn, 0.0, 0.0, 0.0)
     own.liquid.bits = s.liquid_bits()
     life.told(own)
 }
