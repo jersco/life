@@ -107,3 +107,35 @@ pub fn Picture.lay(mut to: Picture, p: Paint, left: u64, top: u64, rise: f32) {
         to.points[i + 3u64] = (128.0f32 + 254.0f32 * rise * ((p.high[y * p.side + x] - low) / span - 0.5)).to_u8()
     } }
 }
+/// Light from the left edge on what rises: `sun` is added where it faces the light, `shade` taken where it turns away.
+pub fn Paint.lit(mut p: Paint, strength: f32, sun: Hue, shade: Hue) {
+    let n = p.side
+    let step = std.num.max<u64>(n / 512u64, 1u64)
+    let by = 4.0f32 * strength
+    for y in 0u64..n { for x in 0u64..n {
+        let gx = (p.high[y * n + (x + step) % n] - p.high[y * n + (x + n - step) % n]) * by
+        let gy = (p.high[(y + n - step) % n * n + x] - p.high[(y + step) % n * n + x]) * by
+        let d = ((gx + 1.0) / (gx * gx + gy * gy + 1.0).sqrt() - 1.0) * 0.70710678
+        let (up, down) = (d.max(0.0), (0.0f32 - d).max(0.0))
+        let c = p.hues[y * n + x]
+        p.hues[y * n + x] = c.by(hue(1.0 + up * sun.r - down * shade.r, 1.0 + up * sun.g - down * shade.g, 1.0 + up * sun.b - down * shade.b))
+    } }
+}
+/// Every colour drawn toward that of the whole; `keep` of 1 leaves them.
+pub fn Paint.calmed(mut p: Paint, keep: f32) {
+    let all = p.mean()
+    for i in 0u64..p.hues.len() { p.hues[i] = blend(all, p.hues[i], keep) }
+}
+/// Heights as places: the lowest point is 0, the highest 1, and as many lie between any two as between any other two as far
+/// apart. What fades in by height then fades in evenly.
+pub fn Paint.ranked(mut p: Paint) {
+    let many = 65536u64
+    let (low, most) = (p.high[0], p.high[0])
+    for h in p.high { low = low.min(h); most = most.max(h) }
+    let by = (many - 1u64).to_f32() / (most - low).max(0.000001)
+    let count = Vec.filled(many, 0u64)
+    for h in p.high { let k = ((h - low) * by).to_u64(); count[k] = count[k] + 1u64 }
+    let sum = 0u64
+    for k in 0u64..many { let c = count[k]; count[k] = sum + c / 2u64; sum += c }
+    for i in 0u64..p.high.len() { p.high[i] = count[((p.high[i] - low) * by).to_u64()].to_f32() / sum.to_f32() }
+}
