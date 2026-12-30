@@ -1,0 +1,488 @@
+/// One thing in the world: a picture cut from the sheet, its shadow, a cloud of dust, or somebody's shadow on the ground.
+namespace life.shader.sprites
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// in the sheet's pixels; z, w: where in a cloud
+    @bgpu.location(0) pub uv: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(1) @bgpu.interpolate(flat) pub tint: simd<f32, 4> = bgpu.v4s(0.0)
+    /// z, w: the point of the world
+    @bgpu.location(2) pub at: simd<f32, 4> = bgpu.v4s(0.0)
+    /// w: pixels of the screen to one of the sheet
+    @bgpu.location(3) pub light: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(4) @bgpu.interpolate(flat) pub bounds: simd<f32, 4> = bgpu.v4s(0.0)
+    /// under 0 how it is lit; whether the sun reaches it; how tall a tree
+    @bgpu.location(5) @bgpu.interpolate(flat) pub who: simd<f32, 4> = bgpu.v4s(0.0)
+    /// a cloud's own number, under 0 somebody's shadow
+    @bgpu.location(6) @bgpu.interpolate(flat) pub j0: simd<f32, 4> = bgpu.v4s(0.0)
+    /// of a long shadow: its foot, its width, how much longer
+    @bgpu.location(7) @bgpu.interpolate(flat) pub j1: simd<f32, 4> = bgpu.v4s(0.0)
+    /// pixels of the sheet to a point
+    @bgpu.location(8) @bgpu.interpolate(flat) pub j2: simd<f32, 4> = bgpu.v4s(0.0)
+}
+
+const TAU: f32 = 6.2831853
+
+fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
+
+/// @vertex
+pub fn vs(
+    s: life.shader.Sprite,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let corner = bgpu.v2(bgpu.select_f32(0.0, 1.0, i == 1 || i == 3 || i == 4), bgpu.select_f32(0.0, 1.0, i == 2 || i == 4 || i == 5))
+    let tag = s.flags >> 16
+    // Whatever stands beside the screen is left at once; a shadow reaches three times as far as it is painted.
+    if life.shader.beside(life.shader.on_screen(bgpu.xy(s.place), door) - bgpu.v2(0.0, bgpu.z(s.place) * door.zoom), 3.0 * (bgpu.x(s.rect).abs().max(bgpu.y(s.rect).abs()) + bgpu.z(s.rect).max(bgpu.w(s.rect))), door) {
+        let none = Varying {}
+        none.position = life.shader.nowhere()
+        return none
+    }
+    let tree = tag == 65535
+    let minor = tag == 65534
+    // By the eye of this very frame, so that a zoom takes them along: `LEFT_OUT` in land.blood.
+    let nearby = bgpu.select_f32(((door.zoom / bgpu.x(numbers.grows).max(0.01) - 0.40) / 0.10).clamp(0.0, 1.0), 1.0, bgpu.x(numbers.grows) <= 0.0)
+    let grow = bgpu.select_f32(1.0, 1.25 - 0.25 * nearby, tree)
+    let dark = bgpu.select_f32(1.0, 0.84 + 0.16 * nearby, tree)
+    let veil = bgpu.select_f32(1.0, nearby, minor)
+    let rect = bgpu.v4p(bgpu.xy(s.rect) * grow, bgpu.zw(s.rect) * grow)
+    // From its foot. What stands faces the eye wherever that is; what lies is part of the ground.
+    let spot = bgpu.xy(rect) + corner * bgpu.zw(rect)
+    let lies = (s.flags & 128) != 0
+    // Leaves give with the wind, the more the higher.
+    if (s.flags & 4) != 0 && door.time > 0.0 {
+        let high = 1.0 - bgpu.py(corner)
+        spot = bgpu.with_px(spot, bgpu.px(spot) + high * high * bgpu.w(rect) * (0.012 * (door.time * 1.3 + bgpu.x(s.place) * 0.021 + bgpu.y(s.place) * 0.013).sin() + 0.006 * (door.time * 3.1 + bgpu.x(s.place) * 0.11).sin()))
+    }
+    // A cloud is as high as it is wide, and rises from where it began.
+    if (s.flags & 16) != 0 {
+        spot = bgpu.xy(rect) + bgpu.zw(rect) * bgpu.v2(0.5, 0.5) + (corner - bgpu.v2(0.5, 0.62)) * bgpu.z(rect) * bgpu.v2(1.0, 0.8)
+    }
+    let shadow = (s.flags & 32) != 0 && bgpu.w(numbers.hour.how) > 0.5
+    let thrown_ = bgpu.v4s(0.0)
+    if shadow {
+        // A shadow is as long as the light is low. It falls to the right and away; what lies on this side of its foot stays.
+        let d = spot
+        let long = (0.95 / bgpu.w(numbers.hour.sun).max(0.05)).clamp(0.72, 2.6)
+        let along = bgpu.px(d).max(0.0)
+        thrown_ = bgpu.v4p(bgpu.xy(s.place), bgpu.v2((bgpu.x(rect) + bgpu.z(rect)).max(1.0), long))
+        spot = d + bgpu.v2(1.0, -0.42) * along * (long - 1.0)
+    }
+    // Turned about its middle as it tumbles, or about its foot as a felled tree is.
+    let turned = bgpu.select_f32(tag.to_f32() / 65536.0 * TAU, 0.0, (s.flags & 34) != 0 || tree || minor)
+    if turned != 0.0 {
+        let about = bgpu.xy(rect) + bgpu.zw(rect) * bgpu.v2(0.5, bgpu.select_f32(0.96, 0.5, (s.flags & 8) != 0))
+        let d = spot - about
+        spot = about + bgpu.v2(bgpu.px(d) * turned.cos() - bgpu.py(d) * turned.sin(), bgpu.px(d) * turned.sin() + bgpu.py(d) * turned.cos())
+    }
+    let shade = lies && (s.flags & 16) != 0
+    if shade {
+        // The soft shadow of somebody, as wide as `rect` and longer the lower the sun is.
+        let long = bgpu.w(rect) * (0.80 / bgpu.w(numbers.hour.sun).max(0.05)).clamp(0.45, 1.9)
+        spot = bgpu.v2(0.95, -0.26) * (bgpu.py(corner) * 1.15 - 0.15) * long + bgpu.v2(0.48, 0.44) * (bgpu.px(corner) - 0.5) * bgpu.z(rect)
+    }
+    let at = life.shader.on_screen(bgpu.xy(s.place), door) + spot * door.zoom
+    if lies { at = life.shader.on_screen(bgpu.xy(s.place) + spot, door) }
+    at = bgpu.with_py(at, bgpu.py(at) - bgpu.z(s.place) * door.zoom)
+    // A mark is under the feet of whoever stands in it; a wide one a little higher, for no ground is quite even. What else lies
+    // there is the higher the farther it reaches from its foot, as the land may rise until there: were it that high all over, the
+    // shadow behind a wall would be seen through the wall.
+    let over_ground = bgpu.select_f32((12.0 + 0.6 * bgpu.len2(spot * bgpu.v2(1.0, 2.0))).min(90.0), 8.0 + 0.06 * bgpu.z(rect), (s.flags & 2) != 0)
+    let deep = life.shader.how_deep(bgpu.xy(s.place) + spot, bgpu.z(s.place) + over_ground + 3.0 * bgpu.w(s.place), door)
+    // Upright, and no part of it before its foot under the ground.
+    if !lies { deep = life.shader.how_deep(bgpu.xy(s.place), bgpu.z(s.place) - bgpu.py(spot) + 3.0 * bgpu.w(s.place) + 4.0 * (bgpu.y(rect) + bgpu.w(rect)).max(0.0), door) }
+    // What stands before somebody who must be seen is seen through, and lies behind them for whatever is drawn later.
+    let left_ = bgpu.select_f32(1.0, bgpu.x(numbers.more), (s.flags & 32) != 0)
+    let spots_ = (bgpu.y(numbers.more) + 0.5).to_i32()
+    for k in 0i32..8 {
+        if k >= spots_ { break }
+        let who_ = numbers.spots[k.to_u64()]
+        if bgpu.w(who_) < -0.5 { continue }
+        let away = bgpu.xy(s.place) - bgpu.xy(who_)
+        let d = bgpu.v2(bgpu.dot2(bgpu.xy(door.orbit), life.shader.laid(away, door)), bgpu.dot2(bgpu.zw(door.orbit), life.shader.laid(away, door)))
+        if lies {
+            if bgpu.w(who_) > 0.5 && (s.flags & 32) != 0 && bgpu.px(d).abs() < 46.0 && bgpu.py(d) > -6.0 && bgpu.py(d) < 78.0 { left_ = 0.0 }
+            continue
+        }
+        if bgpu.py(d) <= 0.0 || bgpu.py(d) > 130.0 { continue }
+        let corner_ = bgpu.v2(bgpu.px(d), bgpu.py(d) - bgpu.z(s.place) + bgpu.z(who_)) + bgpu.xy(rect)
+        let aside = (bgpu.px(corner_) - 11.0).max(-11.0 - bgpu.px(corner_) - bgpu.z(rect))
+        let above = bgpu.py(corner_).max(-23.0 - bgpu.py(corner_) - bgpu.w(rect))
+        let off = (aside / 26.0).max(above / 16.0).max(1.0 - bgpu.py(d) / 2.5)
+        if off < 1.0 {
+            left_ = left_.min(0.05 + 0.95 * off.max(0.0))
+            // Laid down, a little over the ground that is seen there: before that, and behind who stands on it.
+            deep = life.shader.how_deep(bgpu.xy(s.place), bgpu.z(s.place) + 3.0 * (bgpu.py(spot) + 1.5), door)
+        }
+    }
+    let uv = bgpu.f4_of_u4(s.uv)
+    let out = Varying {}
+    out.position = bgpu.door_place(door, at)
+    out.position = bgpu.with_z(out.position, deep)
+    out.at = bgpu.v4p(at, bgpu.xy(s.place) + spot - bgpu.v2(0.0, bgpu.select_f32(bgpu.z(s.place), 0.0, shadow)))
+    out.tint = life.shader.lit(bgpu.rgb(s.tint)).scale(dark).to4(bgpu.w(s.tint) * left_ * veil)
+    out.who = bgpu.v4(-1.0, 0.0, 1.0, 0.0)
+    // What has leaves lets the light through: a wood is not a dark mass by day.
+    if (s.flags & 4) != 0 {
+        // Woods are not one green: warmer here, bluer there, and whole stands of it darker.
+        let tall = bgpu.smoothstep(18.0, 34.0, bgpu.w(rect))
+        let place = bgpu.v2(bgpu.x(s.place), bgpu.y(s.place) * 2.0)
+        let stand_ = life.shader.grain(bgpu.v3p(place * 0.0036, 5.0)) - 0.5
+        let one = bgpu.fract(bgpu.dot2(bgpu.floor2(place), bgpu.v2(12.99, 78.23)).sin() * 43758.5) - 0.5
+        let hue = bgpu.v3(0.70, 0.96, 0.84).mix(bgpu.v3(1.20, 1.04, 0.66), (0.5 + stand_ * 1.7 + one * 0.55).clamp(0.0, 1.0))
+        out.tint = bgpu.rgb(out.tint).mul(bgpu.v3s(1.0).mix(hue.scale(1.06 + stand_ * 0.35 + one * 0.28), tall)).to4(bgpu.w(out.tint))
+        out.who = bgpu.with_w(out.who, tall)
+    }
+    out.light = bgpu.v4s(1.0)
+    out.bounds = bgpu.v4p(bgpu.min2(bgpu.xy(uv), bgpu.zw(uv)), bgpu.max2(bgpu.xy(uv), bgpu.zw(uv)))
+    out.uv = bgpu.v4p(bgpu.mix_each2(bgpu.xy(uv), bgpu.zw(uv), corner), bgpu.v2(0.0, 0.0))
+    out.j0 = bgpu.v4s(0.0)
+    out.j1 = bgpu.v4s(0.0)
+    out.j2 = bgpu.v4s(0.0)
+    out.j1 = thrown_
+    if shadow { out.j2 = bgpu.with_x(out.j2, (bgpu.z(uv) - bgpu.x(uv)).abs() / bgpu.z(rect)) }
+    if (s.flags & 16) != 0 { out.uv = bgpu.v4p(bgpu.xy(out.uv), corner * 2.0 - bgpu.v2s(1.0)) }
+    out.j0 = bgpu.with_x(out.j0, ((s.flags >> 4) & 1).to_f32() * (1.0 + bgpu.fract(bgpu.y(s.place) * 0.37) * 40.0) * bgpu.select_f32(1.0, -1.0, shade))
+    if (s.flags & 2) != 0 {
+        out.uv = bgpu.v4p(corner, corner * 2.0 - bgpu.v2s(1.0))
+        // How long ago it came, in seconds: `uv.x` counts hundredths in a clock of ten minutes, from 1; 0 is long ago.
+        let came = (bgpu.ux(s.uv).to_f32() - 1.0) * 0.01
+        let ten = door.time - 600.0 * (door.time / 600.0).floor()
+        let age = ten - came + bgpu.select_f32(0.0, 600.0, ten < came - 1.0)
+        out.j0 = bgpu.v4(0.0, 0.0, (s.flags >> 16).to_f32(), bgpu.select_f32(age.max(0.0), 100.0, bgpu.ux(s.uv) == 0))
+        out.light = bgpu.v4(1.0, 1.0, 1.0, bgpu.z(rect) * door.zoom * 0.5)
+        return out
+    }
+    if bgpu.z(numbers.more) > 0.0 && !shadow && (bgpu.x(s.place) - bgpu.z(numbers.more)).abs() < 0.05 && (bgpu.y(s.place) - bgpu.w(numbers.more)).abs() < 0.05 {
+        out.j0 = bgpu.with_y(out.j0, 1.0)
+    }
+    if (s.flags & 1) == 0 {
+        // Lit as the ground it stands on is.
+        let here = bgpu.xy(s.place) + bgpu.v2(bgpu.x(door.orbit), -bgpu.z(door.orbit)) * bgpu.px(spot)
+        if lies { here = bgpu.xy(s.place) + spot }
+        out.light = bgpu.v4s(1.0)
+        out.who = bgpu.with_x(out.who, -1.0)
+        // Whether the sun is over the ridge from here.
+        out.who = bgpu.with_y(out.who, life.shader.over_ridge(((s.flags >> 8) & 255).to_f32() / 255.0, numbers.hour))
+        // Without a sky nothing is lit by lamps, so they are not asked for.
+        if bgpu.w(numbers.hour.how) >= 0.5 {
+            out.light = life.shader.lamps_at_corner(here, 0.0, bgpu.v3(0.0, 0.0, 1.0), numbers.hour, numbers.lit, lamps_now(numbers), door).to4(1.0)
+            out.who = bgpu.with_x(out.who, -2.0)
+        }
+        if shadow { out.who = bgpu.with_x(out.who, -3.0); out.who = bgpu.with_z(out.who, bgpu.y(out.who)) }
+    }
+    // Lit windows and the light they throw come up with the dark.
+    if (s.flags & 64) != 0 { out.tint = bgpu.with_w(out.tint, bgpu.w(out.tint) * bgpu.w(numbers.hour.ground)) }
+    // In a mood the lamps light the ground themselves.
+    if (s.flags & 192) == 192 { out.tint = bgpu.with_w(out.tint, bgpu.w(out.tint) * (1.0 - bgpu.x(numbers.hour.mood))) }
+    out.light = bgpu.with_w(out.light, door.zoom * door.scale * (bgpu.z(rect) / (bgpu.z(uv) - bgpu.x(uv)).abs().max(1.0)).abs())
+    out
+}
+
+/// The same on the flat, from a picture of chance: cheap enough for every pixel (see surface.blood).
+fn speck(p: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> f32 {
+    let i = bgpu.floor2(p)
+    let f = p - i
+    bgpu.x(bgpu.sample_level_layer(chance, round, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0, 0.0))
+}
+
+/// The light on the one that is chosen.
+const CHOSEN: bgpu.Vec3 = bgpu.v3(1.0, 0.70, 0.26)
+
+/// A cloud of dust: lumps that roll as it spreads, light where the sky falls on them.
+fn dust(v: Varying, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let p = bgpu.zw(v.uv)
+    let roll = bgpu.v3(bgpu.px(p) * 2.1, bgpu.py(p) * 1.7 + door.time * 0.9, bgpu.x(v.j0) * 3.7)
+    let n = life.shader.grain(roll) * 0.55 + life.shader.grain(roll.scale(2.3).add(bgpu.v3(5.0, 1.0, 0.0))) * 0.30 + life.shader.grain(roll.scale(5.1)) * 0.15
+    let thick = bgpu.smoothstep(0.02, 0.62, 1.0 - bgpu.dot2(p, p) + (n - 0.60) * 1.9)
+    let a = thick * bgpu.w(v.tint) * (1.0 - bgpu.smoothstep(0.75, 1.0, bgpu.dot2(p, p)))
+    let bright = bgpu.mix(0.42, 1.10, (0.45 - bgpu.py(p) * 0.42 + (n - 0.5) * 1.3).clamp(0.0, 1.0))
+    let c = bgpu.v3(0.86, 0.73, 0.57).scale(bright).mul(bgpu.rgb(v.tint)).scale(a)
+    let seen = c
+    if bgpu.w(numbers.hour.how) > 0.5 {
+        seen = life.shader.as_seen(life.shader.as_light(c.over(a.max(0.001))).mul(bgpu.rgb(numbers.hour.sun).scale(0.7).scale(bgpu.y(v.who)).add(bgpu.rgb(numbers.hour.sky)).add(bgpu.rgb(v.light))), numbers.hour).scale(a)
+    }
+    seen.to4(a)
+}
+
+/// A line of `wide` points of the screen where `d` is 0, `d` in points too, with a dark edge that shows it on bright ground.
+fn line_of(d: f32, wide: f32) -> simd<f32, 2> {
+    let e = d.abs() - wide * 0.5
+    bgpu.v2(1.0 - bgpu.smoothstep(-0.4, 0.8, e), (1.0 - bgpu.smoothstep(0.0, 3.4, e)) * 0.72)
+}
+
+/// Light over a darker edge, as one colour with what covers in its last.
+fn inked(dye: bgpu.Vec3, bright: f32, dark: f32) -> simd<f32, 4> {
+    let b = bright.clamp(0.0, 1.0)
+    dye.scale(b).to4(b + (1.0 - b) * dark.clamp(0.0, 1.0))
+}
+
+/// 8..24 how soon a mark that comes is at rest
+const SPRING_STIFF: f32 = 15.0
+/// 0..30 how much it goes past its place on the way
+const SPRING_SWING: f32 = 21.0
+
+/// From 0 to 1 in a quarter of a second, a little past it and back: how all that answers the hand moves.
+fn sprung(t: f32) -> f32 { 1.0 - (-SPRING_STIFF * t).exp() * (SPRING_SWING * t).cos() }
+
+/// What shows who is chosen and where they go: 1 a ring under somebody, 2 the edge of a lot, 3 where they are bound, 4 an
+/// arrow over it, 5 what a mouse is over, 6 a wave from what was put down, 7 a light under one of many, 8 a ring round all. All of it moves by the door's clock, and
+/// springs in from when it came.
+fn marked(v: Varying, door: bgpu.Door) -> simd<f32, 4> {
+    let p = bgpu.zw(v.uv)
+    let half = bgpu.w(v.light) // points of the screen from the middle to the edge
+    let kind = bgpu.z(v.j0)
+    let age = bgpu.w(v.j0)
+    let into = sprung(age)
+    let flash = (-9.0 * age).exp()
+    let beat = bgpu.fract(bgpu.select_f32(door.time, age, age < 90.0) * 0.72)
+    let a = bgpu.w(v.tint) * bgpu.smoothstep(-0.02, 0.05, age)
+    if kind < 1.5 {
+        let d = bgpu.len2(p) * half
+        // It closes round them from outside, and throws off a bright wave as it does.
+        let r = half * bgpu.mix(0.96, 0.60, into)
+        let ring = line_of(d - r, (half * 0.09).clamp(1.6, 4.0) * (1.0 + flash))
+        let burst = bgpu.px(line_of(d - half * bgpu.mix(0.55, 0.99, 1.0 - (-11.0 * age).exp()), 3.0)) * flash
+        // Two arcs that go round outside it, and a wave that runs out from it.
+        let way = bgpu.py(p).atan2(bgpu.px(p)) + door.time * 1.5 - 4.0 * (-6.0 * age).exp()
+        let arc = line_of(d - half * 0.80, (half * 0.07).clamp(1.4, 3.4)) * bgpu.smoothstep(0.15, 0.45, (way * 2.0).cos())
+        let wave = bgpu.px(line_of(d - half * bgpu.mix(0.60, 0.98, beat), 1.6)) * (1.0 - beat) * 0.55
+        let floor_ = ((1.0 - bgpu.smoothstep(half * 0.1, half * 0.62, d)) * 0.10 + bgpu.smoothstep(half * 0.30, half * 0.60, d) * bgpu.step(d, r) * 0.22) * (1.0 + 2.5 * flash)
+        return inked(bgpu.rgb(v.tint), bgpu.px(ring).max(bgpu.px(arc)).max(wave.max(burst).max(floor_)), bgpu.py(ring).max(bgpu.py(arc))) * a
+    }
+    if kind < 2.5 {
+        // Straight edges, the corners heavier and a little out from it, in and out as it breathes.
+        let breath = 0.5 + 0.5 * (door.time * 3.4).sin()
+        let d = (bgpu.px(p).abs() + bgpu.py(p).abs()) * half * 0.70
+        // The corners shoot in from outside and grip it; the edge follows from within.
+        let at = half * 0.70 * bgpu.mix(1.02, 0.84 + 0.05 * breath * (age * 2.0).min(1.0), into)
+        let thin = line_of(d - half * 0.70 * bgpu.mix(0.45, 0.80, into), 1.8) * bgpu.v2(0.75, 0.8)
+        let near = bgpu.px(p).abs().max(bgpu.py(p).abs())
+        let thick = line_of(d - at, (half * 0.035).clamp(2.6, 6.0) * (1.0 + 0.8 * flash)) * bgpu.smoothstep(0.55, 0.60, near)
+        let wave = bgpu.px(line_of(d - half * 0.70 * bgpu.mix(0.80, 1.0, beat), 1.6)) * (1.0 - beat) * 0.6
+        let floor_ = bgpu.smoothstep(half * 0.30, half * 0.56, d) * bgpu.step(d, half * 0.56) * 0.20 + bgpu.step(d, half * 0.56) * 0.38 * flash
+        return inked(bgpu.rgb(v.tint), bgpu.px(thin).max(bgpu.px(thick)).max(wave.max(floor_)), bgpu.py(thin).max(bgpu.py(thick))) * a
+    }
+    if kind < 3.5 {
+        // It draws in to the place, again and again.
+        let d = bgpu.len2(p) * half
+        let ring = line_of(d - half * bgpu.mix(0.95, 0.35, beat), (half * 0.07).clamp(1.4, 3.4)) * bgpu.smoothstep(0.0, 0.25, beat) * (1.0 - bgpu.smoothstep(0.8, 1.0, beat))
+        let dot_ = line_of((d - half * 0.12 * into).max(0.0), 2.0)
+        // The order was heard: one bold ring snaps shut on the place at once, and four darts fly in with it.
+        let snap = line_of(d - half * bgpu.mix(0.97, 0.20, 1.0 - (-12.0 * age).exp()), 4.5) * (-5.0 * age).exp()
+        let q = bgpu.abs2(bgpu.v2(bgpu.px(p) + bgpu.py(p), bgpu.px(p) - bgpu.py(p))) * 0.7071 * half
+        let far = half * bgpu.mix(0.95, 0.30, into.clamp(0.0, 1.2))
+        let dart_ = bgpu.max2(line_of(bgpu.px(q), 5.0) * bgpu.step((bgpu.py(q) - far).abs(), half * 0.13), line_of(bgpu.py(q), 5.0) * bgpu.step((bgpu.px(q) - far).abs(), half * 0.13)) * (-4.0 * age).exp()
+        return inked(bgpu.rgb(v.tint), bgpu.px(ring).max(bgpu.px(dot_)).max(bgpu.px(snap).max(bgpu.px(dart_))), bgpu.py(ring).max(bgpu.py(dot_)).max(bgpu.py(snap).max(bgpu.py(dart_)))) * a
+    }
+    if kind > 12.5 {
+        // A small eye with a straight stroke through it: hidden, not seen. A thin almond lying straight, a pupil, one upright stroke.
+        let eye = bgpu.len2(p * bgpu.v2(1.15, 2.2)) - 0.55
+        let pupil = bgpu.len2(p * bgpu.v2(1.0, 1.8)) - 0.16
+        let cy = bgpu.py(p).clamp(-0.34, 0.34)
+        let stroke = bgpu.len2(bgpu.v2(bgpu.px(p), bgpu.py(p) - cy))
+        let rim = line_of(eye * half, (half * 0.06).clamp(1.2, 1.8))
+        let ring = line_of(pupil * half, (half * 0.05).clamp(1.1, 1.6))
+        let cut = line_of(stroke * half, (half * 0.06).clamp(1.2, 1.8))
+        return inked(bgpu.rgb(v.tint), bgpu.px(rim).max(bgpu.px(ring) * 0.9).max(bgpu.px(cut)), bgpu.py(rim).max(bgpu.py(ring)).max(bgpu.py(cut)) * 0.6) * a
+    }
+    if kind > 11.5 {
+        // One thin clean ring flat on the ground round the feet: open inside, no fill, no wave, in without a bounce.
+        let d = bgpu.len2(p) * half
+        let ring = line_of(d - half * 0.93, (half * 0.045).clamp(1.2, 2.0))
+        return inked(bgpu.rgb(v.tint), bgpu.px(ring), bgpu.py(ring) * 0.6) * bgpu.smoothstep(0.0, 0.12, age)
+    }
+    if kind > 9.5 {
+        // A slim bar over the head: dark-edged (gold for a hero), filled from the left by the share in the tint's alpha, in within a breath without overshoot.
+        let by = (bgpu.py(p) + 0.80).abs() * half
+        let inside = 1.0 - bgpu.smoothstep(0.7, 1.5, by)
+        let border = 1.0 - bgpu.smoothstep(1.7, 2.5, by)
+        let fill = bgpu.step(bgpu.px(p), bgpu.w(v.tint) * 2.0 - 1.0)
+        let edge_col = bgpu.select3(bgpu.v3(0.04, 0.04, 0.045), bgpu.v3(0.82, 0.64, 0.20), kind > 10.5)
+        let col_ = edge_col.mix(bgpu.rgb(v.tint), fill * inside)
+        return col_.to4(border * bgpu.smoothstep(0.0, 0.12, age))
+    }
+    if kind > 8.5 {
+        // Somebody behind a house or a tree: head and coat as a thin edge of light, nothing inside: what stands before them stays solid.
+        let head = bgpu.len2((p - bgpu.v2(0.0, -0.64)) * bgpu.v2(1.0, 0.86)) - 0.17
+        // Broad at the shoulders, a little in at the waist, and wide again at the hem.
+        let wide = 0.13 + 0.05 * bgpu.smoothstep(-0.36, -0.16, bgpu.py(p)) - 0.05 * bgpu.smoothstep(-0.10, 0.18, bgpu.py(p)) + 0.08 * bgpu.smoothstep(0.20, 0.9, bgpu.py(p))
+        let q = bgpu.v2(bgpu.px(p).abs() - wide, (bgpu.py(p) - 0.26).abs() - 0.56)
+        let coat = bgpu.len2(bgpu.max2(q, bgpu.v2s(0.0))) + bgpu.px(q).max(bgpu.py(q)).min(0.0) - 0.11
+        // Hood and coat run into one another.
+        let k = (0.5 + 0.5 * (coat - head) / 0.13).clamp(0.0, 1.0)
+        let d = (bgpu.mix(coat, head, k) - 0.13 * k * (1.0 - k)) * half
+        let edge = line_of(d, 0.9)
+        return inked(bgpu.rgb(v.tint), bgpu.px(edge), bgpu.py(edge) * 0.45) * a
+    }
+    if kind > 7.5 {
+        // One thin ring round a whole company, that closes on it once and then lies still, and the least of light in it.
+        let d = bgpu.len2(p) * half
+        let r = half * bgpu.mix(1.0, 0.93, into)
+        let ring = line_of(d - r, 1.7)
+        let rim = bgpu.smoothstep(r * 0.72, r, d) * bgpu.step(d, r)
+        return inked(bgpu.rgb(v.tint), (bgpu.px(ring) * 0.85).max(rim * 0.13 + bgpu.step(d, r) * (0.03 + 0.12 * flash)), bgpu.py(ring) * 0.45) * a
+    }
+    if kind > 6.5 {
+        // One of many: a thin ring round their feet that lies still, which is seen on bright grass too, and a little light.
+        let d = bgpu.len2(p)
+        let pool = 1.0 - bgpu.smoothstep(0.30, 0.92 * into, d)
+        let ring = line_of((d - bgpu.mix(1.0, 0.74, into)) * half, (half * 0.05).clamp(0.9, 1.8))
+        return inked(bgpu.rgb(v.tint), (bgpu.px(ring) * 0.85).max(pool * (0.20 + 0.30 * flash)), bgpu.py(ring) * 0.5) * a
+    }
+    if kind > 5.5 {
+        // One wave along the ground, from the edge of what was put down.
+        let d = (bgpu.px(p).abs() + bgpu.py(p).abs()) * half * 0.70
+        let out_ = 1.0 - (-7.0 * age).exp()
+        let left_ = (1.0 - age / 0.45).max(0.0)
+        let front = line_of(d - half * 0.70 * bgpu.mix(0.42, 0.98, out_), 2.0 + 5.0 * left_)
+        let back = bgpu.px(line_of(d - half * 0.70 * bgpu.mix(0.30, 0.80, out_), 1.6)) * 0.5
+        let floor_ = bgpu.step(d, half * 0.70 * bgpu.mix(0.42, 0.98, out_)) * 0.30 * left_
+        return inked(bgpu.rgb(v.tint), bgpu.px(front).max(back).max(floor_), bgpu.py(front) * 0.5) * bgpu.w(v.tint) * left_ * left_
+    }
+    if kind > 4.5 {
+        // Quiet: only the corners, and a breath of light on the ground.
+        let d = (bgpu.px(p).abs() + bgpu.py(p).abs()) * half * 0.70
+        let at = half * 0.70 * bgpu.mix(0.92, 0.82, into)
+        let near = bgpu.px(p).abs().max(bgpu.py(p).abs())
+        let edge = line_of(d - at, 2.2) * bgpu.smoothstep(0.50, 0.62, near)
+        return inked(bgpu.rgb(v.tint), (bgpu.px(edge) * 0.9).max(bgpu.step(d, at) * 0.10), bgpu.py(edge) * 0.7) * a
+    }
+    // An arrow that points down, and rises and sinks.
+    // It drops in, bounces twice and then only bobs.
+    let up = 0.16 * (0.5 + 0.5 * (door.time * 5.0).sin()) * (age * 1.5).min(1.0) + 0.36 * (-7.0 * age).exp() * (13.0 * age).cos().abs()
+    let q = bgpu.v2(bgpu.px(p).abs(), bgpu.py(p) - 0.62 + up)
+    // A kite: wide at the top, its point at the foot.
+    let wing = (bgpu.px(q) * 0.80 + bgpu.py(q) * 0.60).max(-bgpu.py(q) - bgpu.px(q) * 0.35 - 0.62) * half
+    let bright = 1.0 - bgpu.smoothstep(-0.8, 0.4, wing)
+    let dark = (1.0 - bgpu.smoothstep(0.4, 3.2, wing)) * 0.6
+    inked(bgpu.rgb(v.tint).scale(bgpu.mix(1.15, 0.80, bgpu.step(0.0, bgpu.px(p)))), bright, dark) * a
+}
+
+/// @fragment
+pub fn fs(
+    v: Varying,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(5) chance: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(4) picture: bgpu.Tex2D,
+    @bgpu.group(0) @bgpu.binding(1) edge: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    if bgpu.z(v.j0) > 0.5 { return marked(v, door) * bgpu.door_cover(door, bgpu.xy(v.at)) }
+    if bgpu.x(v.j0) < 0.0 {
+        // Somebody's shadow: soft all round, softer the farther from their feet. It needs no picture.
+        let on = bgpu.zw(v.uv) * bgpu.v2(1.0, 0.5) + bgpu.v2(0.0, 0.5)
+        let wide = bgpu.px(on).abs() / bgpu.mix(0.75, 1.0, bgpu.py(on))
+        let dark = bgpu.smoothstep(1.0, bgpu.mix(0.35, 0.0, bgpu.py(on)), wide) * bgpu.smoothstep(1.0, 0.45, bgpu.py(on)) * bgpu.smoothstep(0.0, 0.10, bgpu.py(on))
+        let sunny = bgpu.smoothstep(0.02, 0.35, bgpu.rgb(numbers.hour.sun).dot(bgpu.v3s(0.4)) + 0.12 * bgpu.w(numbers.hour.sky))
+        return bgpu.rgb(numbers.hour.sky).scale(0.05).to4(1.0) * dark * (0.16 + 0.50 * bgpu.y(v.who) * sunny) * bgpu.w(v.tint) * bgpu.door_cover(door, bgpu.xy(v.at))
+    }
+    if bgpu.x(v.j0) > 0.0 { return dust(v, numbers, door) * bgpu.door_cover(door, bgpu.xy(v.at)) }
+    let from_ = bgpu.xy(v.uv)
+    let long_ = bgpu.x(v.who) < -2.5 && bgpu.w(v.j1) > 1.0 && bgpu.z(v.at) > bgpu.x(v.j1) - 2.0
+    if long_ && bgpu.z(v.at) > bgpu.x(v.j1) {
+        // A long shadow grows from its far end: close by what throws it, it stays as it is.
+        let more_ = bgpu.w(v.j1) - 1.0
+        let wide = bgpu.z(v.j1)
+        let was = (bgpu.z(v.at) - bgpu.x(v.j1)) / bgpu.w(v.j1)
+        let x = ((1.0 + 4.0 * more_ * bgpu.w(v.j1) * was / wide).sqrt() - 1.0) * wide / (2.0 * more_)
+        from_ = bgpu.min2(bgpu.max2(from_ + bgpu.v2(x - was, -0.42 * more_ * (was - x * x / wide)) * bgpu.x(v.j2), bgpu.xy(v.bounds)), bgpu.zw(v.bounds))
+    }
+    let small = bgpu.sample_grad(picture, edge, from_ / bgpu.xy(numbers.sheet), bgpu.dpdx(bgpu.xy(v.uv)) / bgpu.xy(numbers.sheet), bgpu.dpdy(bgpu.xy(v.uv)) / bgpu.xy(numbers.sheet))
+    // Smaller than it is painted, a thin line that moves would fall between the pixels: four places of each are read. Not of
+    // trees, which are many and stand still.
+    let x_ = bgpu.dpdx(bgpu.xy(v.uv)) * 0.25
+    let y_ = bgpu.dpdy(bgpu.xy(v.uv)) * 0.25
+    if !long_ && bgpu.w(v.light) < 0.9 && bgpu.w(v.who) <= 0.0 {
+        let all = bgpu.v4s(0.0)
+        for k in 0i32..4 {
+            let on_ = bgpu.min2(bgpu.max2(from_ + x_ * (k % 2 * 2 - 1).to_f32() + y_ * (k / 2 * 2 - 1).to_f32(), bgpu.xy(v.bounds)), bgpu.zw(v.bounds))
+            let one = bgpu.sample_level(picture, edge, on_ / bgpu.xy(numbers.sheet), 0.0)
+            all = all + bgpu.rgb(one).scale(bgpu.w(one)).to4(bgpu.w(one)) * 0.25
+        }
+        small = bgpu.rgb(all).over(bgpu.w(all).max(0.001)).to4(bgpu.w(all))
+    }
+    // Half of every tree's square is air: said as soon as its one picture is read, or after a long shadow's others.
+    if !long_ {
+        if bgpu.w(small) <= 0.004 { bgpu.cut() }
+    } else {
+        // Where the painting left out what the thing itself covers, there is shadow as well: whatever lies between a shadow
+        // and the foot of what throws it is in it, but nothing aside of that line.
+        let f_ = bgpu.zw(v.at) - bgpu.xy(v.j1)
+        let within = (1.0 - bgpu.smoothstep(0.30, 1.0, (bgpu.py(f_) + 0.42 * bgpu.px(f_)).abs() / (6.0 + 0.45 * bgpu.px(f_).max(0.0)))) * bgpu.smoothstep(-2.0, 5.0, bgpu.px(f_))
+        for k in 1i32..5 {
+            let on_ = from_ + bgpu.v2(1.0, -0.42) * bgpu.z(v.j1) * bgpu.x(v.j2) * 0.13 * k.to_f32()
+            if bgpu.px(on_) < bgpu.z(v.bounds) && bgpu.py(on_) > bgpu.y(v.bounds) { small = bgpu.max4(small, bgpu.sample_level(picture, edge, on_ / bgpu.xy(numbers.sheet), 0.0) * within) }
+        }
+        if bgpu.w(small) <= 0.004 { bgpu.cut() }
+    }
+    let grown = bgpu.w(v.light)
+    let c = bgpu.rgb(small).scale(bgpu.w(small)).to4(bgpu.w(small))
+    // Sharpening and its grain come in softly from a little over the sheet's own size (1.4 to 1.7).
+    let crisp = bgpu.select_f32(0.0, bgpu.smoothstep(1.40, 1.70, grown), !long_)
+    if crisp > 0.0 {
+        let up = life.shader.sharp(from_, v.bounds, grown, numbers.sheet, picture, edge)
+        // Its outline: half a pixel of the screen wide, however far it is enlarged.
+        let tight = ((grown - 1.0) * 0.8).clamp(0.0, 1.0)
+        let hard = ((bgpu.w(up) - 0.5) * bgpu.mix(1.0, grown * 0.8, tight) + 0.5).clamp(0.0, 1.0)
+        let solid = bgpu.smoothstep(0.55, 0.85, bgpu.w(small).max(bgpu.w(up)))
+        let a = bgpu.mix(bgpu.w(up), hard, tight * bgpu.step(0.35, bgpu.w(up)) * solid)
+        let crisp_c = bgpu.rgb(up).scale(a / bgpu.w(up).max(0.001)).to4(a)
+        // And the grain that the painting was too small to hold: only where its weight is not yet nothing.
+        let grain_w = ((grown - 1.4) * 0.6).clamp(0.0, 1.0)
+        let gain: f32 = 1.0
+        if grain_w > 0.0 && bgpu.w(numbers.hour.how) >= 0.5 {
+            let g = speck(bgpu.zw(v.at) * 3.1, chance, round) * 0.6 + speck(bgpu.zw(v.at) * 7.3 + 90.0, chance, round) * 0.4 - 0.5
+            gain = 1.0 + g * 0.34 * grain_w
+        }
+        c = bgpu.mix4(c, bgpu.rgb(crisp_c).scale(gain).to4(bgpu.w(crisp_c)), crisp)
+    }
+    let dye = bgpu.rgb(v.tint)
+    if bgpu.w(v.who) > 0.0 {
+        // Leaves take the colour of their stand and of the season; the trunk, which is grey or brown, does not.
+        let most = bgpu.x(c).max(bgpu.y(c).max(bgpu.z(c)))
+        let leaf = bgpu.smoothstep(0.18, 0.42, (most - bgpu.x(c).min(bgpu.y(c).min(bgpu.z(c)))) / most.max(0.001)) * bgpu.smoothstep(-0.10, 0.02, (bgpu.y(c) - bgpu.x(c)) / most.max(0.001) + 0.06)
+        dye = bgpu.v3s(dye.dot(bgpu.v3(0.3, 0.55, 0.15))).mix(dye, bgpu.mix(1.0, leaf, bgpu.w(v.who)))
+    }
+    c = c * dye.scale(bgpu.w(v.tint)).to4(bgpu.w(v.tint))
+    if bgpu.x(v.who) < -2.5 {
+        // The sky still falls into a shadow, and where no sun comes there is none.
+        return bgpu.rgb(numbers.hour.sky).scale(0.05).to4(1.0) * bgpu.w(c) * bgpu.mix(0.86, 0.62, bgpu.w(numbers.hour.sky)) * bgpu.z(v.who) * bgpu.smoothstep(0.02, 0.35, bgpu.rgb(numbers.hour.sun).dot(bgpu.v3s(0.4)) + 0.12 * bgpu.w(numbers.hour.sky)) * bgpu.door_cover(door, bgpu.xy(v.at))
+    }
+    if bgpu.x(v.who) > -1.5 || bgpu.w(c) <= 0.002 { return c * bgpu.door_cover(door, bgpu.xy(v.at)) }
+
+    // What is painted is lit from the left already, as at noon. Its bright parts are those the sun reaches, and take the
+    // sun's colour; its dark ones see the sky alone.
+    let own_ = bgpu.rgb(c).over(bgpu.w(c).max(0.001))
+    let much = own_.dot(bgpu.v3(0.3, 0.55, 0.15))
+    let own = life.shader.as_light(own_)
+    let size = bgpu.max2(bgpu.zw(v.bounds) - bgpu.xy(v.bounds), bgpu.v2s(1.0))
+    let on = (bgpu.xy(v.uv) - bgpu.xy(v.bounds)) / size
+    let low = 1.0 - bgpu.smoothstep(0.15, 1.1, bgpu.w(numbers.hour.sun))
+    if bgpu.y(numbers.hour.how) > 0.0 {
+        // Snow lies on what faces up: the painting has that bright, and high.
+        let flake = speck(bgpu.zw(v.at) * 0.31, chance, round) * 0.6 + speck(bgpu.zw(v.at) * 1.3 + 40.0, chance, round) * 0.4
+        let held = bgpu.smoothstep(0.13, 0.42, much + (flake - 0.5) * 0.30) * bgpu.smoothstep(1.02, 0.35, bgpu.py(on)) * bgpu.smoothstep(0.1, 0.8, bgpu.y(numbers.hour.how)) * bgpu.mix(0.55, 0.86, bgpu.w(v.who))
+        own = own.mix(bgpu.v3(0.50, 0.545, 0.62), held)
+    }
+    let reached = bgpu.smoothstep(0.05, 0.42, much)
+    // A low sun lights the side it comes from, and the tops longest.
+    let sun_ = life.shader.sun_side(door)
+    let side = bgpu.mix(1.0, 1.0 + 1.31 * bgpu.px(sun_) * (bgpu.px(on) - 0.5) + 0.35 * (0.5 - bgpu.py(on)), low) * (1.0 + 0.28 * (bgpu.py(sun_) - 0.481))
+    let bright = bgpu.rgb(numbers.hour.sun).scale(bgpu.y(v.who)).scale(bgpu.mix(0.42, 1.0, reached)).scale(side).scale(0.88)
+    let round_ = bgpu.rgb(numbers.hour.sky).scale(1.12 - 0.42 * bgpu.py(on)).add(bgpu.rgb(numbers.hour.ground).scale(0.45).scale(bgpu.py(on)))
+    // Under a crown it is dark, and its top stands in the open.
+    let under = bgpu.mix(1.0, bgpu.mix(1.16, 0.34, bgpu.smoothstep(0.25, 0.95, bgpu.py(on))), bgpu.w(v.who))
+    let light = own.mul(bright.add(round_).scale(under).add(bgpu.rgb(v.light).scale(0.35 + 1.10 * bgpu.py(on))))
+    // The edge toward sun or moon catches it: what stands is cut out of what is behind it.
+    let step_ = bgpu.v2(1.48 * bgpu.px(sun_), -0.9) * (1.0 / grown.max(0.3)).max(1.0)
+    let beyond = bgpu.w(bgpu.sample_level(picture, edge, bgpu.min2(bgpu.max2(bgpu.xy(v.uv) + step_, bgpu.xy(v.bounds)), bgpu.zw(v.bounds)) / bgpu.xy(numbers.sheet), 0.0))
+    let rim = (bgpu.w(small) - beyond).clamp(0.0, 1.0)
+    light = light.add(bgpu.rgb(numbers.hour.sun).scale(bgpu.y(v.who)).scale(rim).mul(bgpu.v3s(0.05).add(own.scale(1.4))).scale(bgpu.mix(0.35, 1.25, low.max(bgpu.w(numbers.hour.sky)))))
+    if bgpu.y(v.j0) > 0.5 { light = light.add(CHOSEN.scale(0.6).scale(rim)) }
+    life.shader.as_seen(light, numbers.hour).to4(1.0) * bgpu.w(c) * bgpu.door_cover(door, bgpu.xy(v.at))
+}

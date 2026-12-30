@@ -1,0 +1,13 @@
+namespace life.shader
+
+/// Chance that fills space, for fire, smoke and dust: a block of soft noise that goes on into itself (scripts/drift.mjs), kept in a
+/// picture and read once for a place, which is far cheaper than working it out. The shader binds the picture as `drift_block`.
+/// `p` is counted in blocks, z up; there are about four heaps to a block. 0 to 1, a half in the middle.
+pub fn drift(p: bgpu.Vec3, drift_block: bgpu.Tex2DArray, edge: bgpu.Sampler) -> f32 {
+    let z = bgpu.fract(p.z) * 32.0
+    let layer = z.floor()
+    let tile = bgpu.v2(layer - (layer * 0.125).floor() * 8.0, (layer * 0.125).floor())
+    let uv = (tile * 66.0 + 1.0 + bgpu.fract2(p.xy()) * 64.0) / bgpu.v2(528.0, 264.0)
+    let two = bgpu.xy(bgpu.sample_level_layer(drift_block, edge, uv, 0, 0.0))
+    bgpu.mix(bgpu.px(two), bgpu.py(two), z - layer)
+}

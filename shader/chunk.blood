@@ -1,0 +1,9 @@
+/// A broken piece of something, as the shaders of chunks have it (chunks.blood): its record is in `records.blood`.
+/// It asks for `light.blood` before it.
+namespace life.shader
+
+pub fn turned_by_(q: simd<f32, 4>, p: bgpu.Vec3) -> bgpu.Vec3 { p.add(bgpu.xyz(q).cross(bgpu.xyz(q).cross(p).add(p.scale(bgpu.w(q)))).scale(2.0)) }
+
+/// Where something so far from a place is before the picture is tilted, and how far lifted: ground across is as long as it is,
+/// into the depth half of that, and what stands up is seen from a third of the way down.
+pub fn as_ground(p: bgpu.Vec3) -> bgpu.Vec3 { bgpu.v3((p.x - p.y) * 0.7071068, (p.x + p.y) * 0.3535534, p.z * 0.8660254) }

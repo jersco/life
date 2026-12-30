@@ -1,0 +1,34 @@
+/// Chance, and amounts of light, that many shaders ask for.
+namespace life.shader
+
+/// Tints are given as the screen shows colours; this is how much light that is.
+pub fn lit(c: bgpu.Vec3) -> bgpu.Vec3 { c.over(12.92).mix_each(c.add(bgpu.v3s(0.055)).over(1.055).pow(bgpu.v3s(2.4)), c.step(bgpu.v3s(0.04045))) }
+
+/// Chance for a place, 0 to 1.
+pub fn dice(i: simd<f32, 2>) -> f32 {
+    let p = bgpu.fract2(i * bgpu.v2(0.1031, 0.1030))
+    let q = p + bgpu.dot2(p, bgpu.flip(p) + 33.33)
+    bgpu.fract((bgpu.px(q) + bgpu.py(q)) * bgpu.px(q) * 7.13)
+}
+
+/// Chance for three whole numbers, 0 to 1.
+@overflow(wrap)
+pub fn dice_at(x: i32, y: i32, z: i32) -> f32 {
+    let h = x.to_u32() * 374761393 + y.to_u32() * 668265263 + z.to_u32() * 2147483647
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    (h & 65535).to_f32() / 65535.0
+}
+
+/// Smooth noise, 0 to 1.
+pub fn grain(p: bgpu.Vec3) -> f32 {
+    let i = p.floor()
+    let f = p.fract()
+    let u = f.mul(f).mul(bgpu.v3s(3.0).sub(f.scale(2.0)))
+    let x = i.x.to_i32()
+    let y = i.y.to_i32()
+    let z = i.z.to_i32()
+    let a = bgpu.mix(bgpu.mix(dice_at(x, y, z), dice_at(x + 1, y, z), u.x), bgpu.mix(dice_at(x, y + 1, z), dice_at(x + 1, y + 1, z), u.x), u.y)
+    let b = bgpu.mix(bgpu.mix(dice_at(x, y, z + 1), dice_at(x + 1, y, z + 1), u.x), bgpu.mix(dice_at(x, y + 1, z + 1), dice_at(x + 1, y + 1, z + 1), u.x), u.y)
+    bgpu.mix(a, b, u.z)
+}

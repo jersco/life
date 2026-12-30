@@ -1,0 +1,120 @@
+namespace life.shader
+
+/// The light of a land, as every shader of Life has it: `#include "life/light.blood"`.
+/// 0.4..2 how wide the eye is open
+pub const EYE_OPEN: f32 = 1.0
+/// 0..1 how far colour is lost in the dark
+pub const NIGHT_BLUE: f32 = 0.62
+/// 0.02..0.4 how much light white takes
+pub const CONTRAST: f32 = 0.14
+/// 0..1 how much of its colour a bleak land loses
+pub const BLEAK_ASH: f32 = 0.62
+/// 0..0.1 how black its shadows are
+pub const BLEAK_DEPTH: f32 = 0.030
+/// What a mood (`Sky.mood`) does to a picture: its darks go to teal and its lights to orange, along a steeper curve.
+pub const MOOD_DARKS: bgpu.Vec3 = bgpu.v3(0.72, 1.03, 1.08)
+pub const MOOD_LIGHTS: bgpu.Vec3 = bgpu.v3(1.05, 1.00, 0.90)
+/// how the dark is seen in it
+pub const MOOD_BLUE: bgpu.Vec3 = bgpu.v3(0.66, 1.02, 1.12)
+/// 0..1
+pub const MOOD_CURVE: f32 = 0.42
+/// 0..3 how much more is seen of what no lamp reaches, so that it can be read on a small screen
+pub const MOOD_LIFT: f32 = 0.9
+/// Toward the sun. x and y run along the tiles, both toward whoever looks; z is up. It comes from the left and from this side.
+pub fn to_sun(hour: life.Hour) -> bgpu.Vec3 { bgpu.v3(-0.28, 0.96, bgpu.w(hour.sun).max(0.02)).normalize() }
+
+/// How much of the sun is over the horizon that a place has: `dark` is how high it must stand, over 2.5.
+pub fn over_ridge(dark: f32, hour: life.Hour) -> f32 {
+    let soft = 0.05 + 0.10 * bgpu.w(hour.sun).min(1.0)
+    bgpu.smoothstep(-soft, soft * 0.6, bgpu.w(hour.sun) - dark * 2.5)
+}
+
+/// A bleak land (`life.Sky.bleak`): moss and sea turn to ash and lead and shadows sink, while blood, fire and candlelight keep
+/// all of their red, and dyed cloth its blue.
+pub fn bleak(c: bgpu.Vec3, much: f32, hour: life.Hour) -> bgpu.Vec3 {
+    let b = bgpu.w(hour.how) - 1.0
+    let red = bgpu.smoothstep(0.16, 0.62, (c.x - (c.y * 0.92).max(c.z)) / (c.x + 0.02))
+    let blue = bgpu.smoothstep(0.32, 0.55, (c.z - c.x.max(c.y)) / (c.z + 0.02))
+    let ash = bgpu.v3(1.00, 0.97, 1.07).scale(much)
+    c.mix(ash, b * BLEAK_ASH * (1.0 - red.max(blue))).scale(much / (much + BLEAK_DEPTH * b + 0.00001))
+}
+
+/// Amounts of light as a screen shows them: bright things run softly into white, and in the dark the eye loses hue and sees blue.
+pub fn as_seen(light_: bgpu.Vec3, hour: life.Hour) -> bgpu.Vec3 {
+    let least = 1.0 - bgpu.smoothstep(0.0, 0.14, light_.dot(bgpu.v3(0.25, 0.60, 0.15)))
+    let open = light_.scale(EYE_OPEN + bgpu.x(hour.mood) * MOOD_LIFT * least)
+    let much = open.dot(bgpu.v3(0.25, 0.60, 0.15))
+    let light = bleak(open, much, hour)
+    let blind = NIGHT_BLUE * bgpu.w(hour.sky) * (1.0 - bgpu.smoothstep(0.03, 0.30, much))
+    let mood = bgpu.x(hour.mood)
+    let x = light.mix(bgpu.v3(0.66, 0.96, 1.42).mix(MOOD_BLUE, mood).scale(much), blind)
+    let y = x.mul(x.scale(2.51).lift(0.03)).div(x.mul(x.scale(2.43).lift(0.59)).lift(CONTRAST)).clamp(0.0, 1.0)
+    // y to the power of 1/2.2, to half a step of a screen's 255, with two roots in place of a logarithm.
+    let r = y.sqrt()
+    let seen = r.scale(1.00482314).add(r.sqrt().scale(0.0712908)).sub(y.scale(0.07790138))
+    if mood <= 0.0 { return seen }
+    let glow = seen.dot(bgpu.v3(0.25, 0.60, 0.15))
+    let toned = seen.mul(MOOD_DARKS.mix(MOOD_LIGHTS, bgpu.smoothstep(0.12, 0.62, glow))).clamp(0.0, 1.0)
+    seen.mix(toned.mix(toned.mul(toned).mul(bgpu.v3s(3.0).sub(toned.scale(2.0))), MOOD_CURVE), mood)
+}
+
+/// What was painted, as amounts of light: to the power of 2.2, to a fifth of a step of a screen's 255.
+pub fn as_light(c_: bgpu.Vec3) -> bgpu.Vec3 {
+    let c = c_.max(bgpu.v3s(0.0))
+    c.mul(c).mul(bgpu.v3s(0.37184853).add(c.sqrt().scale(0.89850606)).sub(c.scale(0.27193515)))
+}
+
+/// Ground that fingers turn (`door.orbit`) keeps its places; the eye goes round it. Toward the eye, as `to_sun` has it.
+pub fn to_eye(door: bgpu.Door) -> bgpu.Vec3 {
+    let c = bgpu.x(door.orbit)
+    let s = bgpu.z(door.orbit) * 2.0
+    bgpu.v3((s + c) * 0.6123724, (c - s) * 0.6123724, 0.5)
+}
+
+/// A way over the ground as it is before the eye: x to the right, y toward it, and no shorter for that.
+pub fn seen_way(v: simd<f32, 2>, door: bgpu.Door) -> simd<f32, 2> {
+    let s = bgpu.z(door.orbit) * 2.0
+    bgpu.v2(bgpu.x(door.orbit) * bgpu.px(v) - s * bgpu.py(v), s * bgpu.px(v) + bgpu.x(door.orbit) * bgpu.py(v))
+}
+
+/// The land's numbers are of a picture, whose points down are half as far as those across; the door's ground is flat and
+/// tilts by itself. A floor that is not tilted is as it is painted.
+pub fn laid(p: simd<f32, 2>, door: bgpu.Door) -> simd<f32, 2> { bgpu.v2(bgpu.px(p), bgpu.py(p) / bgpu.len2(bgpu.zw(door.orbit)).max(0.01)) }
+
+/// The place on the screen of a place of the land.
+pub fn on_screen(p: simd<f32, 2>, door: bgpu.Door) -> simd<f32, 2> { bgpu.door_on_screen(door, bgpu.v3p(laid(p, door), 0.0)) }
+
+/// Whether something at `at` on the screen that reaches `far` points of the land about it is nowhere to be seen. A shader
+/// asks it of a whole record first and leaves the rest of its work (`nowhere`).
+pub fn beside(at: simd<f32, 2>, far: f32, door: bgpu.Door) -> bool {
+    let d = bgpu.abs2(at - bgpu.xy(door.box_rect) - bgpu.zw(door.box_rect) * 0.5) - bgpu.zw(door.box_rect) * 0.5
+    bgpu.px(d).max(bgpu.py(d)) > far * door.zoom
+}
+pub fn nowhere() -> simd<f32, 4> { bgpu.v4(2.0, 2.0, 2.0, 1.0) }
+
+/// From where on the screen the sun comes: x to the right, y toward the eye.
+pub fn sun_side(door: bgpu.Door) -> simd<f32, 2> { seen_way(bgpu.v2(-0.877, 0.481), door) }
+
+/// How many points of ground, away from the eye, a door with `depth` tells apart: all that shows, and what is hidden by it.
+pub fn how_far(door: bgpu.Door) -> f32 { bgpu.w(door.box_rect) / door.zoom.max(0.0001) * 1.3 + 1800.0 }
+
+/// How deep in it a place of the ground is, `lift` points over it.
+pub fn how_deep(p: simd<f32, 2>, lift: f32, door: bgpu.Door) -> f32 {
+    let y = bgpu.dot2(bgpu.zw(door.orbit), laid(p, door)) + (bgpu.py(door.origin) - bgpu.y(door.box_rect) - bgpu.w(door.box_rect) * 0.5) / door.zoom.max(0.0001)
+    (0.5 - (y + lift / 3.0) / how_far(door)).clamp(0.001, 0.999)
+}
+
+/// Which of the ever smaller copies of a picture of `size` pixels a place is read from, when it goes on by `dx` and `dy` to the
+/// next pixels: what a chip finds itself when it is given both, but a chip takes far longer for a read that is.
+pub fn level_of(size: simd<f32, 2>, dx: simd<f32, 2>, dy: simd<f32, 2>) -> f32 {
+    let x = dx * size
+    let y = dy * size
+    0.5 * bgpu.dot2(x, x).max(bgpu.dot2(y, y)).max(1e-8).log2()
+}
+
+/// How bright a fire at a place of the land burns just now, 0 to 1: the fire and the light that it throws ask the same, and go
+/// up and down together. It hardly changes with the depth of the place, as a lamp stands a little before its fire.
+pub fn flicker(p: simd<f32, 2>, door: bgpu.Door) -> f32 {
+    let own = bgpu.px(p) * 0.37 + bgpu.py(p) * 0.013
+    0.5 + 0.5 * (door.time * 8.7 + own).sin() * (door.time * 3.1 + own * 0.7).sin()
+}

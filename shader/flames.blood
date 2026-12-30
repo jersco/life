@@ -1,0 +1,155 @@
+/// Fires that fill space: the eye's ray is followed through each, so that it is another fire from every side, and from above. A
+/// fire is drawn as three standing plates, the one behind first, each with the part of the ray that lies about it, so that logs
+/// and whoever steps into it stand in the middle of the flames. Its sparks are plates of their own, as small as they are seen.
+namespace life.shader.flames
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// across from its foot and up, in heights of the flames
+    @bgpu.location(0) pub at: simd<f32, 2> = bgpu.v2s(0.0)
+    /// which it is, how broad, how much smoke, how strong
+    @bgpu.location(1) @bgpu.interpolate(flat) pub how: simd<f32, 4> = bgpu.v4s(0.0)
+    /// on the screen
+    @bgpu.location(2) pub on: simd<f32, 2> = bgpu.v2s(0.0)
+    /// which part, how many steps, how the eye goes round it: cos and sin
+    @bgpu.location(3) @bgpu.interpolate(flat) pub more: simd<f32, 4> = bgpu.v4s(0.0)
+    /// how far it goes to both sides in heights: over the ground, and before the eye
+    @bgpu.location(4) @bgpu.interpolate(flat) pub run: simd<f32, 4> = bgpu.v4s(0.0)
+}
+
+/// How far up it goes, with smoke and without, and how far under its foot.
+const TOP: f32 = 2.5
+const BARE: f32 = 1.55
+const UNDER: f32 = 0.42
+
+/// How near to the eye, along the ray, the part `k` of a fire begins: they are three of the same depth.
+fn begins(k: f32, broad: f32, deep: f32) -> f32 { (k - 1.5) * (0.34 * (0.3 + 0.7 * broad) + 0.77 * deep.abs()) }
+
+/// How far up on the screen the box goes for so much smoke.
+fn top_of(smoke: f32) -> f32 { bgpu.select_f32(BARE, TOP * smoke.max(1.0), smoke > 0.0) }
+
+/// @vertex
+pub fn vs(flame: life.shader.Flame, @bgpu.builtin(vertex_index) i: u32, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> Varying {
+    let out = Varying {}
+    let foot = life.shader.on_screen(bgpu.xy(flame.at), door) - bgpu.v2(0.0, bgpu.z(flame.at) * door.zoom)
+    let high = bgpu.w(flame.at)
+    let tall = high * door.zoom * door.scale // in pixels
+    if life.shader.beside(foot, high * TOP * bgpu.z(flame.how).max(1.0) + bgpu.len2(flame.run), door) || tall < 1.0 { out.position = life.shader.nowhere(); return out }
+    let corner = bgpu.v2(bgpu.select_f32(0.0, 1.0, i == 1 || i == 3 || i == 4), bgpu.select_f32(0.0, 1.0, i == 2 || i == 4 || i == 5))
+    let side = life.shader.eye_side(door)
+    let slant = life.shader.eye_slant(door)
+    out.how = flame.how
+    out.how = bgpu.with_w(out.how, bgpu.w(flame.how) * (0.86 + 0.14 * life.shader.flicker(bgpu.xy(flame.at), door)))
+    out.more = bgpu.v4p(bgpu.v2(flame.part + bgpu.select_f32(0.0, 1.0, flame.part > 2.5), 0.0), side)
+    let run = flame.run / high
+    out.run = bgpu.v4p(run, bgpu.v2(bgpu.px(side) * bgpu.px(run) - bgpu.py(side) * bgpu.py(run), bgpu.py(side) * bgpu.px(run) + bgpu.px(side) * bgpu.py(run)))
+    let deep: f32 = 0.0
+    let p = bgpu.v2s(0.0)
+    if flame.part > 2.5 {
+        // Too small to be seen from afar.
+        if tall < 26.0 || bgpu.w(flame.how) < 0.25 { out.position = life.shader.nowhere(); return out }
+        let own = flame.part * 1.7 + bgpu.x(flame.how) * 11.0
+        let gone = door.time * (0.30 + 0.045 * flame.part) + own
+        let life_ = bgpu.fract(gone)
+        let now = life.shader.before_eye(spark_at(life_, gone.floor(), own, flame.how, run), side, slant)
+        let then = life.shader.before_eye(spark_at((life_ - 0.018).max(0.0), gone.floor(), own, flame.how, run), side, slant)
+        let way = now.xy() - then.xy()
+        let long = bgpu.len2(way)
+        let ahead = bgpu.select2(bgpu.v2(0.0, 1.0), way / long.max(0.00001), long > 0.00001)
+        // Never thinner than can be seen, and then paler instead.
+        let thick = (0.7 / tall).max(0.011)
+        let c = corner * 2.0 - 1.0
+        p = bgpu.mix2(then.xy(), now.xy(), bgpu.py(corner)) + (ahead * bgpu.py(c) + bgpu.v2(-bgpu.py(ahead), bgpu.px(ahead)) * bgpu.px(c)) * thick * 2.4
+        out.at = bgpu.v2(bgpu.px(c), bgpu.py(c))
+        out.more = bgpu.with_y(out.more, (1.0 - life_ * life_) * bgpu.smoothstep(0.02, 0.22, life_) * (0.011 * tall / 0.7).min(1.0) * (0.75 + 0.25 * (door.time * 13.0 + own * 5.0).sin()))
+        deep = now.z
+    } else {
+        // From afar one plate has the whole ray.
+        let whole = tall < 34.0 || tall < 90.0 && flame.share < 0.7
+        if whole && flame.part < 1.5 { out.position = life.shader.nowhere(); return out }
+        if whole { out.more = bgpu.with_x(out.more, 3.0) }
+        out.more = bgpu.with_y(out.more, ((7.0 + tall * 0.055) * flame.share.max(tall * 0.005)).clamp(6.0, life.shader.STEPS.to_f32()))
+        let top = top_of(bgpu.z(flame.how))
+        let under = UNDER + 0.5 * bgpu.w(out.run).abs()
+        p = bgpu.v2((bgpu.px(corner) * 2.0 - 1.0) * (life.shader.wide_at(top, bgpu.y(flame.how)) + 0.25 + bgpu.z(out.run).abs()), bgpu.py(corner) * (top + under) - under)
+        out.at = p
+        // As near as the nearest of what it holds.
+        deep = 0.0 - begins(bgpu.select_f32(flame.part + 1.0, 3.0, whole), bgpu.y(flame.how), bgpu.w(out.run))
+    }
+    out.on = foot + bgpu.v2(bgpu.px(p), -bgpu.py(p)) * high * door.zoom
+    out.position = bgpu.door_place(door, out.on)
+    // A step along the ray is as deep as `how_deep` has it.
+    let up = bgpu.select_f32(bgpu.py(p), 0.0, flame.part > 2.5)
+    out.position = bgpu.with_z(out.position, (life.shader.how_deep(bgpu.xy(flame.at), bgpu.z(flame.at) + up * high, door) + (deep * high * 0.577 - 1.0) / life.shader.how_far(door)).clamp(0.001, 0.999))
+    out
+}
+
+/// Where a spark is: thrown up out of the flames, then carried off by the wind as it cools.
+fn spark_at(life_: f32, turn: f32, own: f32, how: simd<f32, 4>, run: simd<f32, 2>) -> bgpu.Vec3 {
+    let a = life.shader.dice(bgpu.v2(turn, own)) * 6.2831853
+    let b = life.shader.dice(bgpu.v2(turn + 5.0, own))
+    let out_ = bgpu.v2(a.cos(), a.sin()) * (0.06 + 0.12 * b + life_ * (0.05 + 0.32 * b)) * bgpu.y(how)
+    let sway = bgpu.v2((life_ * 9.0 + own).sin(), (life_ * 7.0 + own * 2.0).cos()) * 0.07 * life_
+    // From anywhere along its bed.
+    let from_ = run * (life.shader.dice(bgpu.v2(turn + 11.0, own)) * 2.0 - 1.0)
+    bgpu.v3p(from_ + out_ + sway + life.shader.BLOWS * life_ * life_ * 0.55, 0.45 + (0.9 + 1.2 * b) * life_ * (1.25 - 0.40 * life_))
+}
+
+/// @fragment
+pub fn fs(
+    v: Varying,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.HourNumbers,
+    @bgpu.group(0) @bgpu.binding(4) drift_block: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(1) edge: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    let part = bgpu.x(v.more)
+    if part > 3.5 {
+        let r = bgpu.dot2(v.at, v.at)
+        let much = ((-r * 9.0).exp() * 2.2 + 0.16 * (1.0 - r).max(0.0)) * bgpu.y(v.more)
+        return life.shader.fire_light(bgpu.v3(2.6, 1.05, 0.26).scale(much)).to4(0.0) * bgpu.door_cover(door, v.on)
+    }
+    let broad = bgpu.y(v.how)
+    let strong = bgpu.w(v.how)
+    let seed = bgpu.x(v.how)
+    let t = door.time * (0.94 + 0.16 * bgpu.fract(seed * 3.31)) + seed * 17.0
+    let slant = life.shader.eye_slant(door)
+    let up = (1.0 - slant * slant).sqrt()
+    let p = v.at
+    let foot = bgpu.py(p) / up
+    // Where the ray goes in and out: a round body that stands on the ground, drawn out along the line that it burns on.
+    let wide = life.shader.wide_at((foot + 0.5 * bgpu.w(v.run).abs()).max(0.0), broad) + 0.12
+    let over = bgpu.v2s(0.0)
+    if bgpu.dot2(bgpu.xy(v.run), bgpu.xy(v.run)) > 0.0001 {
+        // The piece of the line that the ray can come near, and how deep that lies.
+        let long = bgpu.select_f32(bgpu.z(v.run), bgpu.select_f32(-0.001, 0.001, bgpu.z(v.run) >= 0.0), bgpu.z(v.run).abs() < 0.001)
+        let ends = bgpu.min2(bgpu.max2(bgpu.v2(bgpu.px(p) - wide, bgpu.px(p) + wide) / long, bgpu.v2s(-1.0)), bgpu.v2s(1.0)) * bgpu.w(v.run)
+        over = bgpu.v2(bgpu.px(ends).min(bgpu.py(ends)), bgpu.px(ends).max(bgpu.py(ends)))
+    }
+    let aside = (bgpu.px(p).abs() - bgpu.z(v.run).abs()).max(0.0)
+    let half_ = (wide * wide - aside * aside).max(0.0).sqrt()
+    let a = (0.0 - (bgpu.py(over) + half_) / up).max((foot - top_of(bgpu.z(v.how)) / up) / slant)
+    let b = ((half_ - bgpu.px(over)) / up).min(foot / slant)
+    if part < 2.5 {
+        if part > 0.5 { b = b.min(0.0 - begins(part, broad, bgpu.w(v.run))) }
+        if part < 1.5 { a = a.max(0.0 - begins(part + 1.0, broad, bgpu.w(v.run))) }
+    }
+    let out = bgpu.v4s(0.0)
+    if b > a && aside < wide {
+        // As many steps for its length as it takes, each ray begun a little elsewhere so that no layers show.
+        // Smoke alone is soft, and half of them do.
+        let bare = bgpu.smoothstep(1.5, 1.8, foot - slant * b)
+        let n = (bgpu.y(v.more) * (1.0 - 0.5 * bare) * (b - a) / 1.1).ceil().clamp(2.0, bgpu.y(v.more))
+        let first = 0.2 + 0.6 * bgpu.fract(52.9829189 * bgpu.fract(bgpu.dot2(bgpu.xy(v.position), bgpu.v2(0.06711056, 0.00583715))))
+        out = life.shader.through_fire(life.shader.Fire { t: t, seed: seed, broad: broad, strong: strong, smoke: bgpu.z(v.how), run: bgpu.xy(v.run) }, bgpu.px(p), foot, a, b, n, first, bgpu.zw(v.more), slant, bgpu.y(v.more) > 7.5, numbers.hour, drift_block, edge)
+    }
+    out = bgpu.with_w(out, bgpu.w(out) * 0.88)
+    // The air about it glows, more by night.
+    if part > 1.5 {
+        let off = life.shader.off_bed(bgpu.v2(bgpu.px(p), bgpu.py(p) - 0.34) * bgpu.v2(1.35, 1.0), bgpu.v2(bgpu.z(v.run) * 1.35, -0.5 * bgpu.w(v.run)))
+        let halo = (1.0 - off).max(0.0).pow(2.4) * (0.10 + 0.24 * bgpu.w(numbers.hour.sky)) * strong
+        out = out + bgpu.v3(1.0, 0.40, 0.11).scale(halo).scale(1.0 - bgpu.w(out)).to4(0.0)
+    }
+    out * bgpu.door_cover(door, v.on)
+}

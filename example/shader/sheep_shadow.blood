@@ -1,0 +1,47 @@
+/// The shadow under each of the example's sheep: a draw of its own, so that sheep.blood paints only what is solid.
+namespace life_example.shader.sheep_shadow
+
+@derive(Copy)
+pub struct Corner {
+    /// metres: across, up, forward
+    @bgpu.location(5) pub p: bgpu.Vec3
+    /// the last how open the sky is
+    @bgpu.location(6) @bgpu.packed(snorm8) pub n: simd<f32, 4>
+    @bgpu.location(7) @bgpu.packed(unorm8) pub c: simd<f32, 4>
+    /// 0 its body, 1 its head, 2 a leg, 3 its shadow; a leg's turn; how much of the head's bow it takes
+    @bgpu.location(8) @bgpu.packed(uint8) pub b: simd<u32, 4>
+    /// what that turns about, up and forward
+    @bgpu.location(9) pub q: simd<f32, 2>
+}
+@derive(Copy)
+pub struct Out {
+    @bgpu.builtin(position) pub place: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(0) pub screen: simd<f32, 2> = bgpu.v2s(0.0)
+    /// where in the shadow, 1 at its rim
+    @bgpu.location(1) pub own: simd<f32, 2> = bgpu.v2s(0.0)
+}
+
+fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
+
+/// Turned forward and down about `at`: up is x, forward is y.
+fn bowed(p: simd<f32, 2>, at: simd<f32, 2>, a: f32) -> simd<f32, 2> {
+    let d = p - at
+    at + bgpu.v2(bgpu.px(d) * a.cos() - bgpu.py(d) * a.sin(), bgpu.py(d) * a.cos() + bgpu.px(d) * a.sin())
+}
+
+/// @vertex
+pub fn vs(s: life.shader.Roamer, shape: Corner, @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> Out {
+    let r = life.shader.roamed(s, 60.0 + 25.0 * bgpu.x(s.more), numbers.more, numbers.spots, door)
+    let g = life.shader.herd_ground(s, r.at, life.shader.herd_faces(r.way, bgpu.v3(shape.p.x * 0.34, 0.0, shape.p.z * 0.62)).xy())
+    let out = Out {}
+    out.screen = life.shader.on_screen(g.xy(), door) - bgpu.v2(0.0, g.z * door.zoom)
+    out.place = bgpu.door_place(door, out.screen)
+    out.place = bgpu.with_z(out.place, life.shader.how_deep(g.xy(), g.z + 0.6, door))
+    out.own = shape.p.xz()
+    out
+}
+
+/// @fragment
+pub fn fs(v: Out, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    bgpu.v4(0.0, 0.0, 0.0, 0.42 * (1.0 - bgpu.smoothstep(0.3, 1.0, bgpu.len2(v.own)))) * bgpu.door_cover(door, v.screen)
+}

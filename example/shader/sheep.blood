@@ -1,0 +1,80 @@
+/// The example's sheep. Life's part says where each of a herd is, by the clock alone; how its legs go and how it grazes is
+/// said here. README.md, "People, herds and heroes".
+namespace life_example.shader.sheep
+
+@derive(Copy)
+pub struct Corner {
+    /// metres: across, up, forward
+    @bgpu.location(5) pub p: bgpu.Vec3
+    /// the last how open the sky is
+    @bgpu.location(6) @bgpu.packed(snorm8) pub n: simd<f32, 4>
+    @bgpu.location(7) @bgpu.packed(unorm8) pub c: simd<f32, 4>
+    /// 0 its body, 1 its head, 2 a leg, 3 its shadow; a leg's turn; how much of the head's bow it takes
+    @bgpu.location(8) @bgpu.packed(uint8) pub b: simd<u32, 4>
+    /// what that turns about, up and forward
+    @bgpu.location(9) pub q: simd<f32, 2>
+}
+@derive(Copy)
+pub struct Out {
+    @bgpu.builtin(position) pub place: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(0) pub screen: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(1) pub n: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(2) pub c: bgpu.Vec3 = bgpu.v3s(0.0)
+    /// where on it
+    @bgpu.location(3) pub own: bgpu.Vec3 = bgpu.v3s(0.0)
+    @bgpu.location(4) pub lamp: bgpu.Vec3 = bgpu.v3s(0.0)
+}
+
+fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
+
+/// Turned forward and down about `at`: up is x, forward is y.
+fn bowed(p: simd<f32, 2>, at: simd<f32, 2>, a: f32) -> simd<f32, 2> {
+    let d = p - at
+    at + bgpu.v2(bgpu.px(d) * a.cos() - bgpu.py(d) * a.sin(), bgpu.py(d) * a.cos() + bgpu.px(d) * a.sin())
+}
+
+/// @vertex
+pub fn vs(s: life.shader.Roamer, shape: Corner, @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> Out {
+    let seed = bgpu.x(s.more)
+    let r = life.shader.roamed(s, 60.0 + 25.0 * seed, numbers.more, numbers.spots, door)
+    let p = shape.p
+    let n = bgpu.xyz(shape.n)
+    let out = Out {}
+    let swing = (r.moves * 0.45).max(r.afraid * 0.65)
+    if bgpu.ux(shape.b) == 2 {
+        let a = life.shader.HERD_ROUND * (r.steps + bgpu.uy(shape.b).to_f32() / 255.0)
+        let to = bowed(p.yz(), shape.q, a.sin() * swing)
+        p = bgpu.v3(p.x, bgpu.px(to) + a.cos().max(0.0) * swing * 0.12, bgpu.py(to))
+    }
+    if bgpu.ux(shape.b) == 1 {
+        // Resting, most of the time it grazes.
+        let grazes = (1.0 - r.moves) * (1.0 - r.afraid) * bgpu.smoothstep(-0.5, -0.1, (door.time * 0.33 + seed * 60.0).sin())
+        let bow = bgpu.uz(shape.b).to_f32() / 255.0 * (1.25 * grazes + 0.06 * (life.shader.HERD_ROUND * r.steps * 2.0).sin() * r.moves + 0.05 * grazes * (door.time * 9.0 + seed * 20.0).sin())
+        let to = bowed(p.yz(), shape.q, bow)
+        p = bgpu.v3(p.x, bgpu.px(to), bgpu.py(to))
+        let faces = bowed(n.yz(), bgpu.v2s(0.0), bow)
+        n = bgpu.v3(n.x, bgpu.px(faces), bgpu.py(faces))
+    }
+    p.y += (life.shader.HERD_ROUND * r.steps).sin().abs() * swing * 0.05
+    let at = life.shader.herd_place(s, r, p, 0.0, door)
+    out.place = bgpu.door_place(door, at.xy())
+    out.place = bgpu.with_z(out.place, at.z)
+    out.screen = at.xy()
+    out.n = life.shader.herd_faces(r.way, n).to4(bgpu.w(shape.n))
+    out.c = life.shader.as_light(bgpu.rgb(shape.c)).mul(life.shader.as_light(bgpu.rgb(s.tint).scale(2.0)))
+    out.own = shape.p
+    out.lamp = life.shader.lamplight(r.at, numbers.lit, lamps_now(numbers), door)
+    out
+}
+
+/// @fragment
+pub fn fs(v: Out, @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    let k = bgpu.door_cover(door, v.screen)
+    let n = bgpu.xyz(v.n).normalize()
+    // Its wool is in locks.
+    let curl = (v.own.x * 46.0 + (v.own.z * 31.0).sin() * 1.6).sin() * (v.own.z * 43.0 + (v.own.y * 37.0).sin() * 1.6).sin()
+    let own = v.c.scale(1.0 + 0.16 * curl * (1.0 - bgpu.smoothstep(0.01, 0.05, bgpu.fwidth3(v.own).length())))
+    let face = (n.dot(life.shader.to_sun(numbers.hour)) * 0.85 + 0.15).max(0.0)
+    let light = own.mul(bgpu.rgb(numbers.hour.sun).scale(face).add(bgpu.rgb(numbers.hour.sky).scale(0.5 + 0.5 * n.z).scale(bgpu.w(v.n)).scale(1.15)).add(bgpu.rgb(numbers.hour.ground).scale(0.35 + 0.65 * (1.0 - n.z))).add(v.lamp.scale(0.8)))
+    life.shader.as_seen(light, numbers.hour).to4(1.0) * k
+}

@@ -1,16 +1,6 @@
 /// What the shaders are told is what `numbers.blood` says.
 namespace life.numbers_tests
 
-/// It writes the file anew when it is old, and fails that once: then run `vein shaders "$PWD"` and the test again.
-test "numbers.part.wgsl is the newest" {
-    provide { std.sys.Host } {
-        let now = life.numbers_part()
-        let kept = std.sys.Fs.read_text("numbers.part.wgsl") ?? ""
-        if kept != now { std.sys.Fs.write("numbers.part.wgsl", std.bytes.of_str(now))? }
-        assert kept == now
-    }
-}
-
 test "numbers are told in the order in which they are declared" {
     let none = life.four(0.0, 0.0, 0.0, 0.0)
     let sky = life.Sky { sun: [1.0, 2.0, 3.0, 4.0], mood: [5.0, 6.0, 7.0, 8.0] }

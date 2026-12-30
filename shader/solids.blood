@@ -1,0 +1,134 @@
+/// One solid thing: a block of stone or wood with six sides, a round stone, or a cloud of dust. `scripts/shaders.mjs` of
+/// Vein puts its door prelude in front and writes shaders.gen.blood.
+namespace life.shader.solids
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// of a block: where on it, along its own axes. Else across the picture, -1 to 1
+    @bgpu.location(0) pub spot: simd<f32, 4> = bgpu.v4s(0.0)
+    /// and its number
+    @bgpu.location(1) @bgpu.interpolate(flat) pub size: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(2) @bgpu.interpolate(flat) pub turn: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(3) @bgpu.interpolate(flat) pub tint: simd<f32, 4> = bgpu.v4s(0.0)
+    /// which way the side looks, along the block's own axes; the shape
+    @bgpu.location(4) @bgpu.interpolate(flat) pub side: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(5) pub at: simd<f32, 2> = bgpu.v2s(0.0)
+    /// how high above the ground
+    @bgpu.location(6) pub up: f32 = 0.0
+}
+
+/// The eye looks along the diagonal of the ground, a third of the way down: a square of ground is twice as wide as high.
+const EYE: bgpu.Vec3 = bgpu.v3(0.6123724, 0.6123724, 0.5)
+
+fn turned(q: simd<f32, 4>, p: bgpu.Vec3) -> bgpu.Vec3 {
+    p.add(bgpu.xyz(q).cross(bgpu.xyz(q).cross(p).add(p.scale(bgpu.w(q)))).scale(2.0))
+}
+
+fn back(q: simd<f32, 4>, p: bgpu.Vec3) -> bgpu.Vec3 {
+    turned(bgpu.xyz(q).neg().to4(bgpu.w(q)), p)
+}
+
+fn seen(p: bgpu.Vec3, numbers: life.StageNumbers, door: bgpu.Door) -> simd<f32, 2> {
+    let world = bgpu.xy(numbers.place) + bgpu.v2((p.x - p.y) * 0.7071068, (p.x + p.y) * 0.3535534 - p.z * 0.8660254) * bgpu.z(numbers.place)
+    door.origin + world * door.zoom
+}
+
+/// @vertex
+pub fn vs(
+    s: life.shader.Solid,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.StageNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let k = i % 6
+    let face = i / 6
+    let c = bgpu.v2(bgpu.select_f32(0.0, 1.0, k == 1 || k == 3 || k == 4), bgpu.select_f32(0.0, 1.0, k == 2 || k == 4 || k == 5)) * 2.0 - 1.0
+    let out = Varying {}
+    out.size = s.size.to4(bgpu.w(s.at))
+    out.turn = s.turn
+    out.tint = life.shader.lit(bgpu.rgb(s.tint)).to4(bgpu.w(s.tint))
+    out.side = bgpu.v4(0.0, 0.0, 0.0, s.shape.to_f32())
+    out.spot = bgpu.v4p(c, bgpu.v2(0.0, 0.0))
+    let at = bgpu.v2s(-9000.0)
+    let shown = face == 0
+    out.up = bgpu.z(s.at)
+    if s.shape == 0 {
+        let way: f32 = 1.0
+        if face % 2 == 1 { way = -1.0 }
+        let axis = face / 2
+        let n = bgpu.v3(way, 0.0, 0.0)
+        let p = bgpu.v3(way, bgpu.px(c), bgpu.py(c))
+        if axis == 1 { n = bgpu.v3(0.0, way, 0.0); p = bgpu.v3(bgpu.px(c), way, bgpu.py(c)) }
+        if axis == 2 { n = bgpu.v3(0.0, 0.0, way); p = bgpu.v3(bgpu.px(c), bgpu.py(c), way) }
+        // Only what looks at the eye: of a block that is all there is to sort.
+        shown = turned(s.turn, n).dot(EYE) > 0.0
+        let on = p.mul(s.size)
+        out.side = n.to4(0.0)
+        out.spot = on.to4(0.0)
+        let place = bgpu.xyz(s.at).add(turned(s.turn, on))
+        out.up = place.z
+        if shown { at = seen(place, numbers, door) }
+    } else if shown {
+        at = seen(bgpu.xyz(s.at), numbers, door) + c * s.size.x * bgpu.z(numbers.place) * door.zoom
+    }
+    out.at = at
+    out.position = bgpu.door_place(door, at)
+    out
+}
+
+// Smooth noise, 0 to 1.
+
+/// @fragment
+pub fn fs(v: Varying, @bgpu.group(0) @bgpu.binding(3) numbers: life.StageNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    let light = life.shader.lit(bgpu.rgb(numbers.light)).scale(bgpu.w(numbers.light))
+    let shape = bgpu.w(v.side)
+    let px = bgpu.fwidth2(bgpu.xy(v.spot))
+    let own = bgpu.w(v.size) * 17.31
+    if shape > 1.5 {
+        // Dust: thick in the middle, torn at the edge.
+        let r = bgpu.len2(bgpu.xy(v.spot))
+        let torn = life.shader.grain(bgpu.v3p(bgpu.xy(v.spot) * 1.7 + bgpu.v2s(own), own)) * 0.5 + life.shader.grain(bgpu.v3p(bgpu.xy(v.spot) * 3.9 - bgpu.v2s(own), own)) * 0.32 + life.shader.grain(bgpu.v3p(bgpu.xy(v.spot) * 9.1 + bgpu.v2s(own), own)) * 0.18
+        let a = bgpu.smoothstep(0.0, 0.75, (1.0 - r) * 1.7 - torn * 1.15) * bgpu.w(v.tint)
+        // Lit from above, darker in its folds.
+        let c = bgpu.rgb(v.tint).scale(0.72 - bgpu.y(v.spot) * 0.22 + torn * 0.3).mul(light)
+        return c.scale(a).to4(a) * bgpu.door_cover(door, v.at)
+    }
+    let n = bgpu.v3s(0.0)
+    let on = bgpu.v3s(0.0)
+    let a: f32 = 1.0
+    let edge: f32 = 1.0
+    if shape > 0.5 {
+        let r = bgpu.len2(bgpu.xy(v.spot))
+        a = ((1.0 - r) / bgpu.px(px).max(bgpu.py(px)).max(0.0001) + 0.5).clamp(0.0, 1.0)
+        let z = (1.0 - r * r).max(0.0).sqrt()
+        // Right, down and toward the eye, as they lie in the meters.
+        n = bgpu.v3(0.7071068, -0.7071068, 0.0).scale(bgpu.x(v.spot)).add(bgpu.v3(0.3535534, 0.3535534, -0.8660254).scale(bgpu.y(v.spot))).add(EYE.scale(z)).normalize()
+        on = back(v.turn, n).scale(bgpu.x(v.size))
+        // Hewn, not turned: flat places here and there.
+        n = n.add(bgpu.v3(life.shader.grain(on.scale(3.1).lift(own)), life.shader.grain(on.scale(3.1).lift(own).lift(31.0)), life.shader.grain(on.scale(3.1).lift(own).lift(67.0))).sub(bgpu.v3s(0.5)).scale(0.75)).normalize()
+        edge = 0.72 + 0.28 * bgpu.smoothstep(0.0, 0.5, z)
+    } else {
+        on = bgpu.xyz(v.spot)
+        // How far from the nearest edge of this side, along each of its two axes.
+        let d = bgpu.xyz(v.size).sub(on.abs()).add(bgpu.xyz(v.side).abs().scale(9.0))
+        let least = d.x.min(d.y.min(d.z))
+        // Worn, so that the edge is not a ruler's.
+        let worn = 0.018 + 0.05 * life.shader.grain(on.scale(5.0).lift(own))
+        let round = 1.0 - bgpu.smoothstep(0.0, worn, least)
+        let out_ = on.sign().mul(bgpu.v3(bgpu.select_f32(0.0, 1.0, d.x < worn), bgpu.select_f32(0.0, 1.0, d.y < worn), bgpu.select_f32(0.0, 1.0, d.z < worn))).mul(bgpu.v3s(1.0).sub(bgpu.xyz(v.side).abs()))
+        n = turned(v.turn, bgpu.xyz(v.side).add(out_.scale(round).scale(0.8)).normalize())
+        edge = 1.0 - 0.45 * (1.0 - bgpu.smoothstep(0.0, 0.016, least))
+    }
+    let rough = life.shader.grain(on.scale(4.0).lift(own)) * 0.5 + life.shader.grain(on.scale(11.0).lift(own)) * 0.3 + life.shader.grain(on.scale(27.0).lift(own)) * 0.2
+    let each = 0.84 + 0.32 * life.shader.dice_at(bgpu.w(v.size).to_i32(), 7, 3)
+    // Some stones are warmer than others.
+    let warm = bgpu.v3(0.95, 0.98, 1.05).mix(bgpu.v3(1.08, 1.0, 0.88), life.shader.dice_at(bgpu.w(v.size).to_i32(), 1, 9))
+    let sun = n.dot(bgpu.xyz(numbers.sun)).max(0.0)
+    // Little of the sky reaches what is close to the ground.
+    let open = 0.45 + 0.55 * bgpu.smoothstep(-0.1, 0.9, v.up + 0.35 * n.z)
+    let sky = (0.5 + 0.5 * n.z) * open
+    let shade = bgpu.v3(1.12, 1.02, 0.86).scale(sun).scale(1.15).scale(0.7 + 0.3 * open).add(bgpu.v3(0.70, 0.78, 0.92).scale(0.20 + 0.42 * sky))
+    a *= bgpu.w(v.tint)
+    bgpu.rgb(v.tint).mul(warm).scale(each).scale(0.62 + 0.76 * rough).scale(edge).mul(shade).mul(light).scale(a).to4(a) * bgpu.door_cover(door, v.at)
+}

@@ -1,0 +1,446 @@
+/// Shapes that stand on a land: what a shader of your own for them begins with. It needs the light, the lamps, the leaves, the crops and the numbers beside it, and before it `records.blood`,
+/// which has what is built where it stands (`Standing`).
+/// What is built, as shapes: houses, walls, ruins and rocks. One record is one of them where it stands; its shape is a
+/// file of the app's (README.md, "A shape's file"), and each corner knows how open the sky over it is and how high the sun must stand to
+/// reach it. It needs a depth buffer.
+namespace life.shader.shape
+
+@derive(Copy)
+pub struct Corner {
+    /// in tiles over 4096, y up; and which piece of it: how high that lies over 255, 128 times, and one of 128
+    @bgpu.location(5) @bgpu.packed(sint16) pub p: simd<i32, 4>
+    /// the last how open the sky is
+    @bgpu.location(6) @bgpu.packed(snorm8) pub n: simd<f32, 4>
+    /// over 2048
+    @bgpu.location(7) @bgpu.packed(sint16) pub uv: bgpu.IVec2
+    /// of what it is, how high the sun must stand over 2.5, and 1 a window, 2 the town's cloth (with 8 what is sewn on it, in its own colours), 4 fire, 8 metal, 16 a leaf (with 8 a blade of grass), how bright that is, or how the sun reaches it at the other quarters (`quarter_sun`); 32, 64, 128 a crop (crops.blood)
+    @bgpu.location(8) @bgpu.packed(uint8) pub b: simd<u32, 4>
+}
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(0) pub uv: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(1) pub n: simd<f32, 4> = bgpu.v4s(0.0)
+    /// on the screen, how high in tiles, what is left of it
+    @bgpu.location(2) pub at: simd<f32, 4> = bgpu.v4s(0.0)
+    /// in tiles
+    @bgpu.location(3) pub world: bgpu.Vec3 = bgpu.v3s(0.0)
+    @bgpu.location(4) pub lamp: bgpu.Vec3 = bgpu.v3s(0.0)
+    /// how high the sun must stand; how bright a leaf is there
+    @bgpu.location(5) pub dark: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(6) @bgpu.interpolate(flat) pub tint: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(7) @bgpu.interpolate(flat) pub own: simd<f32, 4> = bgpu.v4s(0.0)
+    /// of what, what else (Corner.b), which piece; 1 when it is chosen, and how broken it is (`undone`)
+    @bgpu.location(8) @bgpu.interpolate(flat) pub what: simd<u32, 4> = bgpu.u4(0, 0, 0, 0)
+    /// the place of the ground it is over
+    @bgpu.location(9) pub foot: simd<f32, 2> = bgpu.v2s(0.0)
+    /// how much a deep liquid glows of itself: its spread, where it does not move
+    @bgpu.location(10) pub glow: f32 = 0.0
+}
+
+// Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
+
+fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
+/// seconds a piece takes to fall into its place
+const FALLS: f32 = 0.14
+/// seconds a shape takes to give and settle
+const GIVE_T: f32 = 0.52
+/// seconds a finished shape takes to pop up and settle
+const POP_T: f32 = 0.52
+/// seconds a shape shakes
+const SHAKE_T: f32 = 0.25
+
+/// Height and width of a shape giving under a touch: pressed down within three frames, then up past itself and still,
+/// as something sprung does. `deep` is how much of its height it gives.
+fn sprung(age: f32, deep: f32) -> simd<f32, 2> {
+    let swing = bgpu.smoothstep(0.0, 0.05, age) * (-7.5 * age).exp() * (6.2831853 * (age - 0.05) / 0.27).cos()
+    let last = 1.0 - bgpu.smoothstep(0.75, 1.0, age / GIVE_T)
+    bgpu.v2(1.0 - deep * swing * last, 1.0 + 0.45 * deep * swing * last)
+}
+
+fn give_scale(age: f32) -> simd<f32, 2> {
+    if age < 0.0 || age >= GIVE_T { return bgpu.v2(1.0, 1.0) }
+    sprung(age, 0.17)
+}
+
+/// Scale of a finished shape popping up: from 0.82, past itself, and still.
+fn pop_scale(age: f32) -> f32 {
+    if age < 0.0 || age >= POP_T { return 1.0 }
+    let last = 1.0 - bgpu.smoothstep(0.75, 1.0, age / POP_T)
+    1.0 - 0.18 * (-8.0 * age).exp() * (6.2831853 * age / 0.30).cos() * last
+}
+
+/// A shape that is refused: two swings of 3 degrees.
+fn shake_angle(age: f32) -> f32 {
+    if age < 0.0 || age >= SHAKE_T { return 0.0 }
+    0.05235988 * (6.2831853 * age / SHAKE_T).sin()
+}
+
+/// How much of a breaking shape is gone, 0 to 1, and how much of its height still stands, 1 to 0, when it comes down.
+fn undone(s: life.shader.Standing, door: bgpu.Door) -> simd<f32, 2> {
+    let was = bgpu.z(s.more) % 256.0 / 100.0
+    let is_ = (bgpu.z(s.more) / 256.0).floor() / 100.0
+    let age = bgpu.select_f32(1000.0, (door.time - bgpu.x(s.when)).max(0.0), door.time > 0.0)
+    if door.time - bgpu.x(s.when) < -1800.0 { age += 3600.0 }
+    let t = (age / bgpu.y(s.when).max(0.01)).clamp(0.0, 1.0)
+    if is_ > 1.0 { return bgpu.v2(was.min(1.0), 1.0 - t) }
+    bgpu.v2(was + (is_ - was) * t, 1.0)
+}
+
+/// Turned so many quarters over the ground: what looks down the land's y looks up its x after one.
+fn turned_quarters(p: bgpu.Vec3, quarters: u32) -> bgpu.Vec3 {
+    if quarters == 1 { return bgpu.v3(p.z, p.y, -p.x) }
+    if quarters == 2 { return bgpu.v3(-p.x, p.y, -p.z) }
+    if quarters == 3 { return bgpu.v3(-p.z, p.y, p.x) }
+    p
+}
+
+/// How high the sun must stand to reach a corner of a turned shape, over 2.5: one of six steps for each quarter, all in one byte.
+fn quarter_sun(three: u32, quarters: u32) -> f32 {
+    let k = three
+    if quarters == 2 { k = k / 6 }
+    if quarters == 3 { k = k / 36 }
+    k = k % 6
+    bgpu.select_f32(bgpu.select_f32(0.144, 0.26, k > 1), bgpu.select_f32(bgpu.select_f32(0.44, 0.72, k > 3), 1.0, k > 4), k > 2) * bgpu.select_f32(0.0, 1.0, k > 0)
+}
+
+/// @vertex
+pub fn vs(s_: life.shader.Standing, shape: Corner, @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> Varying {
+    let c = shape
+    let s = s_
+    let steps = (bgpu.x(s.more) / 8.0 + 0.01).to_u32()
+    s.more = bgpu.with_x(s.more, bgpu.x(s.more) - 8.0 * steps.to_f32())
+    let quarters = steps / 256 % 4
+    let rest = steps % 256
+    let p = turned_quarters(bgpu.v3(bgpu.ix(c.p).to_f32(), bgpu.iy(c.p).to_f32(), bgpu.iz(c.p).to_f32()).over(4096.0).scale(bgpu.w(s.place)), quarters)
+    let n = turned_quarters(bgpu.xyz(c.n), quarters)
+    if rest > 0 {
+        let a = rest.to_f32() * 0.00613592315
+        p = life.shader.turned_so(p, bgpu.v2(a.cos(), a.sin()))
+        n = life.shader.turned_so(n, bgpu.v2(a.cos(), a.sin()))
+    }
+    let grows = bgpu.x(s.more) > 1.5
+    let leaf = (bgpu.uz(c.b) & 240) == 16
+    if grows {
+        let by = life.shader.turned_by(bgpu.xy(s.place))
+        p = life.shader.in_wind(life.shader.turned_so(p, by).scale(life.shader.grown_to(bgpu.x(s.more), bgpu.x(numbers.more), door)), bgpu.xy(s.place), leaf, leaf && (bgpu.uz(c.b) & 8) != 0, door)
+        n = life.shader.turned_so(n, by)
+    }
+    let piece = bgpu.iw(c.p).to_u32()
+    let high = (piece / 128).to_f32() / 255.0
+    let some = (piece % 128).to_f32() / 127.0
+    let out = Varying {}
+    let tile = bgpu.y(numbers.sheet)
+    if life.shader.beside(life.shader.on_screen(bgpu.xy(s.place), door) - bgpu.v2(0.0, bgpu.z(s.place) * door.zoom), bgpu.select_f32(9.0, 4.2, grows) * tile * bgpu.w(s.place).max(1.0), door) {
+        out.position = life.shader.nowhere()
+        return out
+    }
+    let there: f32 = 1.0
+    let give_at: f32 = -1.0
+    if bgpu.z(s.when) > 0.5 && door.time > 0.0 {
+        let gone = door.time - bgpu.x(s.when)
+        if bgpu.z(s.when) < 1.5 {
+            // From the ground up, quickly, each piece with a tiny squash as it lands.
+            let t = (gone - bgpu.y(s.when) * (0.8 * high + 0.2 * some)) / FALLS
+            if t < 0.0 { there = 0.0 }
+            let fall = t.clamp(0.0, 1.0)
+            let from_ = 1.4 + 1.2 * some
+            let over: f32 = 0.0
+            if t < 1.0 {
+                over = (1.0 - fall * fall) * from_
+            } else {
+                let u = (t - 1.0).min(1.0)
+                over = -0.045 * (u * 19.0).sin() * (-u * 10.0).exp()
+            }
+            p.y += over
+            // At the last piece the whole shape gives once.
+            give_at = gone - (bgpu.y(s.when) + FALLS)
+        } else if bgpu.z(s.when) < 2.5 {
+            // Apart: pieces fly out and fall away in a breath.
+            let span = bgpu.y(s.when).max(0.01)
+            let late = span * 0.22 * (0.75 * (1.0 - high) + 0.25 * some)
+            let t = ((gone - late) / (span * 0.78)).clamp(0.0, 1.0)
+            let dir = bgpu.normalize2(bgpu.v2(p.x, p.z) + bgpu.v2((some * 21.0 + high * 9.0).sin(), (some * 13.0 + high * 7.0).cos()) * 0.5 + bgpu.v2(0.001, 0.0))
+            let out = (0.9 + 0.7 * some) * t * t
+            p.x += bgpu.px(dir) * out
+            p.z += bgpu.py(dir) * out
+            p.y += (0.8 * t - 1.3 * t * t) * (0.35 + 0.65 * high)
+            there = 1.0 - bgpu.smoothstep(0.55, 1.0, t)
+            if gone >= span { there = 0.0 }
+        } else {
+            // Down: it drops away quickly.
+            let t = (gone / bgpu.y(s.when).max(0.01)).clamp(0.0, 1.0)
+            p.y -= t * t * 1.4
+            there = 1.0 - bgpu.smoothstep(0.70, 1.0, t)
+            if gone >= bgpu.y(s.when) { there = 0.0 }
+        }
+    }
+    // Cloth waves in the one wind that goes over the land, in gusts. All of a cloth goes one way, edges and back too, so
+    // that it stays whole, and more to the eye than into the wall behind it.
+    if (bgpu.uz(c.b) & 2) != 0 {
+        let gust = 0.65 + 0.35 * (door.time * 0.7 - bgpu.x(s.place) * 0.011 - bgpu.y(s.place) * 0.007).sin()
+        let w = (door.time * 3.4 - (p.x - p.z) * 9.0 + p.y * 6.0 - bgpu.x(s.place) * 0.021).sin() * 0.65 + (door.time * 5.9 - (p.x - p.z) * 15.0 + p.y * 9.0).sin() * 0.25
+        let blown = (w + 0.25) * gust * 0.024
+        p = p.add(bgpu.v3(blown, 0.0, blown))
+    }
+    let crop = life.shader.is_crop(bgpu.uz(c.b))
+    if crop { p.x += life.shader.crop_sways(p.y, bgpu.xy(s.place), door) }
+    let trail = bgpu.v2s(0.0)
+    // The whole shape gives once the last piece is down, or answers the hand by its own record.
+    if give_at >= 0.0 {
+        let gv = give_scale(give_at)
+        p = bgpu.v3(p.x * bgpu.py(gv), p.y * bgpu.px(gv), p.z * bgpu.py(gv))
+    }
+    if door.time > 0.0 {
+        let age = door.time - bgpu.x(s.when)
+        if bgpu.y(s.more) > 0.5 && bgpu.y(s.more) < 1.5 {
+            let gv = give_scale(age)
+            p = bgpu.v3(p.x * bgpu.py(gv), p.y * bgpu.px(gv), p.z * bgpu.py(gv))
+        } else if bgpu.y(s.more) > 1.5 && bgpu.y(s.more) < 2.5 {
+            p = p.scale(pop_scale(age))
+        } else if bgpu.y(s.more) > 2.5 && bgpu.y(s.more) < 3.5 {
+            let lean = 0.6124 * shake_angle(age).sin() * p.y
+            p.x += lean
+            p.z -= lean
+        } else if bgpu.y(s.more) > 3.5 && bgpu.y(s.more) < 4.5 {
+            // Held: on its way to where it stands from as far off as its last two numbers say, quickly, its top a
+            // little behind its foot.
+            let rest = (1.0 - (age / 0.085).clamp(0.0, 1.0)).pow(3.0)
+            trail = bgpu.zw(s.more) * rest
+            let way = bgpu.v2(bgpu.px(trail) + 2.0 * bgpu.py(trail), 2.0 * bgpu.py(trail) - bgpu.px(trail)) / tile
+            let far = way * (bgpu.len2(way).min(1.2) / bgpu.len2(way).max(0.001)) * 0.16 * p.y
+            p.x += bgpu.px(far)
+            p.z += bgpu.py(far)
+        } else if bgpu.y(s.more) > 4.5 && bgpu.y(s.more) < 5.5 && age > 0.0 {
+            let way = bgpu.normalize2(bgpu.v2(bgpu.z(s.more) + 2.0 * bgpu.w(s.more), 2.0 * bgpu.w(s.more) - bgpu.z(s.more)) + bgpu.v2(0.0001, 0.0))
+            p = life.shader.toppled(p, way, life.shader.felled_by(age)).sub(bgpu.v3(0.0, life.shader.sunk_by(age), 0.0))
+            n = life.shader.toppled(n, way, life.shader.felled_by(age))
+            if age > life.shader.SUNK { there = 0.0 }
+        }
+    }
+    // Broken: what is gone of it no pixel shows (shapes_cut.blood).
+    let marks: u32 = 0
+    if bgpu.y(s.more) > 5.5 {
+        let left = undone(s, door)
+        let some_ = bgpu.fract(bgpu.x(s.place) * 0.137 + bgpu.y(s.place) * 0.311)
+        if bgpu.py(left) <= 0.0 { there = 0.0 }
+        marks = (((((2 | ((bgpu.px(left).clamp(0.0, 1.0) * 100.0).to_u32() << 2)) | ((some_ * 255.0).to_u32() << 10)) | (bgpu.select_u32(0, 1, bgpu.w(s.more) < 0.0) << 9)) | ((bgpu.w(s.more).abs() * 8.0).clamp(1.0, 63.0).to_u32() << 18)) | (bgpu.select_u32(0, 1, bgpu.y(s.more) > 6.5) << 25)) | ((bgpu.py(left) * 63.0).ceil().to_u32() << 26)
+    }
+    let flat_ = bgpu.xy(s.place) + trail + bgpu.v2((p.x - p.z) * 0.5, (p.x + p.z) * 0.25) * tile
+    let lift = bgpu.z(s.place) + p.y * 0.612375 * tile
+    let at = life.shader.on_screen(flat_, door) - bgpu.v2(0.0, lift * door.zoom)
+    out.position = bgpu.door_place(door, at)
+    out.position = bgpu.with_z(out.position, life.shader.how_deep(flat_, lift + 3.0 * bgpu.w(s.when), door))
+    // What is not there yet is no triangle.
+    if there <= 0.0 { out.position = bgpu.v4(2.0, 2.0, 2.0, 1.0) }
+    out.at = bgpu.v4p(at, bgpu.v2(p.y, there))
+    let uv_ = bgpu.f2_of_i2(c.uv) / 2048.0
+    if crop { uv_ = bgpu.with_px(uv_, life.shader.along_wind(flat_ / tile)) }
+    out.uv = uv_
+    out.n = bgpu.v4(n.x, n.z, n.y, bgpu.w(c.n))
+    out.world = bgpu.v3(p.x, p.z, p.y)
+    out.dark = bgpu.v2(bgpu.uy(c.b).to_f32(), bgpu.uw(c.b).to_f32()) / 255.0
+    // A crop has no room for them: it stands in the open.
+    if quarters > 0 { out.dark = bgpu.with_px(out.dark, bgpu.select_f32(quarter_sun(bgpu.uw(c.b), quarters), 0.0, (bgpu.uz(c.b) & 240) != 0)) }
+    out.lamp = bgpu.v3s(0.0)
+    out.foot = flat_
+    if bgpu.w(numbers.sheet) > 0.5 {
+        // Where pixels do not ask the lamps, corners do.
+        if bgpu.x(numbers.hour.mood) > 0.0 && bgpu.w(numbers.hour.mood) <= 0.5 {
+            out.lamp = life.shader.lamps_at_corner(flat_, p.y * 0.612375 * tile, bgpu.v3(n.x, n.z, n.y).normalize(), numbers.hour, numbers.lit, lamps_now(numbers), door)
+        } else {
+            out.lamp = life.shader.lamplight(flat_ + bgpu.v2((n.x - n.z) * 10.0, (n.x + n.z) * 5.0), numbers.lit, lamps_now(numbers), door)
+        }
+    }
+    // The colour of what grows is that of its leaves.
+    out.tint = bgpu.select3(life.shader.lit(bgpu.rgb(s.tint)).scale(4.0), bgpu.v3s(1.0), grows && !leaf).to4(bgpu.w(s.tint))
+    out.own = life.shader.lit(bgpu.rgb(s.own)).to4(life.shader.over_ridge(bgpu.w(s.own), numbers.hour))
+    out.glow = bgpu.y(s.when).clamp(0.0, 1.0)
+    let of_ = bgpu.ux(c.b)
+    // Its pale stone stands first among the stuffs, and the same in red last.
+    if bgpu.x(s.more) > 0.5 && bgpu.x(s.more) < 1.5 && of_ < 3 { of_ += (bgpu.x(numbers.sheet) + 0.5).to_u32() }
+    let chosen = bgpu.z(numbers.more) > 0.0 && (bgpu.x(s.place) - bgpu.z(numbers.more)).abs() < 0.6 && (bgpu.y(s.place) - bgpu.w(numbers.more)).abs() < 0.6
+    out.what = bgpu.u4(of_, bgpu.uz(c.b) | (bgpu.uw(c.b) << 8), piece, bgpu.select_u32(0, 1, chosen) | marks)
+    out
+}
+
+/// The leads of a window in a mood, 0 where one runs: small panes, set on their points.
+fn leaded(at: bgpu.Vec3, px: f32) -> f32 {
+    let q = bgpu.v2(at.x + at.y + at.z, at.x + at.y - at.z) / 0.052
+    let d = bgpu.abs2(bgpu.fract2(q) - 0.5)
+    let bar = bgpu.smoothstep(0.30, 0.42, bgpu.px(d).max(bgpu.py(d)))
+    // Each pane is of another glass; from afar they run together.
+    let pane = bgpu.floor2(q)
+    let glass = 0.55 + 0.75 * bgpu.fract((bgpu.px(pane) * 12.9 + bgpu.py(pane) * 78.2).sin() * 437.5)
+    bgpu.mix(0.62, glass * (1.0 - 0.92 * bar), bgpu.smoothstep(1.4, 3.2, px))
+}
+
+/// The colour `own` of what has stood in the weather. The stuff's own heights, seen many times as large, say where it is
+/// lighter and where darker, so that no square of it looks like the next; damp climbs from the ground.
+fn weathered(own: bgpu.Vec3, v: Varying, up: f32, small: f32, numbers: life.LandNumbers, stuff: bgpu.Tex2DArray, round: bgpu.Sampler) -> bgpu.Vec3 {
+    let patch_ = ((bgpu.w(bgpu.sample_level_layer(stuff, round, v.uv * 0.19 + bgpu.xy(v.own), bgpu.ux(v.what).to_i32(), (small - 2.4).max(2.6))) - 0.5) * 2.6).clamp(-0.5, 0.5)
+    let damp = (1.0 - bgpu.smoothstep(0.0, 0.42 + 0.5 * patch_, bgpu.z(v.at))) * (1.0 - bgpu.smoothstep(0.5, 0.8, up))
+    own.scale(1.0 + bgpu.x(numbers.worn) * 0.85 * patch_).mul(bgpu.v3s(1.0).mix(bgpu.v3(0.46, 0.50, 0.38), damp * 0.8 * bgpu.x(numbers.worn)))
+}
+
+/// The colour of a place on it, without what cuts it. `dx` and `dy` are how its place in its stuff changes over a pixel, `wx` and `wy` how that in the world does.
+fn painted(
+    v: Varying,
+    dx: simd<f32, 2>,
+    dy: simd<f32, 2>,
+    wx: bgpu.Vec3,
+    wy: bgpu.Vec3,
+    numbers: life.LandNumbers,
+    stuff: bgpu.Tex2DArray,
+    round: bgpu.Sampler,
+    door: bgpu.Door,
+) -> simd<f32, 4> {
+    let px = door.zoom * door.scale
+    let a = bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at))
+    if a <= 0.0 { return bgpu.v4s(0.0) }
+
+    let small = life.shader.level_of(bgpu.tex_size_layer(stuff), dx, dy)
+    let c = bgpu.sample_level_layer(stuff, round, v.uv, bgpu.ux(v.what).to_i32(), small)
+    if bgpu.w(numbers.hour.how) < 0.5 { return bgpu.rgb(c).to4(1.0) * a }
+    let raw = life.shader.as_light(bgpu.rgb(c))
+    let own = raw
+    let n = bgpu.xyz(v.n).normalize()
+    let leaf = (bgpu.uy(v.what) & 240) == 16
+    if life.shader.is_crop(bgpu.uy(v.what)) {
+        own = life.shader.crop_tone(bgpu.uy(v.what), v.uv, v.world, bgpu.uz(v.what).to_f32(), n, door)
+    } else {
+        if (bgpu.uy(v.what) & 10) == 2 { own = bgpu.rgb(v.own).scale(0.35 + 0.65 * (own.y * 1.5).clamp(0.0, 1.0)) }
+        if leaf {
+            own = life.shader.leaf_tone(bgpu.rgb(v.tint), bgpu.py(v.dark), raw.y * 18.0).scale(0.42 + 0.66 * bgpu.w(v.n).clamp(0.0, 1.0))
+        } else {
+            own = own.mul(bgpu.rgb(v.tint))
+        }
+        if bgpu.x(numbers.worn) > 0.0 && (bgpu.uy(v.what) & 255) == 0 { own = weathered(own, v, n.z, small, numbers, stuff, round) }
+    }
+    // Its hollows and edges, from how high its picture says it is.
+    let near_ = bgpu.smoothstep(0.5, 1.6, px)
+    if near_ > 0.0 && !life.shader.is_crop(bgpu.uy(v.what)) {
+        let hx = bgpu.w(bgpu.sample_level_layer(stuff, round, v.uv + dx, bgpu.ux(v.what).to_i32(), small)) - bgpu.w(c)
+        let hy = bgpu.w(bgpu.sample_level_layer(stuff, round, v.uv + dy, bgpu.ux(v.what).to_i32(), small)) - bgpu.w(c)
+        let r1 = wy.cross(n)
+        let r2 = n.cross(wx)
+        let det = wx.dot(r1)
+        let lean = r1.scale(hx).add(r2.scale(hy)).scale(bgpu.sign(det)).scale(0.045)
+        let m = n.scale(det.abs()).sub(lean.clamp(-det.abs(), det.abs()).scale(near_))
+        n = m.add(n.scale(1e-9)).normalize()
+    }
+    let open = bgpu.w(v.n).clamp(0.0, 1.0)
+    // Snow bridges the joints of what is laid: only their shade is left in it.
+    if (bgpu.uy(v.what) & 5) == 0 { own = life.shader.snowed(own, n.z, open, bgpu.select_f32(0.42 + 0.24 * bgpu.w(c), (raw.y * 9.0).min(1.0), leaf), numbers.hour) }
+    shone(v, own, raw, n, open, life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own), a, numbers, door)
+}
+
+/// Whether a stuff is a deep liquid, by the bits `Shapes.liquids` gives.
+fn is_liquid(stuff: u32, numbers: life.LandNumbers) -> bool {
+    if stuff >= 96 { return false }
+    (((bgpu.lane4(numbers.liquid.bits, stuff / 24) + 0.5).to_u32() >> (stuff % 24)) & 1) != 0
+}
+
+/// A deep liquid in the light of the hour: colour by how much liquid the eye looks through, from `deep` where it
+/// is thick to `edge` where it thins against what holds it, a sky reflected by fresnel with one sharp highlight
+/// from sun or moon and a warm one from the nearest fire, rings running out from where streams meet it, and its
+/// own light by how much its sprite's dark says (`glow`).
+fn liquid_light(v: Varying, n_in: bgpu.Vec3, open: f32, sun_: f32, numbers: life.LandNumbers, door: bgpu.Door) -> bgpu.Vec3 {
+    let t = door.time
+    let wide = bgpu.x(numbers.liquid.misc).max(0.001)
+    let r = bgpu.len2(v.world.xy()) / wide
+    let edge = bgpu.smoothstep(0.80, 0.97, r).max(bgpu.smoothstep(0.20, 0.05, r))
+    // Two slow waves bend the normal, so the highlights slide and break up gently even at rest.
+    let w1 = (v.world.x * 23.0 + t * 1.3).sin() + (v.world.y * 17.0 - t * 1.1).sin()
+    let w2 = (v.world.x * 13.0 - t * 0.9).cos() + (v.world.y * 27.0 + t * 1.6).cos()
+    // Rings running outward from where streams meet it, and dying.
+    let rd = v.world.xy() - bgpu.yz(numbers.liquid.misc)
+    let rl = bgpu.len2(rd)
+    let rdir = rd / rl.max(0.001)
+    let ring = (rl * 34.0 - t * 2.8).sin() * (-rl * 4.5).exp() * bgpu.smoothstep(0.5, 0.05, rl)
+    let n = bgpu.v3(n_in.x + w1 * 0.055 + bgpu.px(rdir) * ring * 0.35, n_in.y, n_in.z + w2 * 0.055 + bgpu.py(rdir) * ring * 0.35).normalize()
+    let view_ = life.shader.to_eye(door)
+    let ndv = n.dot(view_).clamp(0.0, 1.0)
+    let fres = 0.04 + 0.96 * (1.0 - ndv).pow(5.0)
+    let refl = view_.neg().reflect(n)
+    let sky_col = bgpu.rgb(numbers.hour.ground).scale(0.30).mix(bgpu.rgb(numbers.hour.sky), bgpu.smoothstep(-0.05, 0.45, refl.y))
+    let body = bgpu.rgb(numbers.liquid.deep).mix(bgpu.rgb(numbers.liquid.edge), edge)
+    let col = body.mul(bgpu.rgb(v.tint).scale(0.25)).mul(bgpu.v3s(0.55).add(bgpu.rgb(numbers.hour.sky).scale(open).scale(0.9)))
+    col = col.mix(sky_col.scale(1.7).scale(0.35 + 0.65 * open), fres.clamp(0.0, 1.0) * 0.9)
+    let half_ = view_.add(life.shader.to_sun(numbers.hour)).normalize()
+    col = col.add(bgpu.rgb(numbers.hour.sun).scale(sun_).scale(n.dot(half_).max(0.0).pow(240.0)).scale(2.6).scale(0.35 + 0.65 * open))
+    if bgpu.w(numbers.sheet) > 0.5 {
+        let g = life.shader.lamps_on(v.foot, bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet), n, n, 90.0, numbers.hour, numbers.lit, lamps_now(numbers), door)
+        col = col.add(g.glint.mul(bgpu.v3(1.0, 0.55, 0.28)).scale(1.1).add(g.on.mul(bgpu.v3(0.5, 0.07, 0.04)).scale(0.5)))
+    }
+    col = col.add(bgpu.v3(0.12, 0.02, 0.012).scale(ring.max(0.0)).mul(bgpu.rgb(v.tint).scale(0.25).add(bgpu.v3s(0.4))))
+    let glow_amt = v.glow.clamp(0.0, 1.0)
+    if glow_amt > 0.0 {
+        let pulse = 0.62 + 0.38 * (t * 2.5133 + bgpu.len2(v.world.xy()) * 9.0).sin()
+        col = col.add(bgpu.rgb(numbers.liquid.glow).scale(glow_amt).scale(pulse).scale(1.15 - 0.55 * edge).scale(0.55).scale(1.0 + 0.9 * bgpu.w(numbers.hour.sky)))
+    }
+    col
+}
+
+/// Stuff of the colour `own` in the light of the hour: `n` is the way it looks, `open` how much sky it has, `sun_` how much of the sun.
+fn shone(v: Varying, own: bgpu.Vec3, raw: bgpu.Vec3, n: bgpu.Vec3, open: f32, sun_: f32, a: f32, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let px = door.zoom * door.scale
+    let leaf = (bgpu.uy(v.what) & 240) == 16
+    if is_liquid(bgpu.ux(v.what), numbers) {
+        let liquid = liquid_light(v, n, open, sun_, numbers, door)
+        if (bgpu.uw(v.what) & 1) != 0 {
+            liquid = liquid.add(bgpu.v3(1.0, 0.74, 0.34).scale(0.45).scale(bgpu.smoothstep(0.62, 0.95, 1.0 - bgpu.xyz(v.n).normalize().dot(life.shader.to_eye(door)).max(0.0))))
+        }
+        return life.shader.as_seen(liquid, numbers.hour).to4(1.0) * a
+    }
+    let sun_dir = life.shader.to_sun(numbers.hour)
+    // The sun shines through leaves, so they turn dark slowly.
+    let square = n.dot(sun_dir)
+    let face = bgpu.select_f32(square.max(0.0), (square * 0.72 + 0.28).max(0.0), leaf)
+    let bright = bgpu.rgb(numbers.hour.sun).scale(sun_).scale(face * 0.97 + 0.03)
+    let ambient = open * open * 0.35 + open * 0.65
+    let around = bgpu.rgb(numbers.hour.sky).scale(0.50 + 0.50 * n.z).scale(ambient).scale(1.15).add(bgpu.rgb(numbers.hour.ground).scale(0.35 + 0.65 * (1.0 - n.z)).scale(0.25 + 0.75 * open))
+    // In a mood little of the sky is left for roofs, which are seen the most.
+    let light = own.mul(bright.add(around.scale(bgpu.mix(1.0, bgpu.mix(0.90, 0.42, n.z.clamp(0.0, 1.0)), bgpu.x(numbers.hour.mood)))))
+    if v.lamp.x.max(v.lamp.y.max(v.lamp.z)) > 0.0 {
+        let from_corners = own.mul(v.lamp).scale(0.40 + 0.60 * open).scale((-bgpu.z(v.at).max(0.0) * 0.55).exp())
+        if bgpu.x(numbers.hour.mood) > 0.0 && bgpu.w(numbers.hour.mood) > 0.5 {
+            let shiny = (bgpu.uy(v.what) & 9) != 0
+            let g = life.shader.lamps_on(v.foot, bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet), n, n, bgpu.select_f32(16.0, 60.0, shiny), numbers.hour, numbers.lit, lamps_now(numbers), door)
+            light = light.add(from_corners.mix(own.mul(g.on).scale(0.35 + 0.65 * open).add(g.glint.scale(bgpu.select_f32(0.07, 0.6, shiny)).scale(open)), bgpu.x(numbers.hour.mood)))
+        } else {
+            light = light.add(from_corners)
+        }
+    }
+    // The sky on whatever is turned away from the eye, more of it on metal and glass.
+    let eye = life.shader.to_eye(door)
+    let away = 1.0 - n.dot(eye).max(0.0)
+    let away2 = away * away
+    let turned = away2 * away2
+    let metal = bgpu.select_f32(0.0, 1.0, (bgpu.uy(v.what) & 9) != 0 && (bgpu.uy(v.what) & 2) == 0 && !leaf)
+    light = light.add(bgpu.rgb(numbers.hour.sky).scale(turned).scale(0.10 + 0.5 * metal).scale(open))
+    if sun_ > 0.0 && face >= 0.001 {
+        let half_ = eye.add(sun_dir).normalize()
+        light = light.add(bgpu.rgb(numbers.hour.sun).scale(sun_).scale(n.dot(half_).max(0.0).pow(bgpu.mix(24.0, 60.0, metal))).scale(bgpu.mix(0.035, 0.7, metal)))
+    }
+    // Lamps are lit behind most windows when it gets dark.
+    if (bgpu.uy(v.what) & 1) != 0 {
+        let some = bgpu.fract(bgpu.uz(v.what).to_f32() * 0.6180339 + bgpu.x(v.own) * 7.0)
+        let burns = bgpu.smoothstep(0.42, 0.95, bgpu.w(numbers.hour.ground)) * bgpu.step(0.22, some)
+        let through = bgpu.v3(1.0, 0.50, 0.15).scale(1.5 + 0.8 * some).mix(bgpu.v3(1.0, 0.43, 0.12).scale(0.35 + 0.75 * some * some).scale(leaded(v.world, px)), bgpu.x(numbers.hour.mood))
+        light = light.mix(light.scale(0.4), burns * bgpu.x(numbers.hour.mood)).add(through.scale(burns).scale(0.93 + 0.07 * (door.time * (3.0 + some * 4.0) + some * 40.0).sin()))
+    }
+    if (bgpu.uy(v.what) & 4) != 0 {
+        light = raw.scale(2.2 + 0.5 * (door.time * 9.0 + v.world.z * 30.0).sin())
+        // Pale and violet fire stays behind its panes; what is warm burns on.
+        if bgpu.x(numbers.hour.mood) > 0.0 {
+            light = light.mix(light.mul(bgpu.v3(0.80, 0.50, 0.26)).scale(bgpu.mix(0.42, 1.0, bgpu.smoothstep(0.9, 1.6, raw.x / raw.z.max(0.001)))).scale(leaded(v.world, px)).scale(1.3), bgpu.x(numbers.hour.mood))
+        }
+    }
+    if (bgpu.uw(v.what) & 1) != 0 {
+        // Chosen: a thin warm rim where it turns away, that does not stir. Its stone keeps its colour. It asks the wall,
+        // not the relief of its stones, or each joint would have a rim.
+        light = light.add(bgpu.v3(1.0, 0.74, 0.34).scale(0.45).scale(bgpu.smoothstep(0.62, 0.95, 1.0 - bgpu.xyz(v.n).normalize().dot(eye).max(0.0))))
+    }
+    life.shader.as_seen(light, numbers.hour).to4(1.0) * a
+}

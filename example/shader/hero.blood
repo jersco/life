@@ -1,0 +1,133 @@
+/// The example's hero: a mesh on fifteen bones, and what he does. Life's part says how bones carry a body and where it
+/// stands; which bones there are and how he walks, waits and waves is said here. README.md, "People, herds and heroes".
+namespace life_example.shader.hero
+
+@derive(Copy)
+pub struct Corner {
+    @bgpu.location(3) pub p: bgpu.Vec3
+    /// the last how open the sky is
+    @bgpu.location(4) @bgpu.packed(snorm8) pub n: simd<f32, 4>
+    @bgpu.location(5) @bgpu.packed(unorm8) pub c: simd<f32, 4>
+    /// its bone, another, and how much of it is the other's
+    @bgpu.location(6) @bgpu.packed(uint8) pub b: simd<u32, 4>
+}
+@derive(Copy)
+pub struct Out {
+    @bgpu.builtin(position) pub place: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(0) pub screen: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(1) pub n: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(2) pub c: bgpu.Vec3 = bgpu.v3s(0.0)
+    @bgpu.location(3) pub own: bgpu.Vec3 = bgpu.v3s(0.0)
+    /// how much of him is there; 1 for his shadow
+    @bgpu.location(4) pub there: simd<f32, 2> = bgpu.v2s(0.0)
+}
+
+const HIP: i32 = 0
+const CHEST: i32 = 1
+const HEAD: i32 = 2
+const ARM: i32 = 3
+/// the left ones, three bones each; the right ones are 3 further
+const LEG: i32 = 9
+
+// Acts: 0 he waits, 1 he walks, 2 he waves, once.
+
+const PIVOTS: [bgpu.Vec3; 20] = [bgpu.v3(0.0, 0.94, 0.0), bgpu.v3(0.0, 1.05, 0.0), bgpu.v3(0.0, 1.52, 0.0), bgpu.v3(0.18, 1.41, 0.0), bgpu.v3(0.232, 1.13, 0.0), bgpu.v3(0.262, 0.9, 0.02), bgpu.v3(-0.18, 1.41, 0.0), bgpu.v3(-0.232, 1.13, 0.0), bgpu.v3(-0.262, 0.9, 0.02), bgpu.v3(0.08, 0.92, 0.0), bgpu.v3(0.088, 0.52, 0.01), bgpu.v3(0.092, 0.1, 0.0), bgpu.v3(-0.08, 0.92, 0.0), bgpu.v3(-0.088, 0.52, 0.01), bgpu.v3(-0.092, 0.1, 0.0), bgpu.v3(0.0, 0.0, 0.0), bgpu.v3(0.0, 0.0, 0.0), bgpu.v3(0.0, 0.0, 0.0), bgpu.v3(0.0, 0.0, 0.0), bgpu.v3(0.0, 0.0, 0.0)]
+const PARENTS: [i32; 20] = [-1, 0, 1, 1, 3, 4, 1, 6, 7, 0, 9, 10, 0, 12, 13, -1, -1, -1, -1, -1]
+
+fn leg(first: i32, f: bgpu.Vec3, mut body: life.shader.Body) {
+    life.shader.limb(first, bgpu.v2(0.10 + f.y + 0.10 * f.z.max(0.0), f.x - 0.06 * f.z.max(0.0)), 1.0, 0.0, f.z, mut body)
+}
+fn arm(first: i32, swing: f32, away: f32, fold: f32, mut body: life.shader.Body) {
+    let side = bgpu.select_f32(-1.0, 1.0, first == ARM)
+    body.turn[first.to_u64()] = bgpu.v3(-swing, 0.0, away * side)
+    body.turn[(first + 1).to_u64()] = bgpu.v3(-fold, 0.0, 0.0)
+}
+fn pose(how: simd<f32, 4>, mut body: life.shader.Body, door: bgpu.Door) {
+    let a = bgpu.y(how) * life.shader.TAU
+    let breath = (door.time * 1.8 + bgpu.w(how) * 7.0).sin()
+    if bgpu.x(how) > 0.5 && bgpu.x(how) < 1.5 {
+        body.root = bgpu.v3(0.020 * a.sin(), -0.045 + 0.022 * (2.0 * a + 3.3).cos(), 0.0)
+        body.turn[HIP.to_u64()] = bgpu.v3(0.06, 0.18 * a.cos(), 0.04 * a.sin())
+        body.turn[CHEST.to_u64()] = bgpu.v3(0.08, -0.34 * a.cos(), -0.05 * a.sin())
+        body.turn[HEAD.to_u64()] = bgpu.v3(-0.10, 0.16 * a.cos(), 0.0)
+        leg(LEG, life.shader.tread(bgpu.y(how), 0.78, 0.13, 0.56), mut body)
+        leg(LEG + 3, life.shader.tread(bgpu.y(how) + 0.5, 0.78, 0.13, 0.56), mut body)
+        arm(ARM, -0.52 * a.cos(), 0.10, 0.45 - 0.2 * a.cos(), mut body)
+        arm(ARM + 3, 0.52 * a.cos(), 0.10, 0.45 + 0.2 * a.cos(), mut body)
+        return
+    }
+    body.root = bgpu.v3(0.0, -0.012 + 0.004 * breath, 0.0)
+    body.turn[CHEST.to_u64()] = bgpu.v3(0.02 + 0.012 * breath, 0.0, 0.0)
+    body.turn[HEAD.to_u64()] = bgpu.v3(0.0, 0.25 * (door.time * 0.5).sin(), 0.0)
+    leg(LEG, bgpu.v3(0.05, 0.0, 0.0), mut body)
+    leg(LEG + 3, bgpu.v3(-0.05, 0.0, 0.0), mut body)
+    arm(ARM, 0.05, 0.10 + 0.01 * breath, 0.20, mut body)
+    arm(ARM + 3, 0.05, 0.10 + 0.01 * breath, 0.20, mut body)
+    if bgpu.x(how) > 1.5 {
+        // The right arm up, over and back three times, and down.
+        let up = life.shader.over(0.0, 0.2, bgpu.y(how)) * (1.0 - life.shader.over(0.8, 1.0, bgpu.y(how)))
+        arm(ARM + 3, 0.05 + 0.25 * up, 0.10 + 2.35 * up, 0.20 + 0.3 * up, mut body)
+        body.turn[(ARM + 4).to_u64()].z = 0.45 * (bgpu.y(how) * 3.0 * life.shader.TAU).sin() * up
+        body.turn[HEAD.to_u64()] = bgpu.v3(-0.10 * up, 0.0, 0.08 * up)
+    }
+}
+
+/// @vertex
+pub fn vs(
+    f: life.shader.Figure,
+    shape: Corner,
+    @bgpu.builtin(vertex_index) nth: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.ShineNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Out {
+    let body: life.shader.Body = life.shader.Body {}
+    body.pivots = PIVOTS
+    body.parents = PARENTS
+    let gone = life.shader.changed(f, 0.0)
+    if gone < 0.999 {
+        pose(life.shader.moment(f, 0.0, true, bgpu.x(f.from_) > 1.5), mut body, door)
+        let kept = body.turn
+        let at = body.root
+        life.shader.at_rest(mut body)
+        pose(life.shader.moment(f, 0.0, false, bgpu.x(f.how) > 1.5), mut body, door)
+        life.shader.between(kept, at, gone, mut body)
+    } else {
+        pose(life.shader.moment(f, 0.0, false, bgpu.x(f.how) > 1.5), mut body, door)
+    }
+    let a = bgpu.ux(shape.b).to_i32()
+    let b = bgpu.uy(shape.b).to_i32()
+    let w = bgpu.uz(shape.b).to_f32() / 255.0
+    let p = life.shader.carried(shape.p.to4(1.0), a, mut body).mix(life.shader.carried(shape.p.to4(1.0), b, mut body), w)
+    let n = life.shader.carried(bgpu.xyz(shape.n).to4(0.0), a, mut body).mix(life.shader.carried(bgpu.xyz(shape.n).to4(0.0), b, mut body), w)
+    p = life.shader.faced(f, p, door)
+    if life.shader.is_shadow(f) { p = life.shader.thrown(p, bgpu.xyz(numbers.toward)) }
+    let s = life.shader.stood(f, p, nth, door)
+    let out = Out {}
+    out.place = bgpu.door_place(door, s.xy())
+    out.place = bgpu.with_z(out.place, s.z)
+    out.screen = s.xy()
+    out.n = life.shader.faced(f, n, door).to4(bgpu.w(shape.n))
+    out.c = bgpu.rgb(shape.c).pow(bgpu.v3s(2.2)).mul(bgpu.rgb(f.tint))
+    out.own = shape.p
+    out.there = bgpu.v2(bgpu.w(f.tint), bgpu.select_f32(0.0, 1.0, life.shader.is_shadow(f)))
+    out
+}
+
+/// @fragment
+pub fn fs(
+    v: Out,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.ShineNumbers,
+    @bgpu.group(0) @bgpu.binding(4) weave: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    let k = bgpu.door_cover(door, v.screen)
+    if bgpu.py(v.there) > 0.5 { return bgpu.v4(0.0, 0.0, 0.0, 0.45) * k }
+    let n = bgpu.xyz(v.n).normalize()
+    let grain = bgpu.x(bgpu.sample_layer(weave, round, v.own.xy() * 3.0 + v.own.zz(), 0))
+    let face = (n.dot(bgpu.xyz(numbers.toward).normalize()) * 0.8 + 0.2).clamp(0.0, 1.0)
+    let own = v.c.scale(0.8 + 0.4 * grain)
+    let edge = (1.0 - n.dot(bgpu.v3(0.0, life.shader.DOWN, life.shader.FLAT))).clamp(0.0, 1.0).pow(3.0)
+    let light = own.mul(bgpu.rgb(numbers.light).scale(0.70 + 0.30 * n.y).scale(bgpu.w(v.n)).add(bgpu.rgb(numbers.key).scale(face).scale(face))).add(bgpu.rgb(numbers.key).scale(edge).scale(face).scale(0.06))
+    light.clamp(0.0, 1.0).pow(bgpu.v3s(1.0 / 2.2)).to4(1.0) * bgpu.px(v.there) * k
+}

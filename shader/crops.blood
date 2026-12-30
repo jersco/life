@@ -1,0 +1,79 @@
+/// Crops: rows of stalks that sway and have colours of their own. Which corners are of a crop, and what of it, is in the third
+/// of a corner's own four numbers: 32 ripe, 64 or 128 green, and with 16 a stalk of its own, else the dark inside of a row. A corner's
+/// place in its stuff is then how high up the stalk it is. It needs `door` and `as_light`.
+namespace life.shader
+
+pub const WIND: simd<f32, 2> = bgpu.v2(0.9284767, 0.3713907)
+
+pub fn is_crop(bits: u32) -> bool { (bits & 224) != 0 }
+
+/// The tops take the wind as the leaves do, the more the higher the corner.
+pub fn crop_sways(height: f32, foot: simd<f32, 2>, door: bgpu.Door) -> f32 {
+    if door.time <= 0.0 { return 0.0 }
+    let high = ((height - 0.07) / 0.18).clamp(0.0, 1.0)
+    let sway = (door.time * 1.3 + bgpu.px(foot) * 0.021 + bgpu.py(foot) * 0.013).sin() * 0.012 + (door.time * 3.1 + bgpu.px(foot) * 0.11).sin() * 0.006
+    high * high * sway * 1.5
+}
+
+/// How far along the wind a place of the land is, in half tiles: brightness runs over a field in waves.
+pub fn along_wind(tiles: simd<f32, 2>) -> f32 { bgpu.dot2(tiles, WIND) * 2.0 }
+
+/// A crop's colour: ripe and green stalks each take their own random ear colour, lighter toward the ear and 45% as
+/// light at the foot, with a slow wave of brightness over the upper third. The row's inside is a flat dark colour. Only
+/// the far row keeps the old sine-made streaks and ears, faded with distance, coloured as the average of ears and shade.
+pub fn crop_tone(bits: u32, at: simd<f32, 2>, world: bgpu.Vec3, piece: f32, n: bgpu.Vec3, door: bgpu.Door) -> bgpu.Vec3 {
+    let ripe = (bits & 32) != 0
+    let grain = (bits & 16) != 0
+    let rnd = ((bits >> 8) & 255).to_f32() / 255.0
+    let far_shape = bgpu.select_f32(0.0, 1.0, door.zoom < 0.8)
+    let wave = (bgpu.px(at) * 0.9 - door.time * 1.4).sin()
+    let lo_ear = bgpu.select3(bgpu.v3(84.0, 112.0, 48.0).over(255.0), bgpu.v3(120.0, 98.0, 68.0).over(255.0), ripe)
+    let hi_ear = bgpu.select3(bgpu.v3(124.0, 150.0, 72.0).over(255.0), bgpu.v3(170.0, 144.0, 100.0).over(255.0), ripe)
+    if far_shape > 0.5 {
+        let far_c = bgpu.select3(bgpu.select3(bgpu.v3(80.0, 104.0, 46.0), bgpu.v3(78.0, 99.0, 45.0), (bits & 64) != 0).over(255.0), bgpu.v3(104.0, 87.0, 60.0).over(255.0), ripe)
+        let own = as_light(far_c)
+        let detail = bgpu.smoothstep(0.32, 0.55, door.zoom)
+        if detail > 0.0 {
+            let row = bgpu.fract(piece * 0.6180339 + 0.37)
+            let seed = row * 13.0
+            let top = bgpu.smoothstep(0.42, 0.82, n.z)
+            let side = 1.0 - top
+            let hdir = bgpu.v2(n.x, n.y)
+            let hl = bgpu.len2(hdir)
+            let dir = bgpu.select2(bgpu.v2(0.0, 1.0), hdir / hl.max(0.001), hl > 0.001)
+            let along = bgpu.dot2(world.xy(), bgpu.v2(-bgpu.py(dir), bgpu.px(dir)))
+            let stalks = 0.5 + 0.5 * (along * 7.0 + 0.9 * (world.z * 17.0 + seed).sin() + seed * 2.7).sin()
+            let fine = 0.5 + 0.5 * (along * 12.0 + seed * 5.1).sin()
+            let streak = bgpu.mix(stalks, fine, 0.32)
+            let cell = bgpu.v2(world.x * 8.0 + seed * 3.1, world.y * 8.0 + seed * 1.7)
+            let id = bgpu.floor2(cell)
+            let f = bgpu.fract2(cell) - bgpu.v2s(0.5)
+            let hsh = bgpu.fract((bgpu.dot2(id, bgpu.v2(127.1, 311.7)) + seed).sin() * 43758.5453)
+            let ear = (0.80 + 0.30 * hsh) * (0.86 + 0.14 * bgpu.smoothstep(0.48, 0.12, bgpu.len2(f)))
+            own = own.scale(bgpu.mix(1.0, 0.78 + 0.38 * streak, side * detail))
+            own = own.scale(bgpu.mix(1.0, ear, top * detail))
+        }
+        own = own.scale(1.0 + 0.10 * wave)
+        return own
+    }
+    if !grain {
+        let dark = bgpu.select3(bgpu.select3(bgpu.v3(48.0, 62.0, 28.0).over(255.0), bgpu.v3(48.0, 60.0, 28.0).over(255.0), (bits & 64) != 0), bgpu.v3(80.0, 62.0, 40.0).over(255.0), ripe)
+        return as_light(dark)
+    }
+    let ear = lo_ear.mix(hi_ear, rnd)
+    if ripe {
+        if rnd < 0.11111112 {
+            ear = bgpu.v3(124.0, 88.0, 56.0).over(255.0)
+        } else if rnd < 0.18253968 {
+            ear = bgpu.v3(128.0, 132.0, 64.0).over(255.0)
+        } else {
+            ear = lo_ear.mix(hi_ear, (rnd - 0.18253968) / 0.81746032)
+        }
+    }
+    let hfrac = bgpu.py(at).clamp(0.0, 1.0)
+    let rise = bgpu.smoothstep(0.25, 0.65, hfrac)
+    let own = as_light(ear).scale(bgpu.mix(0.45, 1.0, rise))
+    let upper = bgpu.smoothstep(0.64, 0.70, hfrac)
+    own = own.scale(1.0 + 0.10 * wave * upper)
+    own
+}

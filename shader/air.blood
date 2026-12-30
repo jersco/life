@@ -1,0 +1,117 @@
+/// The air of a land under `Sky.mood`: fog that lies knee-high on the ground and is lit by the lamps in it, the bloom about
+/// each lamp, and shafts of pale light with the bright place where they end. Each is a
+/// plate; fog is many of them, so that lamps are asked at their corners alone.
+namespace life.shader.air
+
+fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
+
+/// how bright the air about a flame is
+const BLOOM: f32 = 0.20
+/// how small its hot middle is
+const LAMP_NARROW: f32 = 0.16
+const SHAFT: bgpu.Vec3 = bgpu.v3(0.060, 0.092, 0.100)
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// on the plate, -1 to 1
+    @bgpu.location(0) pub at: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(1) pub world: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(2) pub light: bgpu.Vec3 = bgpu.v3s(0.0)
+    /// on the screen
+    @bgpu.location(3) pub on: simd<f32, 2> = bgpu.v2s(0.0)
+    /// what it is, how strong, which
+    @bgpu.location(4) @bgpu.interpolate(flat) pub what: bgpu.Vec3 = bgpu.v3s(0.0)
+}
+
+/// The place on the ground that is seen at `at` on the screen: `on_screen` turned round.
+fn under_screen(at: simd<f32, 2>, door: bgpu.Door) -> simd<f32, 2> {
+    let q = (at - door.origin) / door.zoom.max(0.0001)
+    let m = door.orbit
+    let det = bgpu.x(m) * bgpu.w(m) - bgpu.y(m) * bgpu.z(m)
+    let flat_ = bgpu.v2(bgpu.px(q) * bgpu.w(m) - bgpu.py(q) * bgpu.y(m), bgpu.py(q) * bgpu.x(m) - bgpu.px(q) * bgpu.z(m)) / det
+    bgpu.v2(bgpu.px(flat_), bgpu.py(flat_) * bgpu.len2(bgpu.zw(m)).max(0.01))
+}
+
+/// @vertex
+pub fn vs(
+    plate: life.shader.Plate,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let corner = bgpu.v2(bgpu.select_f32(0.0, 1.0, i == 1 || i == 3 || i == 4), bgpu.select_f32(0.0, 1.0, i == 2 || i == 4 || i == 5))
+    let kind = (bgpu.w(plate.at) + 0.5).to_i32()
+    let out = Varying {}
+    out.at = corner * 2.0 - 1.0
+    out.what = bgpu.v3(kind.to_f32(), bgpu.z(plate.size), bgpu.w(plate.size))
+    out.light = bgpu.v3s(0.0)
+    out.world = bgpu.v2s(0.0)
+    let on = bgpu.v2s(0.0)
+    let deep: f32 = 0.001
+    if kind == 0 {
+        on = bgpu.xy(door.box_rect) + (bgpu.xy(plate.at) + corner * bgpu.xy(plate.size)) * bgpu.zw(door.box_rect)
+        out.world = under_screen(on + bgpu.v2(0.0, bgpu.z(plate.at) * door.zoom), door)
+        out.light = life.shader.lamplight(out.world, numbers.lit, lamps_now(numbers), door)
+        deep = life.shader.how_deep(out.world, bgpu.z(plate.at), door)
+    } else {
+        // The bloom goes with its lamp.
+        let at = bgpu.xy(plate.at)
+        if kind == 1 && bgpu.w(plate.size) < 39.5 { at = bgpu.xy(life.shader.lamp_at((bgpu.w(plate.size) + 0.5).to_i32(), numbers.lit, door)) }
+        let foot = life.shader.on_screen(at, door) - bgpu.v2(0.0, bgpu.z(plate.at) * door.zoom)
+        let reach = bgpu.v2(bgpu.x(plate.size), bgpu.x(plate.size)) * out.at
+        let nearer = bgpu.x(plate.size) * 1.2
+        if kind == 2 {
+            // It comes down from the left, as the moon does.
+            let up = 1.0 - bgpu.py(corner)
+            reach = bgpu.v2(bgpu.x(plate.size) * bgpu.px(out.at) * bgpu.mix(1.0, 0.72, up) - up * bgpu.y(plate.size) * 0.42, -up * bgpu.y(plate.size))
+            nearer = 4.0
+        } else if kind == 3 {
+            reach = bgpu.with_py(reach, bgpu.py(reach) * 0.42)
+            nearer = bgpu.x(plate.size) * 0.5
+        }
+        on = foot + reach * door.zoom
+        out.world = at + reach
+        deep = (life.shader.how_deep(at, bgpu.z(plate.at), door) - nearer / life.shader.how_far(door)).clamp(0.001, 0.999)
+    }
+    out.position = bgpu.door_place(door, on)
+    out.position = bgpu.with_z(out.position, deep)
+    out.on = on
+    out
+}
+
+fn some(p: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> f32 { bgpu.w(bgpu.sample_level_layer(chance, round, p / 512.0, 1, 0.0)) }
+
+/// @fragment
+pub fn fs(
+    v: Varying,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(4) chance: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    let cover = bgpu.door_cover(door, v.on) * bgpu.x(numbers.hour.mood)
+    let night = life.shader.lamps_lit(lamps_now(numbers))
+    if v.what.x < 0.5 {
+        let fog = life.shader.fog_at(v.world, v.light, numbers.hour, lamps_now(numbers), chance, round, door)
+        let a = bgpu.w(fog) * v.what.y * bgpu.door_cover(door, v.on)
+        return bgpu.rgb(fog).scale(a).to4(a)
+    }
+    if v.what.x < 1.5 {
+        let d = bgpu.dot2(v.at, v.at)
+        let f = (1.0 - d).max(0.0)
+        let core = LAMP_NARROW / (LAMP_NARROW + d)
+        let air = f * f * (0.30 + 0.70 * core * core) * v.what.y * night * BLOOM
+        return bgpu.v3(1.0, 0.56, 0.24).scale(air).scale(cover).to4(0.0)
+    }
+    // Dust turns in the shaft, and bars stand in the window it falls through.
+    let bars = 0.62 + 0.38 * bgpu.smoothstep(0.10, 0.34, (bgpu.fract(bgpu.px(v.at) * 1.5 + 0.5) - 0.5).abs() * 2.0)
+    if v.what.x < 2.5 {
+        let up = 0.5 - 0.5 * bgpu.py(v.at)
+        let dust = 0.62 + 0.76 * some(bgpu.v2(bgpu.px(v.at) * 9.0 + v.what.z * 40.0, up * 14.0 + door.time * 0.16), chance, round)
+        let edge = 1.0 - bgpu.smoothstep(0.0, 1.0, bgpu.px(v.at).abs())
+        return SHAFT.scale(edge).scale(1.0 - bgpu.smoothstep(0.0, 0.95, up)).scale(0.8).scale(bgpu.smoothstep(0.0, 0.16, up)).scale(dust).scale(bars).scale(v.what.y).scale(cover).to4(0.0)
+    }
+    let d = bgpu.len2(v.at)
+    SHAFT.scale(1.0 - bgpu.smoothstep(0.10, 1.0, d)).scale(bars).scale(v.what.y).scale(cover).to4(0.0)
+}

@@ -1,0 +1,120 @@
+namespace life.shader
+
+/// Where one of a herd is.
+/// It needs the light (light.blood), the numbers of a crowd (README.md), and before it `records.blood`,
+/// which has a herd's record (`Roamer`).
+/// Where one is now: its place on the ground and the way it looks. How far its legs have gone, in rounds; whether it is on
+/// its way, 0 to 1; and how much it makes off from somebody near, 0 to 1.
+@derive(Copy)
+pub struct Roamed {
+    pub at: simd<f32, 2> = bgpu.v2s(0.0)
+    pub way: f32 = 0.0
+    pub steps: f32 = 0.0
+    pub moves: f32 = 0.0
+    pub afraid: f32 = 0.0
+}
+
+pub const HERD_ROUND: f32 = 6.2831853
+/// Seconds from one going to the next. An hour of the clock is a whole number of them.
+pub const HERD_RESTS: f32 = 24.0
+pub const HERD_PLACES: f32 = 150.0
+
+pub fn herd_chance(p: simd<f32, 2>) -> simd<f32, 2> {
+    let q = bgpu.v3(bgpu.px(p), bgpu.py(p), bgpu.px(p)).mul(bgpu.v3(0.1031, 0.1030, 0.0973)).fract()
+    q = q.add(bgpu.v3s(q.dot(q.yzx().lift(33.33))))
+    bgpu.fract2((q.xx() + q.yz()) * q.zy())
+}
+
+/// The `i`th place a herd goes to, about its home, in points.
+pub fn herd_goes_to(herd: f32, own: f32, i: f32) -> simd<f32, 2> {
+    let k = i - (i / HERD_PLACES).floor() * HERD_PLACES
+    let c = herd_chance(bgpu.v2(k + 1.0, herd * 977.0 + 3.0))
+    let o = herd_chance(bgpu.v2(k + 211.0, own * 811.0 + 5.0)) - 0.5
+    let r = bgpu.px(c).sqrt()
+    bgpu.v2((bgpu.py(c) * HERD_ROUND).cos(), (bgpu.py(c) * HERD_ROUND).sin() * 0.5) * r + o * bgpu.v2(0.30, 0.15)
+}
+
+/// A way over the ground, in points, as the angle it is to the tiles; and from one to another the shorter way round.
+pub fn way_over(d: simd<f32, 2>) -> f32 { (bgpu.px(d) / 48.0 + bgpu.py(d) / 24.0).atan2(bgpu.py(d) / 24.0 - bgpu.px(d) / 48.0) }
+pub fn way_between(a: f32, b: f32, k: f32) -> f32 {
+    let d = b - a
+    a + (d - HERD_ROUND * (d / HERD_ROUND + 0.5).floor()) * k
+}
+
+/// One on foot: with its herd from place to place about its home, resting between. It keeps `shy` points from whoever is
+/// among the land's `spots`.
+pub fn roamed(s: Roamer, shy: f32, more: simd<f32, 4>, spots: [simd<f32, 4>; 8], door: bgpu.Door) -> Roamed {
+    let r = Roamed {}
+    let seed = bgpu.x(s.more)
+    // The herd sets out together, each a little after another.
+    let u = door.time / HERD_RESTS + bgpu.z(s.home) * 31.0
+    let i = u.floor()
+    let f = bgpu.fract(u) * HERD_RESTS - seed * 2.5
+    let a = herd_goes_to(bgpu.z(s.home), seed, i - 1.0) * bgpu.w(s.home)
+    let b = herd_goes_to(bgpu.z(s.home), seed, i) * bgpu.w(s.home)
+    let before = herd_goes_to(bgpu.z(s.home), seed, i - 2.0) * bgpu.w(s.home)
+    let far = bgpu.len2((b - a) * bgpu.v2(1.0, 2.0))
+    let speed = bgpu.y(s.own) * 4.0 * bgpu.w(s.place)
+    let long = (far / speed).max(0.5) * 1.25
+    let k = ((f - 1.4) / long).clamp(0.0, 1.0)
+    // It sets off and stops softly.
+    let gone = (k + (k * HERD_ROUND).sin() * -0.10 * bgpu.step(0.0, k)).clamp(0.0, 1.0)
+    r.at = bgpu.xy(s.place) + bgpu.xy(s.home) + bgpu.mix2(a, b, gone)
+    r.way = way_between(way_over(a - before), way_over(b - a), bgpu.smoothstep(0.2, 1.8, f))
+    r.moves = bgpu.smoothstep(0.0, 0.06, k) * (1.0 - bgpu.smoothstep(0.94, 1.0, k))
+    r.steps = gone * far / (bgpu.z(s.own) * 4.0 * bgpu.w(s.place))
+    let spots_ = (bgpu.y(more) + 0.5).to_i32()
+    for j in 0i32..8 {
+        if j >= spots_ { break }
+        let d = (r.at - bgpu.xy(spots[j.to_u64()])) * bgpu.v2(1.0, 2.0)
+        let near = bgpu.len2(d).max(0.5)
+        let off = (shy - near).max(0.0)
+        if off > 0.0 {
+            r.at = r.at + d / near * bgpu.v2(1.0, 0.5) * off * 1.5
+            r.steps += off * 1.5 / (bgpu.z(s.own) * 8.0 * bgpu.w(s.place))
+            let flees = bgpu.smoothstep(0.0, 14.0, off)
+            r.way = way_between(r.way, way_over(d * bgpu.v2(1.0, 0.5)), flees)
+            r.afraid = r.afraid.max(flees)
+        }
+    }
+    r
+}
+
+/// One in the air: round and round, wider and narrower, a whole number of rounds to the hour. `steps` says to which side
+/// it leans, 1 or -1.
+pub fn circled(s: Roamer, door: bgpu.Door) -> Roamed {
+    let r = Roamed {}
+    let seed = bgpu.x(s.more)
+    let wide = bgpu.w(s.home) * (0.75 + 0.25 * (door.time * HERD_ROUND * 9.0 / 3600.0 * 5.0 + seed * 40.0).sin())
+    let speed = bgpu.y(s.own) * 40.0 * bgpu.w(s.place)
+    let turns = (speed * 3600.0 / (HERD_ROUND * bgpu.w(s.home).max(1.0)) + 1.0).floor()
+    let side = bgpu.select_f32(-1.0, 1.0, bgpu.fract(bgpu.z(s.home) * 7.0) > 0.5)
+    let a = side * (door.time / 3600.0 * turns * HERD_ROUND) + seed * 1.7 + bgpu.z(s.home) * HERD_ROUND
+    r.at = bgpu.xy(s.place) + bgpu.xy(s.home) + bgpu.v2(a.cos(), a.sin() * 0.5) * wide
+    r.way = way_over(bgpu.v2(-a.sin(), a.cos() * 0.5) * side)
+    r.steps = side
+    r.moves = 1.0
+    r
+}
+
+/// Where a place of the ground is that is `t` metres from where one stands, x and y along the tiles; and how high it lies.
+pub fn herd_ground(s: Roamer, at: simd<f32, 2>, t: simd<f32, 2>) -> bgpu.Vec3 {
+    let m = t * (bgpu.w(s.place) / 33.94)
+    let g = at + bgpu.v2((bgpu.px(m) - bgpu.py(m)) * 24.0, (bgpu.px(m) + bgpu.py(m)) * 12.0)
+    bgpu.v3p(g, bgpu.z(s.place) + bgpu.dot2(bgpu.yz(s.more), g - bgpu.xy(s.place)))
+}
+
+/// A way of its body (across, up, forward) as the light has it: x and y along the tiles, z up.
+pub fn herd_faces(way: f32, n: bgpu.Vec3) -> bgpu.Vec3 {
+    let c = way.cos()
+    let z = way.sin()
+    bgpu.v3(n.x * c + n.z * z, n.z * c - n.x * z, n.y)
+}
+
+/// A point of its body, in metres across, up and forward, `lift` points over the ground: where on the screen, and how deep.
+pub fn herd_place(s: Roamer, r: Roamed, p: bgpu.Vec3, lift: f32, door: bgpu.Door) -> bgpu.Vec3 {
+    let g = herd_ground(s, r.at, herd_faces(r.way, p).xy())
+    let high = g.z + lift + p.y * bgpu.w(s.place) / 33.94 * 29.394
+    // A little nearer than the ground it stands on, which is painted after it.
+    bgpu.v3p(on_screen(g.xy(), door) - bgpu.v2(0.0, high * door.zoom), how_deep(g.xy(), high + 0.3, door))
+}

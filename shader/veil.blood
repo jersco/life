@@ -1,0 +1,179 @@
+/// A veil over a land: a sea of mist where the land is not known, lifted where it is told, over time. It lies over the
+/// ground and all that stands on it, before what lies over the land. Its billows drift in two layers that move apart,
+/// bent by a third; where it gives way it tears into curling wisps, lit on the side of the light, and casts a little
+/// shadow on the ground beneath. Those who walk push it aside. What is known but not watched now is left a little darker,
+/// colder and less saturated, with thin wisps creeping back over it.
+namespace life.shader.veil
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(0) pub at: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(1) pub uv: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(2) @bgpu.interpolate(flat) pub k: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(3) @bgpu.interpolate(flat) pub w: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(4) pub local: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(5) pub push: simd<f32, 2> = bgpu.v2s(0.0)
+}
+
+/// The look of the veil, all here to tune by eye. Colours are linear light, as the land's shaders have them.
+/// the troughs
+const MIST_DEEP: bgpu.Vec3 = bgpu.v3(0.016, 0.024, 0.042)
+/// the body of the sea
+const MIST_BODY: bgpu.Vec3 = bgpu.v3(0.048, 0.066, 0.104)
+/// where the billows take the light
+const MIST_CREST: bgpu.Vec3 = bgpu.v3(0.140, 0.176, 0.250)
+/// how much daylight lightens the whole sea
+const MIST_SUN: f32 = 0.55
+/// tiles one repeat of the noise covers; larger is broader billows
+const NOISE_TILES: f32 = 30.0
+/// noise repeats a second what bends it drifts
+const WARP_DRIFT: simd<f32, 2> = bgpu.v2(0.0045, -0.0030)
+/// the upper billows
+const HIGH_DRIFT: simd<f32, 2> = bgpu.v2(0.0085, 0.0032)
+/// the billows beneath, going another way
+const LOW_DRIFT: simd<f32, 2> = bgpu.v2(-0.0050, 0.0075)
+/// how far the upper billows are bent
+const WARP: f32 = 0.11
+/// how far mist that walkers push is carried, in tiles
+const PUSH_TILES: f32 = 2.2
+/// how much nearer to the eye the upper billows are: they move more as it does
+const PARALLAX: f32 = 0.00018
+/// how far the billows tear the edge
+const TEAR: f32 = 0.74
+/// how finely it is torn
+const TORN: f32 = 0.34
+/// brightness of the pale light on the edge
+const RIM: f32 = 0.16
+const RIM_COLOR: bgpu.Vec3 = bgpu.v3(0.30, 0.40, 0.60)
+/// how dark it lies on the ground beneath its edge
+const SHADE: f32 = 0.42
+/// how much the land is veiled where known but not watched now
+const MEMORY_MIX: f32 = 0.34
+const MEMORY_TINT: bgpu.Vec3 = bgpu.v3(0.050, 0.070, 0.125)
+/// repeats of the noise a pixel: up close it is read no sharper than this
+const SOFTEST: f32 = 0.0022
+/// Toward the light over the ground, as the billows are lit in their picture.
+const TOWARD_LIGHT: simd<f32, 2> = bgpu.v2(-0.28, 0.96)
+
+/// @vertex
+pub fn vs(
+    c: life.shader.Cover,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.VeilNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let u = bgpu.select_f32(0.0, 1.0, i == 1 || i == 4 || i == 5)
+    let v = bgpu.select_f32(0.0, 1.0, i == 2 || i == 3 || i == 5)
+    let gi = c.x.to_f32() + u
+    let gj = c.y.to_f32() + v
+    let world = bgpu.xy(numbers.grid) + bgpu.zw(numbers.grid) * gi + bgpu.xy(numbers.cross) * gj
+    let at = life.shader.on_screen(world, door)
+    let out = Varying {}
+    out.at = at
+    out.uv = bgpu.xy(numbers.tiles) + bgpu.v2(gi, gj) * bgpu.z(numbers.tiles)
+    out.local = bgpu.v2(u, v)
+    out.k = bgpu.v4(bgpu.x(c.c00), bgpu.x(c.c10), bgpu.x(c.c01), bgpu.x(c.c11))
+    out.w = bgpu.v4(bgpu.y(c.c00), bgpu.y(c.c10), bgpu.y(c.c01), bgpu.y(c.c11))
+    let here = c.c00
+    if u > 0.5 { here = c.c10 }
+    if v > 0.5 { here = c.c01; if u > 0.5 { here = c.c11 } }
+    out.push = (bgpu.zw(here) * 255.0 - 128.0) / 127.0
+    out.position = bgpu.door_place(door, at)
+    // A quad that is wholly known and watched has nothing to show.
+    if bgpu.x(out.k).min(bgpu.y(out.k)).min(bgpu.z(out.k).min(bgpu.w(out.k))) > 0.998 && bgpu.x(out.w).min(bgpu.y(out.w)).min(bgpu.z(out.w).min(bgpu.w(out.w))) > 0.998 {
+        out.position = life.shader.nowhere()
+    }
+    out
+}
+
+/// @fragment
+pub fn fs(
+    v: Varying,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.VeilNumbers,
+    @bgpu.group(0) @bgpu.binding(4) noise: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    // The field is bilinear between the corners of the quad it lies on.
+    let top = bgpu.mix(bgpu.x(v.k), bgpu.y(v.k), bgpu.px(v.local))
+    let foot = bgpu.mix(bgpu.z(v.k), bgpu.w(v.k), bgpu.px(v.local))
+    let known = bgpu.mix(top, foot, bgpu.py(v.local))
+    let watched = bgpu.mix(bgpu.mix(bgpu.x(v.w), bgpu.y(v.w), bgpu.px(v.local)), bgpu.mix(bgpu.z(v.w), bgpu.w(v.w), bgpu.px(v.local)), bgpu.py(v.local))
+    let r = 1.0 - known
+    if r < 0.004 && watched > 0.996 { return bgpu.v4s(0.0) }
+    let q = v.uv / NOISE_TILES
+    let dqx = bgpu.dpdx(q)
+    let dqy = bgpu.dpdy(q)
+    let t = door.time
+    // What bends the rest: two soft swells of one look, read so blurred that only its broad heads are left, however near
+    // the eye is.
+    let bend = bgpu.sample_level_layer(noise, round, q * 0.45 + t * WARP_DRIFT + bgpu.v2(0.13, 0.71), 0, 5.0)
+    let warp = bgpu.v2(bgpu.y(bend) - 0.48, bgpu.x(bend) - 0.66) * 1.4
+    let curl = bgpu.v2(-bgpu.py(warp), bgpu.px(warp))
+    let burn = r * (1.0 - r) * 4.0
+    // Where walkers are, the mist is carried out from them, and curls as it goes.
+    let stir = bgpu.len2(v.push)
+    let push = v.push * (PUSH_TILES / NOISE_TILES)
+    let swirl = bgpu.v2(-bgpu.py(v.push), bgpu.px(v.push)) * (bgpu.px(warp) * 0.5)
+    // The upper billows are nearer to the eye than the ground, and move more as it does.
+    let lift = (v.at - bgpu.xy(door.box_rect) - bgpu.zw(door.box_rect) * 0.5) * PARALLAX
+    let high_at = q + warp * WARP + curl * burn * 0.07 - push + swirl * 0.3 + t * HIGH_DRIFT + lift
+    let high = bgpu.sample_grad_layer(noise, round, high_at, 0, dqx * 3.0 + bgpu.v2(SOFTEST, 0.0), dqy * 3.0 + bgpu.v2(0.0, SOFTEST))
+    let low_at = q * 1.9 - bgpu.flip(warp) * 0.13 + curl * (0.08 + 0.12 * burn) - push * 1.4 + swirl + t * LOW_DRIFT * 1.9 + bgpu.v2(0.41, 0.27)
+    let low = bgpu.sample_grad_layer(noise, round, low_at, 0, dqx * 6.5 + bgpu.v2(SOFTEST * 2.0, 0.0), dqy * 6.5 + bgpu.v2(0.0, SOFTEST * 2.0))
+
+    // The edge: billows bite into it at two sizes, more where it is giving way, and it piles up where it is pushed.
+    let far_in = bgpu.smoothstep(0.0, 0.10, r)
+    let fine = ((bgpu.z(low) - 0.5) * 1.8).clamp(-0.5, 0.5)
+    let tear = ((bgpu.y(high) - 0.5) * TEAR + fine * TORN) * bgpu.mix(0.45, 1.15, burn) * far_in
+    let edge = r + tear + stir * 0.10 * far_in
+    let soft = bgpu.smoothstep(0.0, 0.07, r)
+    // A thick body, and before it a thin haze that the land is seen through.
+    let body = bgpu.smoothstep(0.34, 0.80, edge)
+    let cover = (body + (1.0 - body) * bgpu.smoothstep(0.04, 0.56, edge) * 0.40) * soft
+    // Strands drawn out of it, where it has just given way.
+    let strand = bgpu.smoothstep(0.02, 0.40, fine + bgpu.py(warp) * 0.3) * bgpu.smoothstep(0.02, 0.26, r + tear * 0.5) * (1.0 - cover) * (0.22 + 0.30 * stir.min(1.0))
+
+    // Which way the clear lies, a tile at a time: up where the edge faces the light it takes it, and on the other side of
+    // it the ground lies in its shadow.
+    let gx = bgpu.mix(bgpu.y(v.k) - bgpu.x(v.k), bgpu.w(v.k) - bgpu.z(v.k), bgpu.py(v.local)) / bgpu.z(numbers.tiles)
+    let gy = (foot - top) / bgpu.z(numbers.tiles)
+    let lit_side = bgpu.dot2(bgpu.v2(gx, gy), TOWARD_LIGHT)
+    let band = body * soft * (1.0 - bgpu.smoothstep(0.60, 1.05, edge))
+    let rim = band * (0.20 + 0.80 * (lit_side * 4.0 + 0.25).clamp(0.0, 1.0)) * RIM
+    let under = bgpu.smoothstep(0.10, 0.46, r + tear + (-lit_side * 3.0).clamp(0.0, 0.45)) * bgpu.smoothstep(0.0, 0.12, r)
+    let shade = under * (1.0 - cover) * SHADE
+
+    // The light of the hour.
+    let day_ = bgpu.rgb(numbers.hour.sun).scale(0.35 + 0.65 * bgpu.smoothstep(0.0, 0.5, bgpu.w(numbers.hour.sun)))
+    let daylight = (day_.dot(bgpu.v3(0.25, 0.60, 0.15)) * 1.6).clamp(0.0, 1.0)
+    // Two layers: the billows beneath, and over them where they stand high the upper ones, lit in their picture.
+    let beneath = MIST_DEEP.mix(MIST_BODY, bgpu.smoothstep(0.34, 0.80, bgpu.x(low) * 0.55 + bgpu.y(low) * 0.45))
+    let lit_high = ((bgpu.x(high) - 0.66) * 1.7 + 0.48).clamp(0.0, 1.0)
+    let above = MIST_DEEP.mix(MIST_BODY, bgpu.smoothstep(0.0, 0.55, lit_high)).mix(MIST_CREST, bgpu.smoothstep(0.55, 1.0, lit_high))
+    let stands = bgpu.smoothstep(0.30, 0.66, bgpu.y(high) + bgpu.px(warp) * 0.3)
+    let sea = beneath.mix(above, stands)
+    // The rim thins: it lets light through where it gives way.
+    sea = sea.mix(MIST_CREST, (1.0 - bgpu.smoothstep(0.50, 1.0, edge)) * 0.26)
+    sea = sea.scale(0.55 + MIST_SUN * daylight)
+    let rgb = life.shader.as_seen(sea, numbers.hour).scale(cover)
+    let a = cover
+    rgb = rgb.add(life.shader.as_seen(RIM_COLOR.scale(0.30 + 0.70 * daylight), numbers.hour).scale(rim))
+    a = (a + rim * 0.4).min(1.0)
+    rgb = rgb.add(life.shader.as_seen(MIST_BODY.mix(MIST_CREST, 0.5).scale(0.55 + MIST_SUN * daylight), numbers.hour).scale(strand).scale(1.0 - a * 0.5))
+    a = (a + strand).min(1.0)
+    a += shade * (1.0 - a)
+
+    // Known but not watched now: the same land, a little darker, colder and less saturated, and thin wisps creeping
+    // back over it, most where it is closing.
+    let dim = (1.0 - watched) * (1.0 - cover)
+    if dim > 0.0 {
+        let closing = watched * (1.0 - watched) * 4.0
+        let creep = bgpu.smoothstep(0.50, 0.80, 0.5 + fine * 0.6 + (bgpu.y(high) - 0.5) * 0.4) * (0.06 + 0.34 * closing) * dim
+        let memory = MEMORY_MIX * dim
+        rgb = rgb.add(life.shader.as_seen(MEMORY_TINT, numbers.hour).scale(memory).scale(1.0 - a).add(life.shader.as_seen(MIST_BODY.scale(0.6 + MIST_SUN * daylight).scale(1.4), numbers.hour).scale(creep).scale(1.0 - a)))
+        a += (memory + creep * (1.0 - memory)) * (1.0 - a)
+    }
+    rgb.to4(a) * bgpu.door_cover(door, v.at)
+}

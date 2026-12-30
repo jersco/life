@@ -1,0 +1,37 @@
+/// A square of the shadow that solid things throw on the ground. `scripts/shaders.mjs` of Vein puts its door prelude in
+/// front and writes shaders.gen.blood.
+namespace life.shader.shade
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(0) pub corner: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(1) @bgpu.interpolate(flat) pub dark: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(2) pub at: simd<f32, 2> = bgpu.v2s(0.0)
+}
+
+/// @vertex
+pub fn vs(
+    s: life.shader.Shade,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.StageNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let corner = bgpu.v2(bgpu.select_f32(0.0, 1.0, i == 1 || i == 3 || i == 4), bgpu.select_f32(0.0, 1.0, i == 2 || i == 4 || i == 5))
+    let p = s.at + corner * bgpu.w(numbers.sun)
+    let world = bgpu.xy(numbers.place) + bgpu.v2((bgpu.px(p) - bgpu.py(p)) * 0.7071068, (bgpu.px(p) + bgpu.py(p)) * 0.3535534) * bgpu.z(numbers.place)
+    let out = Varying {}
+    out.at = door.origin + world * door.zoom
+    out.position = bgpu.door_place(door, out.at)
+    out.corner = corner
+    out.dark = s.dark
+    out
+}
+
+/// @fragment
+pub fn fs(v: Varying, @bgpu.group(0) @bgpu.binding(3) numbers: life.StageNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    let dark = bgpu.mix(bgpu.mix(bgpu.x(v.dark), bgpu.y(v.dark), bgpu.px(v.corner)), bgpu.mix(bgpu.z(v.dark), bgpu.w(v.dark), bgpu.px(v.corner)), bgpu.py(v.corner))
+    // Bluish, as shade under a clear sky is.
+    let a = bgpu.smoothstep(0.15, 0.85, dark) * 0.62 * bgpu.w(numbers.light)
+    bgpu.v3(0.010, 0.014, 0.030).scale(a).to4(a) * bgpu.door_cover(door, v.at)
+}

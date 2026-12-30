@@ -1,0 +1,45 @@
+namespace life.shader
+
+/// How a picture cut from `sheet` is read where it is seen larger than it was painted. The shader has `numbers.sheet.xy`, the size
+/// of that sheet in its pixels.
+/// The sheet's picture by a cubic of its sixteen nearest pixels, so that it is not smeared where it is seen larger than
+/// it was painted, and its outline drawn tighter. Taken in five looks (Sigg and Hadwiger's way, and
+/// without its corners).
+pub fn sharp(uv: simd<f32, 2>, bounds: simd<f32, 4>, grown: f32, sheet: simd<f32, 4>, picture: bgpu.Tex2D, edge: bgpu.Sampler) -> simd<f32, 4> {
+    let low = bgpu.xy(bounds) + bgpu.v2s(0.5)
+    let high = bgpu.zw(bounds) - bgpu.v2s(0.5)
+    let i = bgpu.floor2(uv - 0.5) + 0.5
+    let f = uv - i
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f))
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f)
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f))
+    let w3 = f * f * (-0.5 + 0.5 * f)
+    let w12 = w1 + w2
+    let a = bgpu.min2(bgpu.max2(i - 1.0, low), high) / bgpu.xy(sheet)
+    let b = bgpu.min2(bgpu.max2(i + w2 / w12, low), high) / bgpu.xy(sheet)
+    let c = bgpu.min2(bgpu.max2(i + 2.0, low), high) / bgpu.xy(sheet)
+    let sum = bgpu.v4s(0.0)
+    let lo = bgpu.v4s(9.0)
+    let hi = bgpu.v4s(0.0)
+    let mid = took(bgpu.v2(bgpu.px(b), bgpu.py(b)), picture, edge)
+    sum = sum + mid * bgpu.px(w12) * bgpu.py(w12)
+    let l = took(bgpu.v2(bgpu.px(a), bgpu.py(b)), picture, edge)
+    let r = took(bgpu.v2(bgpu.px(c), bgpu.py(b)), picture, edge)
+    let u = took(bgpu.v2(bgpu.px(b), bgpu.py(a)), picture, edge)
+    let d = took(bgpu.v2(bgpu.px(b), bgpu.py(c)), picture, edge)
+    sum = sum + l * bgpu.px(w0) * bgpu.py(w12) + r * bgpu.px(w3) * bgpu.py(w12) + u * bgpu.px(w12) * bgpu.py(w0) + d * bgpu.px(w12) * bgpu.py(w3)
+    // The four corners weigh next to nothing: what they had is shared out among the rest.
+    sum = sum / (bgpu.px(w12) * bgpu.py(w12) + (bgpu.px(w0) + bgpu.px(w3)) * bgpu.py(w12) + bgpu.px(w12) * (bgpu.py(w0) + bgpu.py(w3)))
+    lo = bgpu.min4(mid, bgpu.min4(bgpu.min4(l, r), bgpu.min4(u, d)))
+    hi = bgpu.max4(mid, bgpu.max4(bgpu.max4(l, r), bgpu.max4(u, d)))
+    // Contrast taken up where it is small, as an eye takes it for sharpness.
+    let more = (grown - 1.0).clamp(0.0, 1.0) * 0.55
+    let out = sum + (sum - (l + r + u + d) * 0.25) * more
+    out = bgpu.min4(bgpu.max4(out, lo * 0.86), hi * 1.10 + bgpu.v4s(0.002))
+    bgpu.max4(out, bgpu.v4s(0.0))
+}
+
+pub fn took(uv: simd<f32, 2>, picture: bgpu.Tex2D, edge: bgpu.Sampler) -> simd<f32, 4> {
+    let c = bgpu.sample_level(picture, edge, uv, 0.0)
+    bgpu.rgb(c).scale(bgpu.w(c)).to4(bgpu.w(c))
+}

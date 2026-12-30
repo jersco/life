@@ -1,0 +1,51 @@
+namespace life.shader
+
+/// The fog of `Sky.mood`, that lies over the ground at one height. `air.blood` lays it as a sheet over all that stands in it. A
+/// sheet ends sharply where a hill comes through it, so the ground itself goes on with the same fog from there, thinner and
+/// thinner up the slope (`up_the_slope`). It needs `numbers.hour`, the lamps, and `chance`, which is `life.soil`.
+/// points over the ground: to the knee of who walks in it (`FOG_LIES` in air.blood)
+pub const FOG_LIES: f32 = 6.0
+/// points higher up nothing is left of it
+pub const FOG_CLIMBS: f32 = 44.0
+/// what the night gives it
+pub const FOG_COLD: bgpu.Vec3 = bgpu.v3(0.026, 0.054, 0.058)
+/// how much of the lamps' light it holds
+pub const FOG_LAMP: f32 = 0.10
+/// how much it hides where it is thickest
+pub const FOG_MOST: f32 = 0.70
+
+/// Its colour as it is seen and how much it hides at a place of the ground, in the lamps' `light` there. Broad banks drift one
+/// way and bend the smaller ones that drift through them.
+pub fn fog_at(place: simd<f32, 2>, light: bgpu.Vec3, hour: life.Hour, dusk: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler, door: bgpu.Door) -> simd<f32, 4> {
+    let q = place * bgpu.v2(1.0, 2.0)
+    let t = door.time
+    let broad = bgpu.sample_level_layer(chance, round, q / 3100.0 + t * bgpu.v2(0.0011, -0.0005), 0, 2.0)
+    let small = bgpu.sample_level_layer(chance, round, (bgpu.v2(bgpu.px(q) * 0.8 + bgpu.py(q) * 0.6, bgpu.py(q) * 0.8 - bgpu.px(q) * 0.6) + (bgpu.yx(broad) - 0.5) * 260.0) / 1300.0 - t * bgpu.v2(0.0016, 0.0009), 0, 1.6)
+    let thick = bgpu.z(broad) * 0.55 + bgpu.z(small) * 0.45
+    // A lamp eats it about itself, and lights what is left.
+    let a = bgpu.smoothstep(0.38, 0.70, thick) / (1.0 + 1.6 * light.dot(bgpu.v3(0.4, 0.5, 0.1))) * bgpu.z(hour.mood) * bgpu.x(hour.mood) * FOG_MOST
+    let seen_ = FOG_COLD.scale(bgpu.mix(1.0, 0.75, lamps_lit(dusk))).add(bgpu.rgb(hour.sky).scale(0.45)).add(bgpu.rgb(hour.sun).scale(0.06)).add(light.mul(bgpu.v3(1.0, 1.35, 2.2)).scale(FOG_LAMP))
+    as_seen(seen_, hour).to4(a)
+}
+
+/// The ground's colour, as it is seen, where it rises out of the sheet at `high` points: right at the sheet it is as thick as that.
+pub fn up_the_slope(
+    c: bgpu.Vec3,
+    place: simd<f32, 2>,
+    high: f32,
+    light: bgpu.Vec3,
+    hour: life.Hour,
+    dusk: simd<f32, 2>,
+    chance: bgpu.Tex2DArray,
+    round: bgpu.Sampler,
+    door: bgpu.Door,
+) -> bgpu.Vec3 {
+    if high <= FOG_LIES || high >= FOG_CLIMBS || bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return c }
+    let fog = fog_at(place, light, hour, dusk, chance, round, door)
+    c.mix(bgpu.rgb(fog), bgpu.w(fog) * (1.0 - bgpu.smoothstep(FOG_LIES, FOG_CLIMBS, high)))
+}
+/// What the lamps give it at a corner of the ground.
+pub fn slope_light(place: simd<f32, 2>, high: f32, hour: life.Hour, lit: life.Lit, dusk: simd<f32, 2>, door: bgpu.Door) -> bgpu.Vec3 {
+    if high <= FOG_LIES - 30.0 || high >= FOG_CLIMBS + 30.0 || bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return bgpu.v3s(0.0) }
+    lamplight(place, lit, dusk, door)
+}

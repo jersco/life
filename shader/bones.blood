@@ -1,0 +1,123 @@
+/// A body with bones.
+/// A figure's body is a mesh hung on bones, in metres: x to its left, y up, z ahead of it, the ground at 0. A shader fills
+/// `Body` with where its bones turn and what they hang from, sets `root` and `turn` for what the figure does (`moment` says
+/// what that is, `between` leads over from what it did before), and asks `carried` where a corner has come to.
+/// A figure's record (`Figure`) is in `records.blood`.
+namespace life.shader
+
+pub const TAU: f32 = 6.2831853
+/// The camera looks down so that a tile is twice as wide as high.
+pub const DOWN: f32 = 0.5
+pub const FLAT: f32 = 0.8660254
+
+@derive(Copy)
+pub struct Body {
+    /// where each bone turns, as the mesh stands
+    pub pivots: [bgpu.Vec3; 20] = [bgpu.v3s(0.0); 20]
+    /// the bone that it hangs from, a lower one, or -1
+    pub parents: [i32; 20] = [0; 20]
+    /// how each is turned from how the mesh stands: about x forward, about y to its left, about z aside
+    pub turn: [bgpu.Vec3; 20] = [bgpu.v3s(0.0); 20]
+    /// how far the whole body is moved
+    pub root: bgpu.Vec3 = bgpu.v3s(0.0)
+}
+
+pub fn about_x(v: bgpu.Vec3, a: f32) -> bgpu.Vec3 { let c = a.cos(); let s = a.sin(); bgpu.v3(v.x, v.y * c - v.z * s, v.y * s + v.z * c) }
+pub fn about_y(v: bgpu.Vec3, a: f32) -> bgpu.Vec3 { let c = a.cos(); let s = a.sin(); bgpu.v3(v.x * c + v.z * s, v.y, v.z * c - v.x * s) }
+pub fn about_z(v: bgpu.Vec3, a: f32) -> bgpu.Vec3 { let c = a.cos(); let s = a.sin(); bgpu.v3(v.x * c - v.y * s, v.x * s + v.y * c, v.z) }
+pub fn bent(v: bgpu.Vec3, r: bgpu.Vec3) -> bgpu.Vec3 { about_y(about_x(about_z(v, r.z), r.x), r.y) }
+
+/// A point (w 1) or a direction (w 0) of the mesh, carried by bone `k` and all it hangs from.
+pub fn carried(v: simd<f32, 4>, k: i32, mut body: Body) -> bgpu.Vec3 {
+    let p = bgpu.xyz(v)
+    let i = k
+    for _n in 0i32..7 {
+        if i < 0 { break }
+        let c = body.pivots[i.to_u64()].scale(bgpu.w(v))
+        p = bent(p.sub(c), body.turn[i.to_u64()]).add(c)
+        i = body.parents[i.to_u64()]
+    }
+    p.add(body.root.scale(bgpu.w(v)))
+}
+
+/// Bends the limb that begins at bone `first` so that its third joint comes to `to` (y, z), with the middle one
+/// forward (`way` 1) or back (-1), and turns what follows by `tip` from how it stood. The body must be posed before.
+pub fn limb(first: i32, to: simd<f32, 2>, way: f32, out: f32, tip: f32, mut body: Body) {
+    let up = body.parents[first.to_u64()]
+    let lean: f32 = 0.0
+    let i = up
+    for _n in 0i32..4 { if i < 0 { break }; lean += body.turn[i.to_u64()].x; i = body.parents[i.to_u64()] }
+    let from_ = carried(body.pivots[first.to_u64()].to4(1.0), up, mut body)
+    let a = body.pivots[(first + 1).to_u64()].sub(body.pivots[first.to_u64()])
+    let b = body.pivots[(first + 2).to_u64()].sub(body.pivots[(first + 1).to_u64()])
+    let la = bgpu.len2(a.yz())
+    let lb = bgpu.len2(b.yz())
+    let v = bgpu.v2(bgpu.py(to) - from_.z, from_.y - bgpu.px(to))
+    let d = bgpu.len2(v).clamp((la - lb).abs() + 0.01, la + lb - 0.004)
+    let bend = way * ((la * la + d * d - lb * lb) / (2.0 * la * d)).clamp(-1.0, 1.0).acos()
+    let fold = way * (3.14159265 - ((la * la + lb * lb - d * d) / (2.0 * la * lb)).clamp(-1.0, 1.0).acos())
+    let first_to = bgpu.px(v).atan2(bgpu.py(v)) + bend
+    let a1 = a.z.atan2(-a.y) - first_to - lean
+    let a2 = b.z.atan2(-b.y) - (first_to - fold) - lean - a1
+    body.turn[first.to_u64()] = bgpu.v3(a1, 0.0, out)
+    body.turn[(first + 1).to_u64()] = bgpu.v3(a2, 0.0, 0.0)
+    body.turn[(first + 2).to_u64()] = bgpu.v3(tip - a1 - a2 - lean, 0.0, -out)
+}
+pub fn ease(x: f32) -> f32 { let t = x.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+pub fn over(a: f32, b: f32, x: f32) -> f32 { ease((x - a) / (b - a)) }
+
+/// Where a foot is in its step: ahead of the hip, over the ground, and how it tips. `stand` is the share it is on the ground.
+pub fn tread(phase: f32, long: f32, high: f32, stand: f32) -> bgpu.Vec3 {
+    let p = bgpu.fract(phase)
+    if p < stand { let t = p / stand; return bgpu.v3(bgpu.mix(0.5, -0.5, t) * long, 0.0, bgpu.mix(-0.30, 0.0, over(0.0, 0.25, t)) + 0.55 * over(0.65, 1.0, t)) }
+    let t = (p - stand) / (1.0 - stand)
+    bgpu.v3(bgpu.mix(-0.5, 0.5, ease(t)) * long, high * (3.14159 * t.pow(0.8)).sin(), bgpu.mix(0.55, -0.30, ease(t)) + 0.25 * (3.14159 * t).sin())
+}
+
+/// How far it is from what it did to what it does, `ago` turns of its step back (0: now).
+pub fn changed(f: Figure, ago: f32) -> f32 { ease((bgpu.w(f.from_) - ago * 1.2).clamp(0.0, 1.0)) }
+/// What it does, or `before` that did: act, how far through, how much its cloth streams, which of many. `once` when that act is done once,
+/// and not round and round.
+pub fn moment(f: Figure, ago: f32, before: bool, once: bool) -> simd<f32, 4> {
+    let h = f.how
+    if before { h = bgpu.xyz(f.from_).to4(bgpu.w(h)) }
+    h = bgpu.with_y(h, bgpu.select_f32(bgpu.y(h) - ago, (bgpu.y(h) - ago * 0.8).max(0.0), once))
+    h
+}
+/// The body as it stands and moves nothing.
+pub fn at_rest(mut body: Body) {
+    body.root = bgpu.v3s(0.0)
+    for i in 0i32..20 { body.turn[i.to_u64()] = bgpu.v3s(0.0) }
+}
+/// Leads the body over from how it stood before (`kept`, `at`).
+pub fn between(kept: [bgpu.Vec3; 20], at: bgpu.Vec3, gone: f32, mut body: Body) {
+    for i in 0i32..20 { body.turn[i.to_u64()] = kept[i.to_u64()].mix(body.turn[i.to_u64()], gone) }
+    body.root = at.mix(body.root, gone)
+}
+
+// The land's numbers are of a picture, whose points down are half as far as those across; the door's ground is flat and
+// tilts by itself. A floor that is not tilted is as it is painted.
+
+/// A point or a way of the body as the picture has it (x right, y up, z to the viewer): turned as it looks, and with the ground.
+pub fn faced(f: Figure, v: bgpu.Vec3, door: bgpu.Door) -> bgpu.Vec3 { about_y(v, bgpu.w(f.at) - (bgpu.z(door.orbit) * 2.0).atan2(bgpu.x(door.orbit))) }
+
+/// With no alpha in its tint a record is the shadow of the figure: a point that is `faced`, thrown on the ground by a
+/// light from `toward`.
+pub fn is_shadow(f: Figure) -> bool { bgpu.w(f.tint) < 0.01 }
+pub fn thrown(p: bgpu.Vec3, toward: bgpu.Vec3) -> bgpu.Vec3 {
+    let l = toward.normalize()
+    bgpu.v3(p.x - l.x / l.y.max(0.55) * p.y, 0.0, p.z - l.z / l.y.max(0.55) * p.y)
+}
+
+/// Where on the screen a point that is `faced` is, and how deep, among all that stands on the land. `nth` is its corner's
+/// number.
+pub fn stood(f: Figure, p: bgpu.Vec3, nth: u32, door: bgpu.Door) -> bgpu.Vec3 {
+    let foot = on_screen(bgpu.xy(f.at), door) - bgpu.v2(0.0, bgpu.px(f.lift) * door.zoom)
+    let s = foot + bgpu.v2(p.x, p.z * DOWN - p.y * FLAT) * bgpu.z(f.at) * door.zoom
+    // Each triangle of a shadow lies under the ones before it, so that no place is darkened twice.
+    if is_shadow(f) { return bgpu.v3p(s, 0.90 + 0.09 * nth.to_f32() / 65536.0) }
+    // Nearer to the viewer is a smaller depth, as the light's part has it (`how_deep`).
+    let far = bgpu.w(door.box_rect) / door.zoom.max(0.0001) * 1.3 + 1800.0
+    let y = bgpu.dot2(bgpu.zw(door.orbit), laid(bgpu.xy(f.at), door)) + (bgpu.py(door.origin) - bgpu.y(door.box_rect) - bgpu.w(door.box_rect) * 0.5) / door.zoom.max(0.0001)
+    bgpu.v3p(s, (0.5 - (y + bgpu.px(f.lift) / 3.0 + 1.5 + (p.z * DOWN + p.y * FLAT / 3.0) * bgpu.z(f.at)) / far).clamp(0.001, 0.999))
+}

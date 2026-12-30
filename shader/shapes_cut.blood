@@ -1,0 +1,561 @@
+/// Shapes that are seen through: near somebody whom nothing may hide, faded, or coming apart.
+namespace life.shader.shapes_cut
+
+/// A pattern of the screen's pixels, 0 to 1: with it a thing is seen through by leaving some of them out.
+fn sieve(p: simd<f32, 2>) -> f32 { bgpu.fract(52.9829189 * bgpu.fract(bgpu.dot2(bgpu.floor2(p), bgpu.v2(0.06711056, 0.00583715)))) }
+
+/// How far a crowd's opening is open, 0 to 1: `turns` is when it began to open, less than 0 when it began to close.
+fn opened(turns: f32, door: bgpu.Door) -> f32 {
+    if turns == 0.0 { return 1.0 }
+    let since = door.time - turns.abs()
+    if since < -1800.0 { since += 3600.0 }
+    let share = bgpu.smoothstep(0.0, 0.6, since)
+    bgpu.select_f32(1.0 - share, share, turns > 0.0)
+}
+
+fn dice3(p: bgpu.Vec3) -> f32 {
+    let q = p.mul(bgpu.v3(0.1031, 0.1030, 0.0973)).fract()
+    q = q.add(bgpu.v3s(q.dot(q.yxz().lift(33.33))))
+    bgpu.fract((q.x + q.y) * q.z)
+}
+/// Smooth from 0 to 1 over the room, a bump to each unit.
+fn lumps(p: bgpu.Vec3) -> f32 {
+    let i = p.floor()
+    let f = p.fract()
+    let u = f.mul(f).mul(bgpu.v3s(3.0).sub(f.scale(2.0)))
+    let a = bgpu.mix(bgpu.mix(dice3(i), dice3(i.add(bgpu.v3(1.0, 0.0, 0.0))), u.x), bgpu.mix(dice3(i.add(bgpu.v3(0.0, 1.0, 0.0))), dice3(i.add(bgpu.v3(1.0, 1.0, 0.0))), u.x), u.y)
+    let b = bgpu.mix(bgpu.mix(dice3(i.add(bgpu.v3(0.0, 0.0, 1.0))), dice3(i.add(bgpu.v3(1.0, 0.0, 1.0))), u.x), bgpu.mix(dice3(i.add(bgpu.v3(0.0, 1.0, 1.0))), dice3(i.add(bgpu.v3(1.0, 1.0, 1.0))), u.x), u.y)
+    bgpu.mix(a, b, u.z)
+}
+
+/// Whether it is of what breaks in blocks.
+fn in_blocks(what: u32, numbers: life.LandNumbers) -> bool {
+    if what >= 96 { return false }
+    (((bgpu.lane4(numbers.blocks, what / 24) + 0.5).to_u32() >> (what % 24)) & 1) != 0
+}
+
+/// Whether it has rooms, as the game says (`Sprite.rooms`): a house, however low, is no wall and no fence.
+fn housed(v: life.shader.shape.Varying) -> bool { ((bgpu.uw(v.what) >> 9) & 1) != 0 }
+
+/// Whether it is a wall of stone, which fills its tile and is masonry all through: no higher than this, in tiles.
+const WALL_HIGH: f32 = 2.2
+const WALL_HALF: f32 = 0.46
+const COURSE: bgpu.Vec3 = bgpu.v3(0.15, 0.15, 0.115)
+/// And whether it is no higher than a palisade: that is a row of stakes, while a house and a tower have rooms.
+const FENCE_HIGH: f32 = 1.3
+fn fenced(v: life.shader.shape.Varying, numbers: life.LandNumbers) -> bool {
+    !housed(v) && !in_blocks(bgpu.ux(v.what), numbers) && ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0 < FENCE_HIGH
+}
+fn walled(v: life.shader.shape.Varying, numbers: life.LandNumbers) -> bool {
+    !housed(v) && in_blocks(bgpu.ux(v.what), numbers) && ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0 < WALL_HIGH
+}
+
+/// How high a broken wall still stands over a place of its tile: bitten deepest in the middle, ragged all along. All that
+/// is over that has fallen and all that is under it stands, so that nothing hangs in the air.
+fn crest(at: simd<f32, 2>, gone: f32, which: f32, high: f32) -> f32 {
+    let p = at * 3.1 + which * 0.37
+    let i = bgpu.floor2(p)
+    let f = bgpu.fract2(p)
+    let u = f * f * (3.0 - 2.0 * f)
+    let wave = bgpu.mix(bgpu.mix(dice3(bgpu.v3p(i, which)), dice3(bgpu.v3p(i + bgpu.v2(1.0, 0.0), which)), bgpu.px(u)), bgpu.mix(dice3(bgpu.v3p(i + bgpu.v2(0.0, 1.0), which)), dice3(bgpu.v3p(i + bgpu.v2(1.0, 1.0), which)), bgpu.px(u)), bgpu.py(u))
+    let bite = 1.0 - bgpu.smoothstep(0.06, 0.60, bgpu.len2(at))
+    high * (1.05 - gone.pow(0.88) * (0.40 + 0.30 * bite + 0.42 * wave))
+}
+
+/// How high the walk on such a wall lies, as a share of its height. Up to there it is masonry all through; over it are only
+/// its parapets, four merlons to a tile.
+const WALK: f32 = 0.81
+const MERLON: f32 = 0.25
+
+/// The same for one block of it: how much wall is left over that, as a share of its height. A merlon goes whole.
+fn bears(at: bgpu.Vec3, gone: f32, which: f32, high: f32, inside: bool) -> f32 {
+    if at.z > WALK * high + 0.03 {
+        let one = bgpu.floor2(at.xy() / MERLON)
+        return (crest((one + 0.5) * MERLON, gone, which, high) + 0.30 * (dice3(bgpu.v3p(one, which)) - 0.35) * (gone * 4.0).min(1.0)) / high - 0.90
+    }
+    let row = (at.z / COURSE.z).floor()
+    let slip = 0.5 * (row - 2.0 * (row * 0.5).floor())
+    let cell = bgpu.floor2(at.xy() / COURSE.xy() + slip)
+    let own_ = dice3(bgpu.v3p(cell, row).lift(which)) - 0.5
+    if inside {
+        // Its edges are knocked off, those of one block more than those of another.
+        let off = bgpu.v3p(at.xy() / COURSE.xy() + slip, at.z / COURSE.z).sub(bgpu.v3p(cell, row)).sub(bgpu.v3s(0.5)).abs()
+        let two = off.x + off.y + off.z - off.x.min(off.y.min(off.z))
+        if two > 0.95 - 0.16 * bgpu.fract(own_ * 5.3 + 2.0) * (0.4 + 0.6 * lumps(at.scale(21.0))) { return -0.01 }
+    }
+    // Here and there one has been knocked out of its face.
+    if row > 0.5 && own_ > 0.5 - 0.11 * bgpu.smoothstep(0.02, 0.16, gone) - 0.22 * bgpu.smoothstep(0.16, 0.60, gone) { return -0.02 }
+    // Its faces are knocked off first. The heart of it bears its walk until all of it comes down: whoever is up there stands.
+    let mid = (cell + 0.5 - slip) * COURSE.xy()
+    let heart = bgpu.smoothstep(0.10, 0.24, WALL_HALF - bgpu.px(mid).abs().max(bgpu.py(mid).abs()) + 0.06 * own_)
+    let stands = crest(mid, gone, which, high) - 0.42 * gone * high * dice3(bgpu.v3p(bgpu.floor2(mid * 3.7 + which), which))
+    (bgpu.mix(stands, stands.max(1.05 * high), heart) + 0.16 * own_ * (gone * 4.0).min(1.0) - (row + 0.5) * COURSE.z) / high
+}
+
+/// The blocks it breaks in, in tiles: of masonry, of a house's stone, and split timber, which has no courses.
+fn grain_of(v: life.shader.shape.Varying, numbers: life.LandNumbers) -> bgpu.Vec3 {
+    if walled(v, numbers) { return COURSE }
+    bgpu.select3(bgpu.v3(0.095, 0.095, 0.26), bgpu.v3(0.21, 0.21, 0.115), in_blocks(bgpu.ux(v.what), numbers))
+}
+
+/// What grows in it: the crowns of its trees and what stands on its field.
+fn grown(v: life.shader.shape.Varying, numbers: life.LandNumbers) -> bool {
+    let off = bgpu.yzw(numbers.worn).sub(bgpu.v3s(bgpu.ux(v.what).to_f32() + 1.0)).abs()
+    off.x.min(off.y.min(off.z)) < 0.5 || (bgpu.uy(v.what) & 240) == 16 || life.shader.is_crop(bgpu.uy(v.what))
+}
+/// How much is left there of what grows: it goes in patches, trodden down or burnt.
+fn trodden(v: life.shader.shape.Varying, gone: f32) -> f32 {
+    let which = ((bgpu.uw(v.what) >> 10) & 255).to_f32()
+    if life.shader.is_crop(bgpu.uy(v.what)) {
+        return lumps(bgpu.v3p(v.world.xy() * 1.7 + which, which)) + 0.34 * (lumps(bgpu.v3p(v.world.xy() * 7.0, which)) - 0.5) - 1.05 * gone.pow(0.85)
+    }
+    lumps(v.world.scale(3.7).lift(which)) + 0.42 * (lumps(v.world.scale(13.0)) - 0.5) - 0.98 * gone.pow(0.9)
+}
+/// Through what is left of a crown one sees its twigs.
+fn twigs(v: life.shader.shape.Varying, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let burnt = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    let deep = v.world.sub(life.shader.to_eye(door).scale(0.05))
+    let one = 1.0 - bgpu.smoothstep(0.02, 0.07, (lumps(deep.mul(bgpu.v3(15.0, 15.0, 9.0))) - 0.5).abs())
+    let two = 1.0 - bgpu.smoothstep(0.02, 0.09, (lumps(deep.yzx().mul(bgpu.v3(19.0, 11.0, 19.0)).lift(4.0)) - 0.5).abs())
+    let bark = one.max(two)
+    let c = bgpu.select3(bgpu.v3(0.090, 0.085, 0.056), bgpu.v3(0.016, 0.013, 0.010), burnt).mix(bgpu.select3(bgpu.v3(0.20, 0.150, 0.100), bgpu.v3(0.055, 0.045, 0.036), burnt), bark)
+    let u = v
+    u.what = bgpu.u4(bgpu.ux(u.what), 0, bgpu.uz(u.what), bgpu.uw(u.what))
+    life.shader.shape.shone(u, c, c, bgpu.xyz(v.n).add(life.shader.to_eye(door).scale(0.4)).normalize(), bgpu.mix(0.45, 0.8, bark), life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own) * bark * 0.7, bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at)), numbers, door)
+}
+
+/// Whether it is a roof: a skin that lies aslant over a room, whatever it is laid of. It loses its tiles in holes, and
+/// through them one sees the laths and rafters that bore it, and the dark of the room under them.
+fn roofed(v: life.shader.shape.Varying, numbers: life.LandNumbers) -> bool {
+    bgpu.z(v.n).abs() > 0.14 && bgpu.z(v.n).abs() < 0.97 && !walled(v, numbers) && !fenced(v, numbers) && !grown(v, numbers) && (!housed(v) || v.world.z > (0.35 * ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0).min(0.55)) && (bgpu.uy(v.what) & 2) == 0
+}
+const TILE_: bgpu.Vec3 = bgpu.v3(0.075, 0.075, 0.055)
+fn covers(at: bgpu.Vec3, gone: f32, which: f32, high: f32) -> f32 {
+    let row = (at.z / TILE_.z).floor()
+    let cell = bgpu.v3p(bgpu.floor2(at.xy() / TILE_.xy() + 0.5 * (row - 2.0 * (row * 0.5).floor())), row)
+    let mid = cell.lift(0.5).mul(TILE_)
+    let broad = ((lumps(mid.scale(2.7).lift(which * 0.61)) - 0.5) * 1.7 + 0.5).clamp(0.0, 1.0)
+    let fine = lumps(mid.scale(8.3).lift(which))
+    0.52 * broad + 0.16 * fine + 0.30 * (1.0 - (mid.z / high).clamp(0.0, 1.0)) + 0.10 * (dice3(cell.lift(which)) - 0.5) - 0.90 * gone.pow(1.06)
+}
+
+/// What is seen through a hole in a roof: laths close under the tiles, rafters under those, and the room below.
+fn attic(v: life.shader.shape.Varying, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let burnt = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    let along = life.shader.to_eye(door).neg()
+    let n0 = bgpu.xyz(v.n).normalize()
+    let sinks = along.dot(n0.neg()).max(0.25)
+    let level_ = bgpu.normalize2(bgpu.v2(-n0.y, n0.x) + bgpu.v2(0.0001, 0.0))
+    let to_us = v.world.add(along.scale(0.020 / sinks))
+    let under = v.world.add(along.scale(0.060 / sinks))
+    let deep = v.world.add(along.scale(0.340 / sinks))
+    // They lie as far apart on a low roof as on a steep one.
+    let every = 0.112 * bgpu.len2(n0.xy()).max(0.2)
+    let lath = 1.0 - bgpu.smoothstep(0.24, 0.32, (bgpu.fract(to_us.z / every + 0.12 * lumps(to_us.scale(5.0))) - 0.5).abs() * 2.0)
+    let one = (to_us.z / every).floor() * 7.0 + (bgpu.dot2(to_us.xy(), level_) / 0.21).floor()
+    let whole = bgpu.step(0.42, dice3(bgpu.v3(one, (v.world.x * 0.7).floor(), 3.0)))
+    let where_ = bgpu.dot2(under.xy(), level_) / 0.165
+    let rafter = 1.0 - bgpu.smoothstep(0.30, 0.38, (bgpu.fract(where_) - 0.5).abs() * 2.0)
+    let fibre = lumps(v.world.mul(bgpu.v3(46.0, 46.0, 14.0)))
+    let wood = bgpu.select3(bgpu.v3(0.30, 0.215, 0.135), bgpu.v3(0.050, 0.036, 0.026), burnt).scale(0.55 + 0.80 * fibre)
+    // The room: brown and dim, with what fell in lying about.
+    let c = bgpu.select3(bgpu.v3(0.105, 0.080, 0.062), bgpu.v3(0.020, 0.015, 0.012), burnt).scale(0.55 + 0.9 * lumps(deep.scale(9.0)))
+    let out_: f32 = 0.35
+    if rafter > 0.0 { c = c.mix(wood.scale(0.62), rafter); out_ = bgpu.mix(out_, 0.62, rafter) }
+    if lath * whole > 0.0 { c = c.mix(wood.scale(0.92), lath * whole); out_ = bgpu.mix(out_, 0.80, lath * whole) }
+    let u = v
+    u.what = bgpu.u4(bgpu.ux(u.what), 0, bgpu.uz(u.what), bgpu.uw(u.what))
+    let shown_ = rafter.max(lath * whole)
+    life.shader.shape.shone(u, c, c, n0.add(bgpu.v3(fibre - 0.5, 0.5 - fibre, 0.2).scale(0.5)).normalize(), out_, life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own) * shown_ * 0.8, bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at)), numbers, door)
+}
+
+/// The walls of a house are broken through as well: where a hole is in them, 0 or less, by whole blocks. Only what is laid of
+/// blocks has any; split timber goes by its posts.
+fn pierced(v: life.shader.shape.Varying, numbers: life.LandNumbers) -> f32 {
+    let gone = ((bgpu.uw(v.what) >> 2) & 127).to_f32() / 100.0
+    if gone < 0.20 || !in_blocks(bgpu.ux(v.what), numbers) || bgpu.z(v.n).abs() > 0.14 || walled(v, numbers) || (bgpu.uy(v.what) & 2) != 0 { return 1.0 }
+    let which = ((bgpu.uw(v.what) >> 10) & 255).to_f32()
+    let block = grain_of(v, numbers).mul(bgpu.v3(0.62, 0.62, 0.8))
+    let row = (v.world.z / block.z).floor()
+    let cell = bgpu.v3p(bgpu.floor2(v.world.xy() / block.xy() + 0.5 * (row - 2.0 * (row * 0.5).floor())), row)
+    let mid = cell.lift(0.5).mul(block)
+    let broad = ((lumps(mid.scale(2.9).lift(which * 0.83).lift(4.0)) - 0.5) * 1.8 + 0.5).clamp(0.0, 1.0)
+    broad + 0.16 * (dice3(cell.lift(which)) - 0.5) - 0.34 * bgpu.smoothstep(0.20, 0.62, gone)
+}
+/// What is seen through such a hole: the thickness of the wall at its rim, and behind it the room.
+fn hollow(v: life.shader.shape.Varying, by: f32, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let burnt = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    let deep = v.world.sub(life.shader.to_eye(door).scale(0.30))
+    let rim = bgpu.smoothstep(-0.13, -0.015, by)
+    let fine = lumps(v.world.scale(34.0))
+    let room = bgpu.select3(bgpu.v3(0.150, 0.120, 0.096), bgpu.v3(0.030, 0.022, 0.017), burnt).scale(0.45 + 1.1 * lumps(deep.scale(9.0)))
+    let core = bgpu.select3(bgpu.v3(0.26, 0.24, 0.21), bgpu.v3(0.055, 0.048, 0.042), burnt).scale(0.55 + 0.8 * fine)
+    let u = v
+    u.what = bgpu.u4(bgpu.ux(u.what), 0, bgpu.uz(u.what), bgpu.uw(u.what))
+    let c = room.mix(core, rim)
+    life.shader.shape.shone(u, c, c, bgpu.xyz(v.n).add(bgpu.v3(fine, 1.0 - fine, 0.6).sub(bgpu.v3s(0.5)).scale(0.9)).normalize(), bgpu.mix(0.60, 0.85, rim), life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own) * rim * 0.6, bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at)), numbers, door)
+}
+
+/// How far a place lies over what is left of something that comes down; 0 or less where that still stands.
+fn sunk(v: life.shader.shape.Varying, at: bgpu.Vec3, numbers: life.LandNumbers) -> f32 {
+    let stands = (bgpu.uw(v.what) >> 26).to_f32() / 63.0
+    if stands >= 1.0 { return 0.0 }
+    let which = ((bgpu.uw(v.what) >> 10) & 255).to_f32()
+    let high = ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0
+    let block = grain_of(v, numbers)
+    if fenced(v, numbers) {
+        // Stakes go one by one, each of them whole.
+        return bgpu.select_f32(0.0, 0.5, dice3(bgpu.v3p(bgpu.floor2(at.xy() / block.xy()), which + 3.1)) + 0.12 > stands)
+    }
+    // Not planed off: one corner goes before the other, and nothing is left standing thin as a needle.
+    let bites = 0.62 * (lumps(bgpu.v3p(at.xy() * 1.9 + which * 1.7, which)) - 0.5) + 0.13 * (dice3(bgpu.v3p(bgpu.floor2(at.xy() / 0.23), which + 5.7)) - 0.5)
+    let level = stands * high + bites * high * (4.0 * stands * (1.0 - stands)).min(1.0)
+    ((at.z / block.z).floor() + 0.5) * block.z + 0.10 * (dice3(at.div(block).floor().lift(which)) - 0.5) - level
+}
+// What was knocked out of it near the place that is painted: where, seen from its own foot, and how wide, in tiles.
+fn finds_pits(v: life.shader.shape.Varying, mut pits: [simd<f32, 4>; 6], mut pits_many: i32, numbers: life.LandNumbers) {
+    pits_many = 0
+    let many = (bgpu.y(numbers.grows) + 0.5).to_i32()
+    for k in 0i32..many {
+        let d = numbers.dents[k.to_u64()]
+        let off = (bgpu.xy(d) - v.foot) / bgpu.y(numbers.sheet)
+        let at = bgpu.v3p(v.world.xy() + bgpu.v2(bgpu.px(off) + 2.0 * bgpu.py(off), 2.0 * bgpu.py(off) - bgpu.px(off)), bgpu.z(d))
+        if pits_many < 6 && at.distance(v.world) < bgpu.w(d) + 1.3 { pits[pits_many.to_u64()] = at.to4(bgpu.w(d)); pits_many += 1 }
+    }
+}
+/// How far a place lies from the nearest of them; less than 0 in one. Whole blocks go, those at its rim here and there.
+fn pitted(v: life.shader.shape.Varying, at: bgpu.Vec3, mut pits: [simd<f32, 4>; 6], mut pits_many: i32, numbers: life.LandNumbers) -> f32 {
+    let block = grain_of(v, numbers)
+    let row = (at.z / block.z).floor()
+    let slip = bgpu.select_f32(0.0, 0.5 * (row - 2.0 * (row * 0.5).floor()), in_blocks(bgpu.ux(v.what), numbers))
+    let cell = bgpu.v3p(bgpu.floor2(at.xy() / block.xy() + slip), row)
+    let mid = cell.lift(0.5).sub(bgpu.v3(slip, slip, 0.0)).mul(block)
+    let own_ = 0.80 + 0.40 * dice3(cell.lift(7.3))
+    let out: f32 = 1.0
+    for k in 0i32..pits_many { out = out.min(mid.distance(bgpu.xyz(pits[k.to_u64()])) - bgpu.w(pits[k.to_u64()]) * own_) }
+    out
+}
+/// How far the skin beside one is bruised, 0 to 1, and how far a crack runs there that goes out from it.
+fn bruised(at: bgpu.Vec3, mut pits: [simd<f32, 4>; 6], mut pits_many: i32) -> simd<f32, 2> {
+    let out = bgpu.v2s(0.0)
+    for k in 0i32..pits_many {
+        let off = at.sub(bgpu.xyz(pits[k.to_u64()]))
+        let far = off.length() / bgpu.w(pits[k.to_u64()])
+        let round_ = off.z.atan2(off.x - off.y) * 1.114 + 0.55 * (lumps(at.scale(11.0)) - 0.5) + bgpu.x(pits[k.to_u64()])
+        let ray = (bgpu.fract(round_) - 0.5).abs()
+        let long = 1.45 + 0.9 * dice3(bgpu.v3(round_.floor(), 3.0, 5.0))
+        out = bgpu.max2(out, bgpu.v2(1.0 - bgpu.smoothstep(0.95, 1.75, far), (1.0 - bgpu.smoothstep(0.02, 0.055, ray * far)) * (1.0 - bgpu.smoothstep(long - 0.3, long, far))))
+    }
+    out
+}
+fn lasts(v: life.shader.shape.Varying, at: bgpu.Vec3, deep: f32, mut pits: [simd<f32, 4>; 6], mut pits_many: i32, numbers: life.LandNumbers) -> f32 {
+    let left = holds(v, at, deep, numbers)
+    if pits_many == 0 { return left }
+    left.min(pitted(v, at, mut pits, mut pits_many, numbers))
+}
+
+/// How long a place of a breaking shape lasts: less than 0 when it is gone, and how far from what is gone else. It goes in
+/// blocks, laid as masons lay them, or in splinters where it is of wood.
+///
+/// It is no shell: what is `deep` inside it, in tiles, lasts longer than its skin, so that a hole is a pit in the masonry
+/// and only from its top down does the open sky come through.
+fn holds(v: life.shader.shape.Varying, at: bgpu.Vec3, deep: f32, numbers: life.LandNumbers) -> f32 {
+    let gone = ((bgpu.uw(v.what) >> 2) & 127).to_f32() / 100.0
+    let which = ((bgpu.uw(v.what) >> 10) & 255).to_f32()
+    let high = ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0
+    let stone = in_blocks(bgpu.ux(v.what), numbers)
+    let block = grain_of(v, numbers)
+    // When it comes down it goes course by course from its top: what is over that is no longer its own.
+    let over = sunk(v, at, numbers)
+    if over > 0.0 { return -over }
+    if walled(v, numbers) { return bgpu.select_f32(bears(at, gone, which, high, deep > 0.0), 1.0, gone <= 0.0) }
+    if deep <= 0.0 && housed(v) && grown(v, numbers) { return bgpu.select_f32(trodden(v, gone), 1.0, gone <= 0.0) }
+    if deep <= 0.0 && roofed(v, numbers) { return bgpu.select_f32(covers(at, gone, which, high), 1.0, gone <= 0.0) }
+    if !stone {
+        // Timber splits along itself: each stake and post has its own height, and ends in splinters.
+        let post = bgpu.floor2(at.xy() / block.xy())
+        let frays = 0.10 * (dice3(bgpu.v3p(bgpu.floor2(at.xy() / 0.021), which)) - 0.5)
+        let own_ = dice3(bgpu.v3p(post, which)) - 0.5
+        let lump = lumps(bgpu.v3p((post + 0.5) * block.xy() * 2.3, which * 0.37)) - 0.5
+        return 1.02 - (at.z + frays) / high + (0.42 * own_ + 0.50 * lump) * (gone * 2.5).min(1.0) - gone.pow(0.80) * 0.66 + deep * 0.3
+    }
+    let q = at.div(block)
+    let row = q.z.floor()
+    q.x += 0.5 * (row % 2.0)
+    q.y += 0.5 * (row % 2.0)
+    let cell = q.floor()
+    let mid = cell.lift(0.5).mul(block)
+    let up = (mid.z / high).clamp(0.0, 1.0)
+    // It differs along the wall far more than up it: what is above goes before what bears it, and nothing hangs in the air.
+    let lump = ((lumps(mid.mul(bgpu.v3(2.3, 2.3, 0.55)).lift(which * 0.37)) - 0.5) * 1.5 + 0.5).clamp(0.0, 1.0)
+    let own_ = dice3(cell.lift(which)) - 0.5
+    // At most the greater half goes before it comes down.
+    // Deepest in the middle of a section, so that a wall is bitten into and not planed off.
+    let bite = 1.0 + bgpu.select_f32(0.0, 0.30 * (1.0 - bgpu.smoothstep(0.10, 0.62, bgpu.len2(mid.xy()))), high < 4.0)
+    let level = gone.pow(0.80) * 0.82 * bite
+    // Of the crown nothing is left hanging over what has gone from under it.
+    let crown = 0.30 * bgpu.smoothstep(0.74, 0.90, up) * bgpu.smoothstep(0.40, 0.80, gone)
+    0.62 * (1.0 - up) + 0.40 * lump + 0.10 * own_ + 0.02 - crown - level + deep * 1.35 * (1.0 - 0.72 * bgpu.smoothstep(0.35, 0.95, up))
+}
+
+/// Where the look through a hole comes upon what still stands inside: its place, and how deep that is, or 0 when it goes right through. The
+/// steps lie where they lie for every surface before the same place, so that all of them show the same inside.
+fn within(v: life.shader.shape.Varying, mut pits: [simd<f32, 4>; 6], mut pits_many: i32, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let along = life.shader.to_eye(door).neg()
+    let wall = walled(v, numbers)
+    let PACE_IN = bgpu.select_f32(0.060, 0.036, wall)
+    let top = WALK * ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0
+    let first = PACE_IN * (1.0 - bgpu.fract(v.world.dot(along) / PACE_IN))
+    // Behind the stake that is broken there is only air.
+    let paces = bgpu.select_i32(bgpu.select_i32(bgpu.select_i32(8, 16, pits_many > 0), 2, fenced(v, numbers)), 34, wall)
+    for k in 0i32..paces {
+        let deep = first + k.to_f32() * PACE_IN
+        let at = v.world.add(along.scale(deep))
+        if at.z <= 0.0 { break }
+        if wall && at.z > top { continue }
+        if wall && at.x.abs().max(at.y.abs()) > WALL_HALF { break }
+        if lasts(v, at, deep, mut pits, mut pits_many, numbers) < 0.0 { continue }
+        // Back to where it was struck, between this step and the last.
+        let near = (deep - PACE_IN).max(0.0)
+        let far = deep
+        for _n in 0i32..5 {
+            let mid = 0.5 * (near + far)
+            let there = v.world.add(along.scale(mid))
+            if (!wall || there.z <= top) && lasts(v, there, mid, mut pits, mut pits_many, numbers) >= 0.0 { far = mid } else { near = mid }
+        }
+        let hit = v.world.add(along.scale(far))
+        // Upon its walk lie the flagstones, which are seen by themselves.
+        if wall && hit.z > top - 0.012 { break }
+        return hit.to4(far.max(0.001))
+    }
+    bgpu.v4s(0.0)
+}
+
+/// Whether the sun comes to a place inside, over what still stands.
+fn sun_in(v: life.shader.shape.Varying, from_: bgpu.Vec3, mut pits: [simd<f32, 4>; 6], mut pits_many: i32, numbers: life.LandNumbers) -> f32 {
+    let sun = life.shader.to_sun(numbers.hour)
+    for k in 1i32..=5 {
+        let at = from_.add(sun.scale(k.to_f32() * 0.085))
+        if at.x.abs().max(at.y.abs()) > WALL_HALF || at.z > WALK * ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0 { return 1.0 }
+        if lasts(v, at, 0.1, mut pits, mut pits_many, numbers) >= 0.0 { return 0.0 }
+    }
+    1.0
+}
+
+/// The inside of a house or a tower through a hole: broken edges of the wall or the roof, and behind them the dark of a room,
+/// with a rafter here and there that still has a little light.
+fn roomed(
+    v: life.shader.shape.Varying,
+    hit: bgpu.Vec3,
+    deep: f32,
+    mut pits: [simd<f32, 4>; 6],
+    mut pits_many: i32,
+    numbers: life.LandNumbers,
+    door: bgpu.Door,
+) -> simd<f32, 4> {
+    let fibre = lumps(hit.mul(bgpu.v3(40.0, 40.0, 9.0)))
+    let masonry = in_blocks(bgpu.ux(v.what), numbers) && bgpu.z(v.n) < 0.35
+    let slant = bgpu.select_f32(hit.x, hit.y, bgpu.x(v.n).abs() > bgpu.y(v.n).abs())
+    let rafter = bgpu.select_f32(bgpu.smoothstep(0.30, 0.38, (bgpu.fract(slant / 0.20) - 0.5).abs()), 0.0, masonry)
+    let edge = (-deep / 0.07).exp()
+    // Broken by blows the timber is pale where it split and the room behind has the day in it; burnt it is black.
+    let burnt = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    let stuff_ = bgpu.select3(bgpu.select3(bgpu.v3(0.30, 0.225, 0.15), bgpu.v3(0.120, 0.082, 0.052), burnt), bgpu.v3(0.20, 0.19, 0.175), masonry)
+    let c = stuff_.scale(0.45 + 1.1 * fibre).scale(bgpu.select_f32(0.34, 0.10, burnt) + 0.62 * edge + 0.42 * rafter * (-deep / 0.30).exp())
+    // Where a stone went through the boards are split pale.
+    if !burnt && pits_many > 0 && pitted(v, hit, mut pits, mut pits_many, numbers) < 0.10 {
+        c = c.mix(bgpu.v3(0.25, 0.17, 0.095).scale(0.25 + 1.2 * fibre), 0.8 * (-deep / 0.22).exp())
+    }
+    let n = life.shader.to_eye(door).add(bgpu.v3(fibre - 0.5, 0.5 - fibre, 0.3).scale(0.8)).normalize()
+    let u = v
+    u.what = bgpu.u4(bgpu.ux(u.what), 0, bgpu.uz(u.what), bgpu.uw(u.what))
+    life.shader.shape.shone(u, c, c, n, 0.55, life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own) * edge, bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at)), numbers, door)
+}
+
+/// The broken inside of it: the sides of the blocks that still stand, or split timber. It goes by the place alone, whichever
+/// surface it is seen through.
+fn cored(
+    v: life.shader.shape.Varying,
+    hit: bgpu.Vec3,
+    deep: f32,
+    mut pits: [simd<f32, 4>; 6],
+    mut pits_many: i32,
+    numbers: life.LandNumbers,
+    stuff: bgpu.Tex2DArray,
+    round: bgpu.Sampler,
+    door: bgpu.Door,
+) -> simd<f32, 4> {
+    let burnt = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    // A gatehouse or a tower of a wall that is knocked open shows its masonry, as the wall beside it does; a house, or what
+    // burned, shows the dark of its rooms.
+    if !walled(v, numbers) && !fenced(v, numbers) && (burnt || !in_blocks(bgpu.ux(v.what), numbers)) { return roomed(v, hit, deep, mut pits, mut pits_many, numbers, door) }
+    let stone = in_blocks(bgpu.ux(v.what), numbers)
+    let size = grain_of(v, numbers)
+    let eye = life.shader.to_eye(door)
+    let row = (hit.z / size.z).floor()
+    let slip = bgpu.select_f32(0.0, 0.5 * (row - 2.0 * (row * 0.5).floor()), stone)
+    // A little toward the eye it is still outside: the side that lies nearest is the one that is seen.
+    let q = bgpu.v3p(hit.xy() / size.xy() + slip, hit.z / size.z)
+    let f = q.fract()
+    let to_side = f.mix_each(bgpu.v3s(1.0).sub(f), eye.step(bgpu.v3s(0.0))).mul(size).div(eye.abs().max(bgpu.v3s(0.05)))
+    let n = bgpu.v3(0.0, 0.0, 1.0)
+    if to_side.x.min(to_side.y) < to_side.z { n = bgpu.select3(bgpu.v3(0.0, bgpu.sign(eye.y), 0.0), bgpu.v3(bgpu.sign(eye.x), 0.0, 0.0), to_side.x < to_side.y) }
+    let cell = q.floor()
+    let own_ = dice3(cell.lift(7.3))
+    let broad = lumps(hit.scale(9.0))
+    let fine = lumps(hit.scale(34.0))
+    let bent = bgpu.v3(broad, lumps(hit.yzx().scale(9.0).lift(5.0)), lumps(hit.zxy().scale(9.0).lift(9.0))).sub(bgpu.v3s(0.5)).add(bgpu.v3(fine, lumps(hit.yzx().scale(34.0)), lumps(hit.zxy().scale(34.0))).sub(bgpu.v3s(0.5)).scale(0.7))
+    // How far a place is from the nearest joint, on the two ways along the side.
+    let off = bgpu.v3s(0.5).sub(f.sub(bgpu.v3s(0.5)).abs()).mul(size).add(n.abs().scale(9.0))
+    let joint = bgpu.smoothstep(0.0, 0.016, off.x.min(off.y.min(off.z)))
+    let high = ((bgpu.uw(v.what) >> 18) & 63).to_f32() / 8.0
+    let c = bgpu.v3s(0.0)
+    let open: f32 = 0.0
+    let burning = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    if stone {
+        let red = bgpu.ux(v.what).to_f32() + 0.5 >= bgpu.x(numbers.sheet)
+        // The colour its own pale stone has from afar, warmer and cooler from block to block; old mortar between.
+        // A face broken by blows is fresh pale stone, brighter than the weathered outside.
+        c = life.shader.as_light(bgpu.rgb(bgpu.sample_level_layer(stuff, round, bgpu.v2s(0.5), bgpu.select_u32(0, (bgpu.x(numbers.sheet) + 0.5).to_u32(), red).to_i32(), 9.0))).mul(bgpu.rgb(v.tint))
+        c = c.mul(bgpu.v3(1.02, 0.96, 0.88).mix(bgpu.v3(0.92, 0.97, 1.02), own_).scale(0.62 + 0.50 * bgpu.fract(own_ * 7.7)).scale(0.60 + 0.50 * broad + 0.40 * fine))
+        c = c.scale(bgpu.mix(bgpu.select_f32(0.62, 0.42, burning), 1.0, joint))
+        // A side is darkest at its foot, where it meets the next block.
+        open = bgpu.select_f32(bgpu.mix(0.42, 0.78, bgpu.smoothstep(0.0, 0.8, f.z)), 0.92, n.z > 0.5)
+        if !burning { open = open.max(0.85) }
+        n = n.add(bent.scale(0.85)).add(bgpu.v3(bgpu.fract(own_ * 13.0), bgpu.fract(own_ * 29.0), 0.5).sub(bgpu.v3s(0.5)).scale(0.30)).normalize()
+    } else {
+        let fibre = lumps(hit.mul(bgpu.v3(60.0, 60.0, 6.0)))
+        // Raw timber inside a blow-break is pale; burnt timber is near black.
+        c = bgpu.select3(bgpu.v3(0.52, 0.40, 0.26).scale(0.75 + 0.55 * fibre).scale(0.9 + 0.2 * own_), bgpu.v3(0.115, 0.078, 0.048).scale(0.45 + 1.1 * fibre).scale(0.9 + 0.2 * own_), burning)
+        open = bgpu.select_f32(0.8, 0.55, burning)
+        n = eye.mul(bgpu.v3(1.0, 1.0, 0.4)).add(bgpu.v3(fibre - 0.5, own_ - 0.5, 0.0).scale(1.4)).normalize()
+    }
+    if !burning {
+        // Inside a blow-break the new face is fresh stone or raw timber, never a dark hole.
+        let fresh = bgpu.select3(bgpu.v3(0.62, 0.50, 0.34), bgpu.v3(0.31, 0.29, 0.255), stone)
+        c = c.mix(fresh.scale(bgpu.select_f32(1.0, 0.70 + 0.6 * fine, stone)), bgpu.select_f32(0.40, 0.68, stone))
+        // The heart of a wall is rubble and old mortar, duller than its dressed walk.
+        if stone { c = c.scale(0.60) }
+    }
+    let a = bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at))
+    let sun_ = life.shader.over_ridge(0.10, numbers.hour) * bgpu.w(v.own)
+    if walled(v, numbers) && sun_ > 0.0 { sun_ *= sun_in(v, hit.add(n.scale(0.02)), mut pits, mut pits_many, numbers) }
+    // Within a gatehouse it is the rough heart of the wall behind the dressed face: in its shade, darker the deeper.
+    if !walled(v, numbers) && !fenced(v, numbers) {
+        let shade = (-deep / 0.16).exp()
+        c = c.scale(bgpu.select_f32(0.62 + 0.30 * shade, 0.30 + 0.26 * shade, burning))
+        // Where a stone went in it is fresh, and open to the day.
+        if !burning && pits_many > 0 && pitted(v, hit, mut pits, mut pits_many, numbers) < 0.10 { c = c.scale(1.75); open = open.max(0.95); sun_ *= 1.6 }
+        open *= bgpu.select_f32(0.80 + 0.20 * shade, 0.55 + 0.35 * shade, burning)
+        sun_ *= 0.55 * shade
+    }
+    let u = v
+    u.what = bgpu.u4(bgpu.ux(u.what), 0, bgpu.uz(u.what), bgpu.uw(u.what))
+    life.shader.shape.shone(u, c, c, n, open, sun_, a, numbers, door)
+}
+
+/// What breaks by blows is fresh where it broke: paler stone and raw timber in the same light, cracked but
+/// never black. Only what burns (a glowing break) chars dark along its edges and smoulders; its insides are dark.
+fn scarred(c: simd<f32, 4>, left: f32, v: life.shader.shape.Varying, inside: bool, numbers: life.LandNumbers, door: bgpu.Door) -> simd<f32, 4> {
+    let gone = ((bgpu.uw(v.what) >> 2) & 127).to_f32() / 100.0
+    let stone = in_blocks(bgpu.ux(v.what), numbers)
+    let hurt = bgpu.smoothstep(0.02, 0.45, gone)
+    let grime = lumps(v.world.scale(3.1))
+    let edge = 1.0 - bgpu.smoothstep(0.0, 0.16, left)
+    let burning = ((bgpu.uw(v.what) >> 25) & 1) != 0
+    let k: f32 = 1.0
+    if burning {
+        k = 1.0 - (bgpu.select_f32(0.66, 0.20, stone) * edge + 0.18 * grime) * hurt
+    } else if stone {
+        k = 1.0 + 0.25 * edge * hurt
+    } else {
+        k = 1.0 - (0.05 * edge + 0.10 * grime) * hurt
+    }
+    // Where wood has just split it is pale.
+    if !stone { k += 0.75 * hurt * (1.0 - bgpu.smoothstep(0.0, 0.05, left)) * (1.0 - 0.5 * grime) }
+    if inside { k *= bgpu.select_f32(bgpu.select_f32(0.85, 1.06, stone), bgpu.select_f32(0.42, 0.80, stone), burning) }
+    // Tiles do not split pale: beside a hole they lie loose, in its shade.
+    if roofed(v, numbers) && !burning {
+        return bgpu.rgb(c).scale(1.0 - 0.45 * hurt * (1.0 - bgpu.smoothstep(0.0, 0.035, left))).scale(1.0 - 0.16 * hurt * grime).to4(bgpu.w(c))
+    }
+    // Cracks run through what still stands, the more the nearer to where it broke.
+    let runs = (lumps(v.world.mul(bgpu.v3(3.4, 3.4, 2.1)).lift(11.0)) + 0.22 * lumps(v.world.scale(13.0)) - 0.61).abs()
+    if stone {
+        k *= 1.0 - bgpu.select_f32(0.38, 0.72, burning) * (1.0 - bgpu.smoothstep(0.006, 0.026, runs)) * bgpu.smoothstep(0.05, 0.20, gone) * (1.0 - bgpu.smoothstep(0.25, 0.70, left))
+    }
+    // The fire eats on in thin lines that creep, not over whole blocks.
+    let eats = lumps(v.world.scale(7.7).add(bgpu.v3(0.0, 0.0, -door.time * 0.16)))
+    let line = 1.0 - bgpu.smoothstep(0.0, 0.055, (eats - 0.5).abs())
+    let glows = bgpu.select_f32(1.0, 0.0, stone || ((bgpu.uw(v.what) >> 25) & 1) == 0) * bgpu.smoothstep(0.20, 0.50, gone) * edge * edge * line * bgpu.smoothstep(0.40, 0.62, grime) * (0.75 + 0.25 * (door.time * 5.0 + grime * 30.0).sin())
+    let rgb = bgpu.rgb(c).scale(k)
+    if !burning {
+        // Fresh stone and raw timber only at the broken edges, a hand wide, in their own texture and light:
+        // nowhere else is the face changed, and nothing of it falls to black.
+        let fresh = bgpu.select3(bgpu.v3(0.62, 0.50, 0.34), bgpu.v3(0.42, 0.40, 0.36), stone)
+        rgb = rgb.mix(fresh.scale(bgpu.w(c)), hurt * edge * 0.5)
+    }
+    rgb.add(bgpu.v3(1.0, 0.33, 0.06).scale(glows).scale(0.95).scale(bgpu.w(c))).to4(bgpu.w(c))
+}
+
+/// @fragment
+pub fn fs(
+    seen: life.shader.shape.Varying,
+    @bgpu.builtin(front_facing) front: bool,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(4) stuff: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    let pits: [simd<f32, 4>; 6] = [bgpu.v4s(0.0); 6]
+    let pits_many: i32 = 0
+    let v = seen
+    let dx = bgpu.dpdx(v.uv)
+    let dy = bgpu.dpdy(v.uv)
+    let wx = bgpu.dpdx3(v.world)
+    let wy = bgpu.dpdy3(v.world)
+    // Whoever stands behind it is seen through a round opening in it.
+    let left_ = bgpu.w(v.at)
+    let spots_ = (bgpu.y(numbers.more) + 0.5).to_i32()
+    for k in 0i32..8 {
+        if k >= spots_ || left_ <= 0.0 { break }
+        let who = numbers.spots[k.to_u64()]
+        if bgpu.z(v.position) >= life.shader.how_deep(bgpu.xy(who), bgpu.z(who), door) - 0.0004 { continue }
+        let d = (bgpu.xy(v.at) - life.shader.on_screen(bgpu.xy(who), door)) / door.zoom + bgpu.v2(0.0, bgpu.z(who) + 9.0)
+        // Round a crowd it is as wide as the crowd.
+        let more_ = (-bgpu.w(who)).max(0.0)
+        let out_ = bgpu.smoothstep(17.0 + more_, 34.0 + more_ * 1.25, bgpu.len2(d * bgpu.v2(1.0, 1.0 + 0.35 * bgpu.step(1.0, more_))))
+        // Before one it goes on to be made out; before a crowd it is gone but for a low stub, and that softly.
+        if more_ < 1.0 { left_ = left_.min(0.10 + 0.90 * out_); continue }
+        let stub = 1.0 - bgpu.smoothstep(0.12, 0.20, bgpu.z(v.at))
+        left_ = left_.min(1.0 - opened(bgpu.lane4(numbers.turns[(k / 4).to_u64()], (k % 4).to_u32()), door) * (1.0 - out_) * (1.0 - stub))
+    }
+    if left_ < 0.995 && sieve(bgpu.xy(v.position)) >= left_ { bgpu.cut() }
+    if (bgpu.uw(v.what) & 2) == 0 { return life.shader.shape.painted(v, dx, dy, wx, wy, numbers, stuff, round, door) }
+    finds_pits(v, mut pits, mut pits_many, numbers)
+    let left = lasts(v, v.world, 0.0, mut pits, mut pits_many, numbers)
+    // A wall is full: one never looks at its skin from within.
+    if !front && walled(v, numbers) { bgpu.cut() }
+    if left < 0.0 {
+        // Of cloth that hung there nothing is left, and it has no inside.
+        if !front || (bgpu.uy(v.what) & 2) != 0 { bgpu.cut() }
+        if housed(v) && grown(v, numbers) { if life.shader.is_crop(bgpu.uy(v.what)) { bgpu.cut() }; return twigs(v, numbers, door) }
+        if roofed(v, numbers) && sunk(v, v.world, numbers) <= 0.0 { return attic(v, numbers, door) }
+        let hit = within(v, mut pits, mut pits_many, numbers, door)
+        if bgpu.w(hit) <= 0.0 { bgpu.cut() }
+        return cored(v, bgpu.xyz(hit), bgpu.w(hit), mut pits, mut pits_many, numbers, stuff, round, door)
+    }
+    let hole = pierced(v, numbers)
+    if front && hole < 0.0 { return hollow(v, hole, numbers, door) }
+    if !front { v.n = bgpu.xyz(v.n).neg().to4(bgpu.w(v.n) * bgpu.select_f32(0.6, 0.85, in_blocks(bgpu.ux(v.what), numbers))) }
+    let skin = life.shader.shape.painted(v, dx, dy, wx, wy, numbers, stuff, round, door)
+    if pits_many > 0 && front {
+        // About a hole the skin is chipped pale and cracked.
+        let b = bruised(v.world, mut pits, mut pits_many)
+        let light_ = bgpu.rgb(skin).dot(bgpu.v3(0.3, 0.6, 0.1))
+        // Split boards are pale however dark they were tarred.
+        let raw = bgpu.select3(bgpu.v3(0.115, 0.080, 0.046), bgpu.v3s(0.0), in_blocks(bgpu.ux(v.what), numbers))
+        let pale = bgpu.rgb(skin).mix(bgpu.v3s(light_).mul(bgpu.v3(1.06, 1.0, 0.90)), 0.6).scale(1.5).max(raw)
+        skin = bgpu.rgb(skin).mix(pale, bgpu.px(b) * (0.35 + 0.65 * bgpu.smoothstep(0.35, 0.65, lumps(v.world.scale(23.0))))).scale(1.0 - 0.72 * bgpu.py(b)).to4(bgpu.w(skin))
+    }
+    scarred(skin, left, v, !front, numbers, door)
+}

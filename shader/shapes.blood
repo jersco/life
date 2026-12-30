@@ -1,0 +1,13 @@
+/// Shapes that are whole. Nothing of them is left out here, so the graphics chip need not paint what another hides.
+namespace life.shader.shapes
+
+/// @fragment
+pub fn fs(
+    v: life.shader.shape.Varying,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(4) stuff: bgpu.Tex2DArray,
+    @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    life.shader.shape.painted(v, bgpu.dpdx(v.uv), bgpu.dpdy(v.uv), bgpu.dpdx3(v.world), bgpu.dpdy3(v.world), numbers, stuff, round, door)
+}

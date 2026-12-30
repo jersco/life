@@ -1,0 +1,60 @@
+/// The soft shadow of a broken piece on the ground: small and dark under what lies there, wide and faint under what flies.
+namespace life.shader.chunks_shade
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// on the screen; on the plate, -1 to 1
+    @bgpu.location(0) pub at: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(1) @bgpu.interpolate(flat) pub dark: f32 = 0.0
+}
+
+/// @vertex
+pub fn vs(
+    s: life.shader.Chunk,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.HourNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let out = Varying {}
+    let half = bgpu.xyz(s.half).scale(bgpu.w(s.half))
+    let high = (bgpu.w(s.at) / 0.8660254).max(0.0)
+    let far = half.length()
+    if bgpu.w(s.half) <= 0.0 || far * door.zoom * door.scale < 1.2 || high > 60.0 || life.shader.beside(life.shader.on_screen(bgpu.xy(s.at), door) - bgpu.v2(0.0, bgpu.z(s.at) * door.zoom), far * 3.0 + high * 2.0, door) {
+        out.position = life.shader.nowhere()
+        return out
+    }
+    // As long as it is seen from above, and as wide as the rest of it.
+    let a = life.shader.turned_by_(s.turn, bgpu.v3(half.x, 0.0, 0.0)).xy()
+    let b = life.shader.turned_by_(s.turn, bgpu.v3(0.0, half.y, 0.0)).xy()
+    let c = life.shader.turned_by_(s.turn, bgpu.v3(0.0, 0.0, half.z)).xy()
+    let long = a
+    if bgpu.dot2(b, b) > bgpu.dot2(long, long) { long = b }
+    if bgpu.dot2(c, c) > bgpu.dot2(long, long) { long = c }
+    let way = long / bgpu.len2(long).max(0.0001)
+    let over = bgpu.v2(-bgpu.py(way), bgpu.px(way))
+    let soft = 0.9 * half.x.min(half.y.min(half.z)) + 0.4 + high * 0.22
+    let size = bgpu.v2(bgpu.dot2(a, way).abs().max(bgpu.dot2(b, way).abs().max(bgpu.dot2(c, way).abs())), bgpu.v3(bgpu.dot2(a, over), bgpu.dot2(b, over), bgpu.dot2(c, over)).length()) * 1.15 + soft
+    let corner = bgpu.v2(bgpu.select_f32(0.0, 1.0, i == 1 || i == 3 || i == 4), bgpu.select_f32(0.0, 1.0, i == 2 || i == 4 || i == 5)) * 2.0 - 1.0
+    let sun = life.shader.to_sun(numbers.hour)
+    let from_ = -sun.xy() / sun.z.max(0.45) * high * 1.5
+    let p = from_ + way * bgpu.px(corner) * bgpu.px(size) + over * bgpu.py(corner) * bgpu.py(size)
+    let flat_ = bgpu.xy(s.at) + life.shader.as_ground(bgpu.v3p(p, 0.0)).xy()
+    out.at = bgpu.v4p(life.shader.on_screen(flat_, door) - bgpu.v2(0.0, bgpu.z(s.at) * door.zoom), corner)
+    out.position = bgpu.door_place(door, bgpu.xy(out.at))
+    out.position = bgpu.with_z(out.position, (life.shader.how_deep(flat_, bgpu.z(s.at), door) - 1.5 / life.shader.how_far(door)).clamp(0.001, 0.999))
+    let spread = bgpu.px(size) * bgpu.py(size) / ((bgpu.px(size) - soft) * (bgpu.py(size) - soft)).max(0.0001)
+    // What the ground closes over leaves no shadow on it.
+    let above = bgpu.smoothstep(-1.0, 0.0, bgpu.w(s.at) / (half.x.min(half.y.min(half.z)) * 2.0).max(0.001))
+    out.dark = above * (0.86 - 0.26 * bgpu.w(numbers.hour.sky)) / spread.max(1.0).sqrt()
+    out
+}
+
+/// @fragment
+pub fn fs(v: Varying, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    let r = bgpu.dot2(bgpu.zw(v.at), bgpu.zw(v.at))
+    if r >= 1.0 { return bgpu.v4s(0.0) }
+    // Dark right up to what lies on it, and soft only beyond that.
+    let a = (1.0 - bgpu.smoothstep(0.42, 1.0, r.sqrt())) * v.dark
+    bgpu.v4(0.0, 0.0, 0.0, a) * bgpu.door_cover(door, bgpu.xy(v.at))
+}

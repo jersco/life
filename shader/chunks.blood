@@ -1,0 +1,186 @@
+/// Broken pieces that fly and lie about: a rough block for each record, made from the number of its corner. No two are alike,
+/// and none is a box: its corners are knocked in by its own chance, so that its sides are bent and each half of a side takes
+/// the light by itself. Solid, lit by the hour, and hidden by what is nearer.
+namespace life.shader.chunks
+
+fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// where on it, along its own axes, in points
+    @bgpu.location(0) pub on: bgpu.Vec3 = bgpu.v3s(0.0)
+    /// which way this part of it looks; of what it is
+    @bgpu.location(1) @bgpu.interpolate(flat) pub n: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(2) @bgpu.interpolate(flat) pub turn: simd<f32, 4> = bgpu.v4s(0.0)
+    /// as light; which one it is
+    @bgpu.location(3) @bgpu.interpolate(flat) pub tint: simd<f32, 4> = bgpu.v4s(0.0)
+    /// of its own axes, which one this side is across; whether it broke here
+    @bgpu.location(4) @bgpu.interpolate(flat) pub side: simd<f32, 4> = bgpu.v4s(0.0)
+    /// on the screen; how high over the ground
+    @bgpu.location(5) pub at: bgpu.Vec3 = bgpu.v3s(0.0)
+    @bgpu.location(6) @bgpu.interpolate(flat) pub lamp: bgpu.Vec3 = bgpu.v3s(0.0)
+    /// how far from each edge of this triangle
+    @bgpu.location(7) pub edge: bgpu.Vec3 = bgpu.v3s(0.0)
+}
+
+// Smooth noise, 0 to 1.
+
+/// One of its eight corners, `s` saying which: knocked in as its stuff breaks.
+fn corner(s: bgpu.Vec3, half: bgpu.Vec3, what: i32, own: i32) -> bgpu.Vec3 {
+    let k = (s.x + 1.0).to_i32() * 2 + (s.y + 1.0).to_i32() + (s.z + 1.0).to_i32() / 2
+    let r = bgpu.v3(life.shader.dice_at(own, k, 1), life.shader.dice_at(own, k, 2), life.shader.dice_at(own, k, 3))
+    // The corner that was broken off, and one more that lost less.
+    let lost = (life.shader.dice_at(own, 9, 4) * 7.99).to_i32()
+    let in_ = r.scale(0.22).lift(0.02)
+    let s_ = s
+    if what == 1 {
+        // Timber is sawn along and torn across, at one end more than at the other.
+        let torn = bgpu.select_f32(0.5, 2.6, s.x > 0.0) * half.y / half.x.max(0.001)
+        in_ = bgpu.v3((r.x * torn).min(0.7), 0.10 * r.y, 0.10 * r.z)
+    } else if what == 2 || what == 3 {
+        in_ = bgpu.v3s(0.12).add(r.scale(0.38))
+    } else if what == 4 {
+        // A splinter: it runs to a point.
+        in_ = bgpu.v3(r.x * 0.25, 0.1 + 0.2 * r.y, 0.1 + 0.2 * r.z).add(bgpu.select3(bgpu.v3s(0.0), bgpu.v3(0.0, 0.62, 0.62), s.x > 0.0))
+    } else {
+        // Stone breaks wedgelike: one end of it is narrower, and whole corners are off.
+        let thin = bgpu.v2(life.shader.dice_at(own, 9, 5), life.shader.dice_at(own, 9, 6)) * 0.26
+        if s.x > 0.0 { s_ = bgpu.v3(s.x, s.y * (1.0 - bgpu.px(thin)), s.z * (1.0 - bgpu.py(thin))) }
+        if k == lost {
+            in_ = in_.add(bgpu.v3(0.40, 0.34, 0.32).mul(bgpu.v3s(0.5).add(r.yzx().scale(0.6))))
+        } else if k == (lost + 5) % 8 {
+            in_ = in_.add(bgpu.v3(0.16, 0.34, 0.26))
+        }
+    }
+    s_.mul(half).mul(bgpu.v3s(1.0).sub(in_.min(bgpu.v3s(0.9))))
+}
+
+/// @vertex
+pub fn vs(
+    s: life.shader.Chunk,
+    @bgpu.builtin(vertex_index) i: u32,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> Varying {
+    let out = Varying {}
+    let far = bgpu.xyz(s.half).length()
+    let mid = life.shader.on_screen(bgpu.xy(s.at), door) - bgpu.v2(0.0, (bgpu.z(s.at) + bgpu.w(s.at)) * door.zoom)
+    if bgpu.w(s.half) <= 0.0 || far * door.zoom * door.scale < 0.4 || life.shader.beside(mid, far * 1.2, door) { out.position = life.shader.nowhere(); return out }
+    let what = (bgpu.px(s.what) + 0.5).to_i32()
+    let own = (bgpu.py(s.what) * 8191.0).to_i32()
+    let half = bgpu.xyz(s.half).scale(bgpu.w(s.half))
+    // Side by side, two triangles each: from which corner to which.
+    let k = i % 3
+    let tri = i / 3 % 2
+    let side = i / 6
+    let axis = side / 2
+    let way = bgpu.select_f32(1.0, -1.0, side % 2 == 1)
+    let p: [bgpu.Vec3; 3] = [bgpu.v3s(0.0); 3]
+    for j in 0u32..3 {
+        // 0 1 2 and 2 1 3, or the other way across the side: a side is bent along either of its two diagonals.
+        let c = bgpu.select_u32(j, 3 - j, tri == 1)
+        if life.shader.dice_at(own, side.to_i32(), 6) > 0.5 { c = c ^ 1 }
+        let a = (c & 1).to_f32() * 2.0 - 1.0
+        let b = (c >> 1).to_f32() * 2.0 - 1.0
+        let t = bgpu.v3(way, a, b)
+        if axis == 1 { t = bgpu.v3(a, way, b) }
+        if axis == 2 { t = bgpu.v3(a, b, way) }
+        p[j.to_u64()] = corner(t, half, what, own)
+    }
+    let n = p[1].sub(p[0]).cross(p[2].sub(p[0])).add(bgpu.v3(0.0, 0.0, 1e-9)).normalize()
+    if n.dot(p[0].add(p[1]).add(p[2])) < 0.0 { n = n.neg() }
+    let look = life.shader.turned_by_(s.turn, n)
+    // What looks away from the eye is hidden by the rest of it.
+    if look.dot(life.shader.to_eye(door)) <= 0.0 { out.position = life.shader.nowhere(); return out }
+    let here = bgpu.select3(bgpu.select3(p[2], p[1], k == 1), p[0], k == 0)
+    let g = life.shader.as_ground(life.shader.turned_by_(s.turn, here))
+    let flat_ = bgpu.xy(s.at) + g.xy()
+    let lift = bgpu.z(s.at) + bgpu.w(s.at) + g.z
+    let at = life.shader.on_screen(flat_, door) - bgpu.v2(0.0, lift * door.zoom)
+    out.position = bgpu.door_place(door, at)
+    out.position = bgpu.with_z(out.position, life.shader.how_deep(flat_, lift, door))
+    out.at = bgpu.v3p(at, (bgpu.w(s.at) + g.z).max(0.0))
+    out.on = here
+    out.n = look.to4(what.to_f32())
+    out.turn = s.turn
+    out.tint = life.shader.lit(bgpu.rgb(s.tint)).to4(bgpu.py(s.what))
+    // The end of a beam, or a side of a stone that broke just now, is paler than what the weather had.
+    let fresh: f32 = 0.0
+    if what == 1 { fresh = bgpu.select_f32(0.0, 1.0, axis == 0) }
+    if what == 0 { fresh = bgpu.step(0.62, life.shader.dice_at(own, (side * 2 + tri).to_i32(), 5)) }
+    out.side = bgpu.v4(bgpu.select_f32(0.0, 1.0, axis == 0), bgpu.select_f32(0.0, 1.0, axis == 1), bgpu.select_f32(0.0, 1.0, axis == 2), fresh)
+    // How far each corner is from the edge across from it, in points.
+    let area = p[1].sub(p[0]).cross(p[2].sub(p[0])).length()
+    out.edge = bgpu.v3s(0.0)
+    if k == 0 { out.edge.x = area / p[1].distance(p[2]).max(0.001) }
+    if k == 1 { out.edge.y = area / p[2].distance(p[0]).max(0.001) }
+    if k == 2 { out.edge.z = area / p[0].distance(p[1]).max(0.001) }
+    out.lamp = bgpu.v3s(0.0)
+    if bgpu.w(numbers.sheet) > 0.5 {
+        out.lamp = life.shader.lamps_at_corner(bgpu.xy(s.at), bgpu.w(s.at).max(0.0), look, numbers.hour, numbers.lit, lamps_now(numbers), door)
+    }
+    out
+}
+
+/// @fragment
+pub fn fs(v: Varying, @bgpu.group(0) @bgpu.binding(3) numbers: life.LandNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> simd<f32, 4> {
+    let cover = bgpu.door_cover(door, v.at.xy())
+    let what = (bgpu.w(v.n) + 0.5).to_i32()
+    let px = door.zoom * door.scale // pixels to a point: finer than those nothing is worked out
+    let fine = bgpu.smoothstep(1.5, 4.0, px)
+    let own = bgpu.w(v.tint) * 91.7
+    let c = bgpu.rgb(v.tint)
+    let n = bgpu.xyz(v.n)
+    let shine: f32 = 0.0
+    let on = v.on.add(bgpu.v3(own, own * 0.7, own * 1.3))
+    if what == 1 {
+        // The grain runs along it; across the torn end there are only splinters.
+        let along = life.shader.grain(bgpu.v3(on.x * 0.16, on.y * 2.4, on.z * 2.4))
+        let fibre = life.shader.grain(bgpu.v3(on.x * 0.5, on.y * 6.0, on.z * 6.0))
+        let across = bgpu.w(v.side)
+        c = c.scale(bgpu.mix(0.55 + 0.62 * along + 0.28 * (fibre - 0.5) * fine, 1.35 + 0.8 * (fibre - 0.45), across))
+        c = c.mix(c.mul(bgpu.v3(1.10, 1.0, 0.82)), across)
+        n = n.add(life.shader.turned_by_(v.turn, bgpu.v3(0.0, along - 0.5, fibre - 0.5)).scale(0.55).scale(fine)).normalize()
+    } else if what == 4 {
+        let vein = life.shader.grain(on.scale(0.9))
+        let rim = (1.0 - n.dot(life.shader.to_eye(door)).max(0.0)).pow(2.0)
+        c = c.scale(0.55 + 0.6 * vein + 0.9 * rim)
+        shine = 1.0
+    } else {
+        let broad = life.shader.grain(on.scale(0.42))
+        let mid = life.shader.grain(on.scale(1.15))
+        let small = bgpu.mix(0.5, life.shader.grain(on.scale(3.1)), fine)
+        let rough = broad * 0.42 + mid * 0.36 + small * 0.22
+        let hewn = bgpu.v3(mid - 0.5, life.shader.grain(on.yzx().scale(1.15).lift(31.0)) - 0.5, small - 0.5)
+        n = n.add(life.shader.turned_by_(v.turn, hewn).scale(bgpu.mix(0.35, 0.85, fine))).normalize()
+        if what == 0 {
+            // Lichen and soot on the old sides, the grey of the quarry where it broke. In its pits it is dark.
+            c = c.mul(bgpu.v3(0.66, 0.66, 0.62).mix(bgpu.v3(1.16, 1.13, 1.08), bgpu.w(v.side)).scale(0.58 + 0.84 * rough))
+            c = c.scale(1.0 - 0.45 * bgpu.smoothstep(0.34, 0.20, mid) * fine)
+        } else if what == 2 {
+            c = c.scale(0.55 + 0.9 * rough)
+        } else {
+            c = c.scale(0.45 + 1.0 * broad)
+            shine = 0.55
+        }
+    }
+    // Edges are chipped, and catch the light.
+    let edge = v.edge.x.min(v.edge.y.min(v.edge.z))
+    if what == 0 { c = c.scale(1.0 + 0.34 * (1.0 - bgpu.smoothstep(0.0, 0.45, edge)) * fine * bgpu.step(0.35, life.shader.grain(on.scale(0.8)))) }
+    // Little of the sky reaches what lies close to the ground, and nothing its underside.
+    let open = (0.30 + 0.70 * bgpu.smoothstep(-0.7, 0.6, n.z)) * (0.66 + 0.34 * bgpu.smoothstep(0.0, 5.0, v.at.z))
+    let sun_dir = life.shader.to_sun(numbers.hour)
+    let sun_ = life.shader.over_ridge(0.0, numbers.hour)
+    let face = n.dot(sun_dir).max(0.0)
+    let light = c.mul(bgpu.rgb(numbers.hour.sun).scale(sun_).scale(face * 0.97 + 0.03).add(bgpu.rgb(numbers.hour.sky).scale(0.34 + 0.66 * (0.50 + 0.50 * n.z)).scale(open).scale(1.15)).add(bgpu.rgb(numbers.hour.ground).scale(0.35 + 0.65 * (1.0 - n.z)).scale(0.25 + 0.75 * open)))
+    light = light.add(c.mul(v.lamp).scale(0.40 + 0.60 * open))
+    if shine > 0.0 {
+        // Wet, or of ice: the sky and the sun lie on it.
+        let eye = life.shader.to_eye(door)
+        let glint = n.dot(eye.add(sun_dir).normalize()).max(0.0).pow(34.0)
+        let away = (1.0 - n.dot(eye).max(0.0)).pow(4.0)
+        light = light.add(bgpu.rgb(numbers.hour.sun).scale(sun_).scale(glint).scale(0.45).add(bgpu.rgb(numbers.hour.sky).scale(away * 0.5 + 0.05)).scale(shine))
+    }
+    life.shader.as_seen(light, numbers.hour).to4(1.0) * cover
+}
