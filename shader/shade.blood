@@ -1,4 +1,4 @@
-/// A square of the shadow that solid things throw on the ground. `scripts/shaders.mjs` of Vein puts its door prelude in
+/// A square of the shadow that solid things throw on the ground. `vein shaders` of Vein puts its door prelude in
 /// front and writes shaders.gen.blood.
 namespace life.shader.shade
 

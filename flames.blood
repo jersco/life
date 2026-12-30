@@ -51,5 +51,5 @@ pub fn fires<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, flames: Vec<life.Fla
 /// The chance that fire and smoke are torn by (made by `blood run --release life.draw.main -- drift`, shader/drift.blood).
 fn drift_block() -> ui.Texture { ui.Texture { source: "asset:life/drift.png", wide: 528u32, high: 264u32, across: 1u32, down: 1u32 } }
 
-/// What spells draw on the ground (scripts/signs.mjs, `sign_square`).
+/// What spells draw on the ground (draw/signs.blood, `sign_square`).
 fn signs() -> ui.Texture { ui.Texture { source: "asset:life/signs.webp", wide: 2048u32, high: 1024u32, across: 1u32, down: 1u32 } }

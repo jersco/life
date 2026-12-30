@@ -19,7 +19,7 @@ namespace life
 /// its tail at the other, a streak of `spread` of its own lengths behind it, seen as far as the red of its tint says; a
 /// `Comet` is something on fire at its place that comes from the other. Both are said anew for each picture, as a `Drop` is.
 ///
-/// Of spells (their signs are drawn by scripts/signs.mjs): a `Circle` is one of six that are drawn, which one its `spread` says (0
+/// Of spells (their signs are drawn by draw/signs.blood): a `Circle` is one of six that are drawn, which one its `spread` says (0
 /// an eye in a sun, 1 a flame, 2 a shield, 3 a skull, 4 a flake, 5 three bolts); `Wisps` are light that winds up about a
 /// place, as high as their `size`. A `Wraith` is a spirit half as high as its `size` that goes to its other place; an `Orb`
 /// is light drawn into a ball; a `Stroke` is lightning from its place to the other, `spread` bright; a `Mark` lies on the

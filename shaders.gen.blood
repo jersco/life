@@ -22,16 +22,16 @@
 // from shader/noise.blood cbe7233c19aee108
 // from shader/numbers.blood 229bc936a5f39b3b
 // from shader/records.blood b88df6e2e4cf0898
-// from shader/shade.blood 96a2fc605fba7302
+// from shader/shade.blood 594e5ec75065bc6f
 // from shader/shape.blood a42db077d5a4d69e
 // from shader/shapes.blood 4dc775c793289af4
 // from shader/shapes_cast.blood 3d4d1723532efe28
 // from shader/shapes_cut.blood 9dd8dce9abff9e10
-// from shader/solids.blood f1ec61281c920b8b
+// from shader/solids.blood eda67d562998e25a
 // from shader/spells.blood 2ba1ab18187e1c68
 // from shader/sprites.blood e24e8f7f2dde5b
 // from shader/stood.blood 2226ee56ced32046
-// from shader/surface.blood c287ab49cf35c95d
+// from shader/surface.blood 965acccf00bfc220
 // from shader/veil.blood f0ec1ce5663054f6
 namespace life
 
