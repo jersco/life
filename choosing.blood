@@ -1,0 +1,38 @@
+/// Choices told as tables: which foe a soldier goes for, which house a raider, which tree a woodcutter. Whoever chooses has a
+/// `Taste`; each thing there is to choose from is told as a `Choice`: how far it is, how many are at it already, and which of
+/// the chooser's own signs it shows. A table can be read, changed and printed by itself, and one for a wolf stands beside one
+/// for an archer.
+///
+///     const NEAR: u64 = 1u64
+///     const HURT: u64 = 2u64
+///     let wolf = life.Taste { each: 0.5, likes: [life.Like { is: HURT, adds: -3.0 }] }
+///     let pick = life.Pick {}
+///     for k in flock { pick.weighs(k, wolf.much(life.Choice { far: far_to(k), signs: signs_of(k) })) }
+namespace life
+
+/// One line of a taste: whatever shows all the signs `is` and none of `but` weighs so much more. The least is chosen, so what
+/// is wanted has a number below nothing.
+@derive(Copy)
+pub struct Like { pub is: u64, pub but: u64 = 0, pub adds: f32 }
+
+/// One thing that can be chosen. `rank` goes before all the rest: 0 is the first.
+@derive(Copy)
+pub struct Choice { pub far: f32, pub aside: f32 = 0.0, pub taken: u64 = 0, pub rank: u64 = 0, pub signs: u64 = 0 }
+
+/// By what somebody chooses: how much each step of the way counts, each step aside from their own place, and each who is at
+/// it already; and the likes.
+pub struct Taste { pub far: f32 = 1.0, pub aside: f32 = 0.0, pub each: f32 = 0.0, pub likes: Vec<life.Like> = [] }
+
+const RANK: f32 = 1000.0
+
+/// How much one weighs.
+pub fn Taste.much(t: life.Taste, it: life.Choice) -> f32 {
+    let much = it.far * t.far + it.aside * t.aside + it.taken.to_f32() * t.each + it.rank.to_f32() * RANK
+    for l in t.likes { if it.signs & l.is == l.is && it.signs & l.but == 0u64 { much += l.adds } }
+    much
+}
+
+/// The best so far of what is looked at one after another.
+@derive(Copy)
+pub struct Pick { pub who: Option<u64> = .None, pub much: f32 = 1.0e9 }
+pub fn Pick.weighs(mut p: life.Pick, who: u64, much: f32) { if much < p.much { p.who = .Some(who); p.much = much } }

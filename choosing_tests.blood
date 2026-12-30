@@ -1,0 +1,21 @@
+namespace life
+
+priv const HURT: u64 = 1u64
+priv const HORNED: u64 = 2u64
+
+test "the nearest is chosen, unless another is liked so much better" {
+    let wolf = life.Taste { each: 0.5, likes: [life.Like { is: HURT, but: HORNED, adds: -3.0 }] }
+    let pick = life.Pick {}
+    pick.weighs(1u64, wolf.much(life.Choice { far: 2.0 }))
+    pick.weighs(2u64, wolf.much(life.Choice { far: 4.0, signs: HURT }))
+    pick.weighs(3u64, wolf.much(life.Choice { far: 3.0, signs: HURT | HORNED }))
+    assert(pick.who == .Some(2u64))
+}
+test "who is at it already and what comes first by rank count" {
+    let t = life.Taste { each: 0.5 }
+    let pick = life.Pick {}
+    pick.weighs(1u64, t.much(life.Choice { far: 1.0, taken: 3u64 }))
+    pick.weighs(2u64, t.much(life.Choice { far: 2.0 }))
+    pick.weighs(3u64, t.much(life.Choice { far: 0.1, rank: 1u64 }))
+    assert(pick.who == .Some(2u64))
+}

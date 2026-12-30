@@ -456,6 +456,27 @@ if blocks.clear(x, y, ax, ay, body.wide) { … }                 // whether some
 A crowd's shader has these numbers: the six of the light; wide and high of the sheet, how dark it is, how many lamps; 40
 lamps (place, reach, strength); 24 bulks that hide them and 10 `vec4<f32>` that say which hide which lamp; 4 for lamps that are carried; 1 and 144 for which lamps reach which patch; how dark shadows are, how many spots, the place that is chosen; 8 spots (place, lift, 1 for a fire, less than 0 for how wide a crowd is), and after 4 more, when each spot began to open (`Spot.turns`).
 
+## Minds
+
+Whoever does something by himself, a soldier, a wolf, a gate, a villager, is made of the same few parts. None of them knows
+what it is used for; what makes a wolf a wolf stands in tables.
+
+1. **What he is at:** a machine told as lines, `life.Shift { from, on, to }`. `life.shifted(table, now, happens)` says what he is at then.
+2. **Whom or what he goes for:** a `life.Taste`. Each thing to choose from is a `life.Choice`: how far it is, how far aside, how many are at it
+   already, a rank that goes before all, and which of your own signs it shows. A `life.Like` says how much a sign is worth, and `life.Pick` keeps the best.
+3. **How he gets there:** `life.Block`s and their ways, `life.arrives`, `life.goes_past`, and the ways and ranks below.
+
+```blood
+const HURT: u64 = 1u64
+const HORNED: u64 = 2u64
+let wolf = life.Taste { each: 0.5, likes: [life.Like { is: HURT, but: HORNED, adds: -3.0 }] }   // rather a hurt one, by three steps
+let pick = life.Pick {}
+for k in 0..flock.len() { pick.weighs(k, wolf.much(life.Choice { far: far_to(k), taken: after(k), signs: signs_of(k) })) }
+if pick.who is .Some(k) { … }
+```
+
+A table is a value: print it, change it while the game runs, give another kind another one.
+
 ## Ways, ranks and turns
 
 What moves on a land is mostly one of a few things. They are small functions without a picture, which you may use anywhere:
