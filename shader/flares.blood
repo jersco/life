@@ -239,8 +239,9 @@ pub fn vs(
     let before = bgpu.select_f32(bgpu.select_f32(bgpu.select_f32(10.0, size * 0.9, kind == 1), size * 0.25, kind == 14 || kind == 23), 400.0, kind == 24)
     out.position = bgpu.with_z(out.position, (life.shader.how_deep(spot.xy(), spot.z, door) - before / life.shader.how_far(door)).clamp(0.001, 0.999))
     if kind == 2 || kind == 6 || kind == 11 || kind == 15 || kind == 22 {
-        // They lie on the ground: each of their corners is as deep as the ground is there.
-        out.position = bgpu.with_z(out.position, (life.shader.how_deep(spot.xy(), spot.z, door) - (bgpu.py(q) * reach + 1.5 + reach * 0.15) / life.shader.how_far(door)).clamp(0.001, 0.999))
+        // They lie on the ground: each of their corners is as deep as the ground is there. What is wet lies under whoever fell into it.
+        let over_it = bgpu.select_f32(1.5 + reach * 0.15, 0.6 + reach * 0.03, kind == 11)
+        out.position = bgpu.with_z(out.position, (life.shader.how_deep(spot.xy(), spot.z, door) - (bgpu.py(q) * reach + over_it) / life.shader.how_far(door)).clamp(0.001, 0.999))
     }
     if kind == 14 || kind == 16 || kind == 23 || kind == 8 || kind == 19 || kind == 3 || bgpu.x(how) == 4.0 {
         // Of what stands on the ground, what is under its foot on the screen is nearer than that.
@@ -423,7 +424,7 @@ pub fn fs(
     } else if kind == 7 {
         // Drops that a blow throws: they are what they are, and do not shine.
         let there: f32 = 0.0
-        for k in 0i32..14 {
+        for k in 0i32..18 {
             let own = bgpu.v2(k.to_f32() * 1.7, seed * 37.0 + 1.0)
             let speed = 0.45 + 0.95 * life.shader.dice(own)
             let aside = (life.shader.dice(own + 7.0) - 0.5) * 1.5
@@ -434,8 +435,8 @@ pub fn fs(
             let go = bgpu.normalize2(life.shader.before_eye(bgpu.v3p(way, rise - 4.2 * u), side_, slant).xy() + bgpu.v2(0.0001, 0.0))
             let d = p - s
             let long = bgpu.dot2(d, go)
-            let thick = bgpu.mix(0.055, 0.018, life.shader.dice(own + 5.0)) * (1.0 - 0.5 * t)
-            there = there.max(bgpu.smoothstep(1.0, 0.55, bgpu.len2(bgpu.v2(long / 2.2, bgpu.dot2(d, bgpu.v2(-bgpu.py(go), bgpu.px(go))))) / thick))
+            let thick = (0.011 + 0.032 * life.shader.dice(own + 5.0).pow(2.5)) * (1.0 - 0.4 * t)
+            there = there.max(bgpu.smoothstep(1.0, 0.55, bgpu.len2(bgpu.v2(long / 3.2, bgpu.dot2(d, bgpu.v2(-bgpu.py(go), bgpu.px(go))))) / thick))
         }
         let mist = (1.0 - bgpu.len2(p - life.shader.before_eye(bgpu.v3p(bgpu.xy(v.more), 0.0).scale(0.18), side_, slant).xy()) / 0.34).max(0.0).pow(1.5) * soft(p * 9.0 + seed) * (1.0 - t).pow(5.0)
         let on = (there * (1.0 - bgpu.smoothstep(0.75, 1.0, t))).max(mist * 1.1)
@@ -464,33 +465,41 @@ pub fn fs(
         let c = bgpu.v3(0.40, 0.30, 0.19).mix(bgpu.v3(0.66, 0.62, 0.54), feathers).mix(bgpu.v3(0.50, 0.52, 0.55), head_).scale(bgpu.mix(1.0, 0.40, night))
         return c.scale(on).add(bgpu.v3(0.74, 0.74, 0.72).scale(bgpu.mix(1.0, 0.45, night)).scale(streak).scale(1.0 - on)).to4((on + streak * 0.8).min(1.0)) * bgpu.door_cover(door, v.on)
     } else if kind == 11 {
-        // Wet on the ground: a rim torn by what it lies on, darker the deeper it is, and drops about it.
+        // Wet on the ground: it runs out in tongues between what grows there, soaks in where it is thin and shines where it is deep.
         let g = bgpu.v2(bgpu.px(p), -bgpu.py(p) / LOW)
         let along = bgpu.dot2(g, bgpu.xy(v.more))
         let aside = bgpu.dot2(g, bgpu.v2(-bgpu.y(v.more), bgpu.x(v.more)))
         let long = bgpu.z(v.more)
+        let wide = bgpu.w(v.more)
         // Thicker at its far end, as what is thrown comes to lie.
         let q = bgpu.v2(along / long, aside * (1.0 + (long - 1.0) * 0.35 * (1.0 - (along / long).clamp(-1.0, 1.0))))
-        let r = bgpu.len2(q)
-        let a = bgpu.py(q).atan2(bgpu.px(q))
-        let torn = soft(bgpu.v2(a.cos(), a.sin()) * 2.3 + seed * 19.0) * 0.42 + soft(g * 7.0 + seed * 7.0) * 0.22
-        let rim = (0.46 + torn * 0.62) * bgpu.w(v.more)
+        let own_ = seed * 19.0
+        let bent = q + bgpu.v2(soft(q * 2.6 + own_) - 0.5, soft(q * 2.6 + own_ + 31.0) - 0.5) * 0.62
+        let rough = soft(g * 9.0 + own_ + 5.0) * 0.30 + soft(g * 23.0 + own_) * 0.20
+        let r = bgpu.len2(bent) + rough * 0.42
         let fine = bgpu.fwidth(r).max(0.0001)
-        let on = 1.0 - bgpu.smoothstep(rim - fine - 0.10, rim + fine + 0.05, r)
-        let deep = ((rim - r) * 3.4).clamp(0.0, 1.0)
-        for k in 0i32..6 {
+        let rim = 0.74 * wide
+        let on = 1.0 - bgpu.smoothstep(rim - fine - 0.03, rim + fine + 0.03, r)
+        let thick = ((rim - r) * 2.6 + (soft(g * 4.0 + own_ + 11.0) - 0.5) * 0.5).clamp(0.0, 1.0)
+        // What sprang off it lies about it, drawn out the way it went.
+        for k in 0i32..9 {
             let own = bgpu.v2(k.to_f32() * 3.1, seed * 41.0)
             let turn = life.shader.dice(own) * 6.2831853
-            let away = (0.62 + 0.34 * life.shader.dice(own + 5.0)) * bgpu.w(v.more)
-            let s = bgpu.v2(turn.cos(), turn.sin()) * away
-            on = on.max(1.0 - bgpu.smoothstep(0.75, 1.0, bgpu.len2(q - s) / (0.035 + 0.055 * life.shader.dice(own + 9.0))))
+            let out = bgpu.v2(turn.cos(), turn.sin())
+            let d = q - out.scale((0.60 + 0.34 * life.shader.dice(own + 5.0)) * wide)
+            let small = 0.014 + 0.050 * life.shader.dice(own + 9.0).pow(2.5)
+            let e = bgpu.len2(bgpu.v2(bgpu.dot2(d, out) / 2.1, bgpu.dot2(d, bgpu.v2(-bgpu.py(out), bgpu.px(out))))) / small
+            on = on.max(1.0 - bgpu.smoothstep(0.70, 1.0 + fine / small, e))
         }
         on *= 1.0 - bgpu.smoothstep(0.80, 1.0, t)
         if on <= 0.004 { return bgpu.v4s(0.0) }
-        let shine = bgpu.smoothstep(0.62, 0.80, soft(g * 5.0 + seed * 3.0 + bgpu.v2(0.0, 3.0))) * deep * (1.0 - bgpu.smoothstep(0.15, 0.6, t))
-        let c = v.tint.scale(bgpu.mix(1.25, 0.55, deep)).add(bgpu.v3(0.10, 0.08, 0.08).scale(shine)).scale(bgpu.mix(1.0, 0.42, night))
+        // The sky lies on it in flecks as long as it is wet.
+        let wet_ = (1.0 - bgpu.smoothstep(0.15, 0.6, t)) * bgpu.smoothstep(0.10, 0.45, thick)
+        let flat = soft(bgpu.v2(bgpu.px(g) * 4.5, bgpu.py(g) * 11.0) + own_ + 3.0)
+        let shine = bgpu.smoothstep(0.72, 0.84, flat) * wet_
+        let c = v.tint.scale(bgpu.mix(1.18, 0.62, thick)).add(bgpu.v3(0.17, 0.125, 0.12).scale(shine)).scale(bgpu.mix(1.0, 0.42, night))
         // What fire has blackened the ground shows through.
-        let much_ = on * bgpu.mix(0.62, 0.90, deep) * bgpu.select_f32(1.0, 0.62, v.tint.x.max(v.tint.y.max(v.tint.z)) < 0.04)
+        let much_ = on * bgpu.mix(0.70, 0.92, thick) * bgpu.select_f32(1.0, 0.62, v.tint.x.max(v.tint.y.max(v.tint.z)) < 0.04)
         return c.scale(much_).to4(much_) * bgpu.door_cover(door, v.on)
     } else if kind == 12 {
         let c = life.shader.through_puff(p, t, seed, bgpu.w(v.more), first, side_, slant, life.shader.as_light(v.tint), bgpu.xyz(v.more), numbers.hour, drift_block, edge)
