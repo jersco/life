@@ -12,6 +12,8 @@ pub enum Ask {
     Stand(str)
     /// What was made of it goes into the game.
     Keep(str)
+    /// A text the window has written, such as a map: it is kept under this name (`life.studio.desk.Texts`).
+    Text { name: str, words: str }
 }
 
 @derive(std.Json)

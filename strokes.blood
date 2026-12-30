@@ -1,0 +1,29 @@
+/// A line drawn by hand, as whatever is made of it wants it: few points, and none that says nothing.
+namespace life
+
+/// The same line with only those points left without which it would lie further than `off` from where it was drawn. Its ends stay.
+pub fn thinned(line: Vec<(f32, f32)>, off: f32) -> Vec<(f32, f32)> {
+    if line.len() < 3u64 { return line.clone() }
+    let keep: Vec<bool> = Vec.filled<bool>(line.len(), false)
+    keep[0u64] = true
+    keep[line.len() - 1u64] = true
+    let open: Vec<(u64, u64)> = [(0u64, line.len() - 1u64)]
+    while (try open.pop()).ok() is .Some((a, b)) {
+        let (worst, at) = (off, 0u64)
+        for i in a + 1u64..b {
+            let d = off_piece(line[i], line[a], line[b])
+            if d > worst { worst = d; at = i }
+        }
+        if at > 0u64 { keep[at] = true; open.push((a, at)); open.push((at, b)) }
+    }
+    [line[i] for i in 0..line.len() if keep[i]]
+}
+
+/// How far `p` is from the piece between `a` and `b`.
+priv fn off_piece(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let long = dx * dx + dy * dy
+    let t: f32 = if long > 0.0 { std.num.clamp<f32>(((p.0 - a.0) * dx + (p.1 - a.1) * dy) / long, 0.0, 1.0) } else { 0.0 }
+    let (x, y) = (a.0 + dx * t - p.0, a.1 + dy * t - p.1)
+    std.f32.sqrt(x * x + y * y)
+}

@@ -1,0 +1,44 @@
+/// Texts that a studio's window writes and the game reads, such as its maps: each a file of its own in one folder, and all of them
+/// together a table in Blood, for a game has no files beside it. The table is written anew whenever one is kept.
+namespace life.studio.desk
+
+pub struct Texts {
+    /// The folder they are in, and how their names end, such as "maps" and ".land".
+    pub folder: str
+    pub ending: str
+    /// The file of the table, the namespace it is in, and what the function is called that gives name and text of each.
+    pub table: str
+    pub space: str
+    pub called: str
+}
+
+/// A name that can be a file's: small letters, digits and hyphens.
+priv fn file_safe(name: str) -> str {
+    let out = ""
+    for c in std.bytes.of_str(std.text.lower(std.text.trim(name))) {
+        if c >= 97u8 && c <= 122u8 || c >= 48u8 && c <= 57u8 { out.push(std.text.from_utf8_lossy([c])) } else if out != "" && !out.ends_with("-") { out.push("-") }
+    }
+    if out.ends_with("-") { out[0u64..out.len() - 1u64].clone() } else { out }
+}
+
+/// Keeps `words` under `name`, and says where.
+pub fn Texts.keeps(t: Texts, root: str, name: str, words: str) -> str needs { std.sys.Fs } {
+    let safe = file_safe(name)
+    if safe == "" { return "Give it a name first" }
+    let _ = (try std.sys.Fs.make_dir_all("$root/${t.folder}")).ok()
+    let path = "${t.folder}/$safe${t.ending}"
+    if (try std.sys.Fs.write("$root/$path", std.bytes.of_str(words))).ok() is .None { return "Not written: $path" }
+    t.bakes(root)
+    "In $path"
+}
+
+/// Writes the table from the files as they are.
+pub fn Texts.bakes(t: Texts, root: str) needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for f in std.sys.Fs.list("$root/${t.folder}") ?? [] { if f.name.ends_with(t.ending) { names.push(f.name[0u64..f.name.len() - t.ending.len()].clone()) } }
+    names.sort()
+    let out = "/// Written by the studio's desk from ${t.folder}/: change those, not this.\nnamespace ${t.space}\n\npub fn ${t.called}() -> Vec<(str, str)> {\n    [\n"
+    for n in names { out.push("        (${std.json.encode(n)}, ${std.text.replace(std.json.encode(std.sys.Fs.read_text("$root/${t.folder}/$n${t.ending}") ?? ""), "$", "\\$")})\n") }
+    out.push("    ]\n}\n")
+    std.sys.Fs.write("$root/${t.table}", std.bytes.of_str(out)) ?? ()
+}

@@ -9,6 +9,8 @@ pub struct Desk {
     /// Folders whose source has numbers to try.
     pub numbers: Vec<str> = []
     pub maker: Option<Maker> = .None
+    /// Where texts of the window's go.
+    pub texts: Option<Texts> = .None
     /// The desk program the MCP server builds afresh for each call, by its entry name, such as "realm.studio.desk.main".
     pub program: str = ""
 }
@@ -37,6 +39,7 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
                 }
                 .Stand(name) => { stand = .Some((id, name.clone())); made = 0u64; continue }
                 .Keep(name) => if d.maker is .Some(m) { life.studio.Answer { note: m.keeps(d.root, name) } } else { continue }
+                .Text { name, words } => if d.texts is .Some(t) { life.studio.Answer { note: t.keeps(d.root, name, words) } } else { continue }
             }
             door.say(mut poll, id, std.json.encode(answer))
         }
