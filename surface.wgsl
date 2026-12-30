@@ -18,6 +18,7 @@ struct Corner {
 #include "lamps.part.wgsl"
 #include "numbers.part.wgsl"
 #include "earth.part.wgsl"
+#include "fog.part.wgsl"
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -32,6 +33,7 @@ struct Varying {
     @location(8) lamp: vec3<f32>,
     @location(9) high: f32,  // how far it is lifted
     @location(10) wide: vec3<f32>,  // what changes slowly over the land: lusher or paler, lighter or darker, which stone
+    @location(11) fog: vec3<f32>,  // what lamps give the fog there
 }
 
 // Water: the bed shows through where it is shallow and is lost where it is deep, red first; the sky lies on its waves, the
@@ -124,6 +126,7 @@ fn vs(piece: Piece, shape: Corner) -> Varying {
     let q = world * vec2<f32>(1.0, 2.0);
     out.wide = vec3<f32>(grain_of_corner(R1 * q * 0.0052) - 0.5, grain_of_corner(R1 * q * 0.011) - 0.5, grain_of_corner(q * 0.00095 + vec2<f32>(3.7, 1.3)));
     out.lamp = vec3<f32>(0.0);
+    out.fog = slope_light(flat_, lift);
     if (numbers.art.w > 0.5) {
         out.lamp = lamps_at_corner(flat_, 0.0, vec3<f32>(0.0, 0.0, 1.0));
     }
@@ -285,5 +288,6 @@ fn fs(v: Varying) -> @location(0) vec4<f32> {
     let turned2 = turned * turned;
     light += numbers.hour.sky.rgb * (turned2 * turned2) * 0.55 * smoothstep(3.5, 7.0, high) * open;
     if (snow > 0.0 && px > 0.8) { light += numbers.hour.sun.rgb * sun_ * snow * grit(q, qx, qy).b * 0.8 * face; }
-    return vec4<f32>(as_seen(light), 1.0) * a * v.tint.a * door_cover(v.at);
+    let flat_ = v.world - vec2<f32>(v.high * 0.40, -v.high * 0.29);
+    return vec4<f32>(up_the_slope(as_seen(light), flat_, v.high, v.fog), 1.0) * a * v.tint.a * door_cover(v.at);
 }

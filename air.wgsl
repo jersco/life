@@ -1,5 +1,5 @@
 // The air of a land under `Sky.mood`: fog that lies knee-high on the ground and is lit by the lamps in it, the bloom about
-// each lamp, shafts of pale light with the bright place where they end, and the dark at the edge of the picture. Each is a
+// each lamp, and shafts of pale light with the bright place where they end. Each is a
 // plate; fog is many of them, so that lamps are asked at their corners alone.
 #include "records.part.wgsl"
 
@@ -10,14 +10,11 @@
 #include "light.part.wgsl"
 fn lamps_now() -> vec2<f32> { return numbers.sheet.zw; }
 #include "lamps.part.wgsl"
+#include "fog.part.wgsl"
 
-const FOG_COLD: vec3<f32> = vec3<f32>(0.026, 0.054, 0.058); // what the night gives it
-const FOG_LAMP: f32 = 0.10; // how much of the lamps' light it holds
-const FOG_MOST: f32 = 0.74; // how much it hides where it is thickest
 const BLOOM: f32 = 0.20; // how bright the air about a flame is
 const LAMP_NARROW: f32 = 0.16; // how small its hot middle is
 const SHAFT: vec3<f32> = vec3<f32>(0.060, 0.092, 0.100);
-const EDGE_DARK: f32 = 0.58; // how dark the corners are
 
 struct Varying {
     @builtin(position) position: vec4<f32>,
@@ -53,8 +50,6 @@ fn vs(plate: Plate, @builtin(vertex_index) i: u32) -> Varying {
         out.world = under_screen(on + vec2<f32>(0.0, plate.at.z * door.zoom));
         out.light = lamplight(out.world);
         deep = how_deep(out.world, plate.at.z);
-    } else if (kind == 4) {
-        on = door.box_rect.xy + corner * door.box_rect.zw;
     } else {
         // The bloom goes with its lamp.
         var at = plate.at.xy;
@@ -78,27 +73,16 @@ fn vs(plate: Plate, @builtin(vertex_index) i: u32) -> Varying {
     return out;
 }
 
-fn some(p: vec2<f32>) -> f32 { return textureSampleLevel(chance, door_round, p / 256.0, 0, 0.0).r; }
+fn some(p: vec2<f32>) -> f32 { return textureSampleLevel(chance, door_round, p / 512.0, 1, 0.0).a; }
 
 @fragment
 fn fs(v: Varying) -> @location(0) vec4<f32> {
     let cover = door_cover(v.on) * numbers.hour.mood.x;
     let night = lamps_lit();
     if (v.what.x < 0.5) {
-        // It drifts in two sizes that slide over each other.
-        let q = v.world * vec2<f32>(1.0, 2.0);
-        let drift = door.time * vec2<f32>(0.10, -0.045);
-        let thick = some(q * 0.021 + drift) * 0.62 + some(q.yx * 0.052 - drift * 1.7) * 0.38;
-        // A lamp eats it about itself, and lights what is left.
-        let lit = dot(v.light, vec3<f32>(0.4, 0.5, 0.1));
-        let a = smoothstep(0.34, 0.74, thick) / (1.0 + 1.6 * lit) * numbers.hour.mood.z * v.what.y * FOG_MOST * cover;
-        let light = FOG_COLD * mix(1.0, 0.75, night) + numbers.hour.sky.rgb * 0.45 + numbers.hour.sun.rgb * 0.06 + v.light * vec3<f32>(1.0, 1.35, 2.2) * FOG_LAMP;
-        return vec4<f32>(as_seen(light) * a, a);
-    }
-    if (v.what.x > 3.5) {
-        let far = length(v.at * vec2<f32>(0.92, 0.86));
-        let a = smoothstep(0.42, 1.22, far) * EDGE_DARK * cover;
-        return vec4<f32>(vec3<f32>(0.004, 0.010, 0.013) * a, a);
+        let fog = fog_at(v.world, v.light);
+        let a = fog.a * v.what.y * door_cover(v.on);
+        return vec4<f32>(fog.rgb * a, a);
     }
     if (v.what.x < 1.5) {
         let d = dot(v.at, v.at);

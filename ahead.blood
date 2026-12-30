@@ -44,7 +44,7 @@ fn ahead(ground: life.Mesh, sheet: life.Sheet, packed: life.Packed, models: Vec<
         out.push(ui.Draw { corners: 36u32, ..life.unseen(life.chunks_shader(), [], numbers, false, false) })
         out.push(life.unseen(life.chunks_shade_shader(), [], numbers, true, false, true))
     }
-    if show.light.mood[0u64] > 0.0 { out.push(life.unseen(life.air_shader(), [life.grain()], numbers, true, false, true)) }
+    if show.light.mood[0u64] > 0.0 { out.push(life.unseen(life.air_shader(), [life.soil()], numbers, true, false, true)) }
     // Many crowds share one shader.
     let known: Vec<(u64, bool, u64)> = []
     out.retain { d => first_of(mut known, d) }

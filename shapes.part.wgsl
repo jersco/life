@@ -291,7 +291,8 @@ fn painted(v: Varying, dx: vec2<f32>, dy: vec2<f32>, wx: vec3<f32>, wy: vec3<f32
         n = normalize(m + n * 1e-9);
     }
     let open = clamp(v.n.w, 0.0, 1.0);
-    if ((v.what.y & 5u) == 0u) { own = snowed(own, n.z, open, select(c.a, min(raw.g * 9.0, 1.0), leaf)); }
+    // Snow bridges the joints of what is laid: only their shade is left in it.
+    if ((v.what.y & 5u) == 0u) { own = snowed(own, n.z, open, select(0.42 + 0.24 * c.a, min(raw.g * 9.0, 1.0), leaf)); }
     return shone(v, own, raw, n, open, over_ridge(v.dark.x) * v.own.a, a);
 }
 

@@ -501,7 +501,7 @@ A `life.Mesh` whose pieces you number yourself is painted in the order of their 
 ## A mood
 
 `Sky.mood` turns the light of an hour into that of a dark tale: every lamp stands somewhere, so that stones and walls are lit from its
-side and glint where they are wet, houses (`Lamps.bulks`) throw shadows, fog lies on the ground and glows about the lamps,
+side and glint where they are wet, houses (`Lamps.bulks`) throw shadows, fog lies in the hollows, thins out up the slopes and glows about the lamps,
 shafts (`Show.shafts`) come down, and the picture runs from teal darks to orange lights. `Paint.gleams` says what gleams, and
 the alpha of a texture how high each place of it is. The first eight lamps may be carried (`Lamp.goes_x`), and their light goes along; one that is `thrown` flares up where it lands.
 Its last number is 1 for lamps in every pixel and 0 for a weaker machine, where the corners of the ground ask them.
