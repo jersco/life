@@ -42,8 +42,11 @@ struct LandNumbers {
     /// Whom nothing may hide: where they stand, their lift, and 1 for a fire that clears its place, or less than 0 how wide a
     /// crowd is.
     spots: [simd<f32, 4>; 8]
-    /// From how far the one tree of a far wood grows and darkens and the small things beside it go: 0 for never. Three are spare.
+    /// From how far the one tree of a far wood grows and darkens and the small things beside it go: 0 for never. Then how many
+    /// `dents` there are. Two are spare.
     grows: simd<f32, 4>
+    /// What was knocked out of whatever breaks (`life.Dent`): where, how high up in tiles, and how wide.
+    dents: [simd<f32, 4>; 16]
     /// For each of `spots`, when it began to open, or less than 0 to close.
     turns: [simd<f32, 4>; 2]
     /// Which stuffs of shapes break in blocks, a bit for each, 24 to a number.

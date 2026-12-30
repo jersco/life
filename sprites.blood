@@ -428,6 +428,18 @@ pub fn sprites<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, sheet: life.Sheet,
 @derive(Copy)
 pub struct Spot { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub cleared: bool = false, pub wide: f32 = 0.0, pub turns: f32 = 0.0 }
 
+/// Something was knocked out of what stands at `x`, `y`: `high` up from its foot, and so `wide` from the middle to the rim, both
+/// in tiles. A shape there that breaks (`Answer.Breaks`) has a hole of whole blocks there, on top of what else is gone of it.
+@derive(Copy)
+pub struct Dent { pub x: f32, pub y: f32, pub high: f32, pub wide: f32 }
+
+/// The first of `dents` go into a land's numbers, as many as there is room for.
+fn dented(mut n: life.LandNumbers, dents: Vec<life.Dent>) {
+    let many = std.num.min<u64>(dents.len(), 16u64)
+    for i in 0..many { let d = dents[i]; n.dents[i] = life.four(d.x, d.y, d.high, d.wide) }
+    n.grows = life.four(std.simd.f32x4.to_array(n.grows)[0u64], many.to_f32(), 0.0, 0.0)
+}
+
 /// As many as `sprites.wgsl` has room for.
 priv const SPOTS: u64 = 8u64
 
@@ -438,7 +450,7 @@ fn land_numbers(sheet: life.Sheet, light: life.Sky, lamps: life.Lamps, spots: Ve
     let (cx, cy) = chosen ?? (0.0f32, 0.0f32)
     let out = life.LandNumbers {
         hour: light.hour(), sheet: life.four(sheet.wide.to_f32(), sheet.high.to_f32(), lamps.night, lamps.many()), lit: lamps.lit()
-        more: life.four(shade, n.to_f32(), cx, cy), spots: [none; 8], grows: none, turns: [none; 2], blocks: none, worn: none
+        more: life.four(shade, n.to_f32(), cx, cy), spots: [none; 8], grows: none, dents: [none; 16], turns: [none; 2], blocks: none, worn: none
         liquid: life.Liquid { deep: life.four(0.10, 0.0, 0.01, 1.0), edge: life.four(0.75, 0.03, 0.03, 1.0), glow: life.four(0.42, 0.008, 0.007, 1.0), misc: life.four(0.565, 0.26, 0.26, 0.0), bits: none }
     }
     for i in 0..n {

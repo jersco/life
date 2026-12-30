@@ -422,6 +422,8 @@ pub struct Show {
     pub shafts: Vec<life.Shaft> = []
     /// Whom nothing that stands may hide.
     pub spots: Vec<life.Spot> = []
+    /// What was knocked out of the shapes that break.
+    pub dents: Vec<life.Dent> = []
     /// What burns there.
     pub flames: Vec<life.Flame> = []
     /// What is thrown and raised there: bolts, domes, circles, wisps.
@@ -499,6 +501,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let grain = show.light.is_there()
     let shine = show.shine ?? show.light.shine()
     let land = life.land_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
+    life.dented(mut land, show.dents)
     let numbers = life.told(land)
     let plain = life.told(life.land_numbers(sheet, show.light, show.lamps, [], 1.0))
     let k = std.num.max<f32>(camera.scale.x, 0.0001)

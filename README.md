@@ -348,6 +348,7 @@ along its edges.
 s.world.sprites[i].answers = .Breaks(0.3, 0.6, 2.0)
 s.world.sprites[i].begun = (now % 3600.0).to_f32()
 shapes.blocks = [3u32, 4u32]   // which of the stuffs are laid of stone: those break in blocks, the others splinter
+show.dents = [life.Dent { x, y, high: 0.6, wide: 0.34 }]   // a hole knocked out of whatever shape stands there, of whole blocks, chipped pale about it (16 at once)
 shapes.worn = 0.8              // what is built has stood in the weather: patches wider than a square of its stuff, damp at its foot
 ```
 

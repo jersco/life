@@ -209,12 +209,56 @@ fn sunk(v: Varying, at: vec3<f32>) -> f32 {
     return (floor(at.z / block.z) + 0.5) * block.z + 0.10 * (dice3(floor(at / block) + which) - 0.5) - level;
 }
 
+// What was knocked out of it near the place that is painted: where, seen from its own foot, and how wide, in tiles.
+var<private> pits: array<vec4<f32>, 6>;
+var<private> pits_many: i32 = 0;
+fn finds_pits(v: Varying) {
+    pits_many = 0;
+    let many = i32(numbers.grows.y + 0.5);
+    for (var k = 0; k < many; k++) {
+        let d = numbers.dents[k];
+        let off = (d.xy - v.foot) / numbers.sheet.y;
+        let at = vec3<f32>(v.world.xy + vec2<f32>(off.x + 2.0 * off.y, 2.0 * off.y - off.x), d.z);
+        if (pits_many < 6 && distance(at, v.world) < d.w + 1.3) { pits[pits_many] = vec4<f32>(at, d.w); pits_many++; }
+    }
+}
+// How far a place lies from the nearest of them; less than 0 in one. Whole blocks go, those at its rim here and there.
+fn pitted(v: Varying, at: vec3<f32>) -> f32 {
+    let block = grain_of(v);
+    let row = floor(at.z / block.z);
+    let slip = select(0.0, 0.5 * (row - 2.0 * floor(row * 0.5)), in_blocks(v.what.x));
+    let cell = vec3<f32>(floor(at.xy / block.xy + slip), row);
+    let mid = (cell + 0.5 - vec3<f32>(slip, slip, 0.0)) * block;
+    let own_ = 0.80 + 0.40 * dice3(cell + 7.3);
+    var out = 1.0;
+    for (var k = 0; k < pits_many; k++) { out = min(out, distance(mid, pits[k].xyz) - pits[k].w * own_); }
+    return out;
+}
+// How far the skin beside one is bruised, 0 to 1, and how far a crack runs there that goes out from it.
+fn bruised(at: vec3<f32>) -> vec2<f32> {
+    var out = vec2<f32>(0.0);
+    for (var k = 0; k < pits_many; k++) {
+        let off = at - pits[k].xyz;
+        let far = length(off) / pits[k].w;
+        let round_ = atan2(off.z, off.x - off.y) * 1.114 + 0.55 * (lumps(at * 11.0) - 0.5) + pits[k].x;
+        let ray = abs(fract(round_) - 0.5);
+        let long = 1.45 + 0.9 * dice3(vec3<f32>(floor(round_), 3.0, 5.0));
+        out = max(out, vec2<f32>(1.0 - smoothstep(0.95, 1.75, far), (1.0 - smoothstep(0.02, 0.055, ray * far)) * (1.0 - smoothstep(long - 0.3, long, far))));
+    }
+    return out;
+}
+fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
+    let left = holds(v, at, deep);
+    if (pits_many == 0) { return left; }
+    return min(left, pitted(v, at));
+}
+
 // How long a place of a breaking shape lasts: less than 0 when it is gone, and how far from what is gone else. It goes in
 // blocks, laid as masons lay them, or in splinters where it is of wood.
 //
 // It is no shell: what is `deep` inside it, in tiles, lasts longer than its skin, so that a hole is a pit in the masonry
 // and only from its top down does the open sky come through.
-fn lasts(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
+fn holds(v: Varying, at: vec3<f32>, deep: f32) -> f32 {
     let gone = f32((v.what.w >> 2u) & 127u) / 100.0;
     let which = f32((v.what.w >> 10u) & 255u);
     let high = f32((v.what.w >> 18u) & 63u) / 8.0;
@@ -262,7 +306,7 @@ fn within(v: Varying) -> vec4<f32> {
     let top = WALK * f32((v.what.w >> 18u) & 63u) / 8.0;
     let first = PACE_IN * (1.0 - fract(dot(v.world, along) / PACE_IN));
     // Behind the stake that is broken there is only air.
-    let paces = select(select(8, 2, fenced(v)), 34, wall);
+    let paces = select(select(select(8, 16, pits_many > 0), 2, fenced(v)), 34, wall);
     for (var k = 0; k < paces; k++) {
         let deep = first + f32(k) * PACE_IN;
         let at = v.world + along * deep;
@@ -308,7 +352,9 @@ fn roomed(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     // Broken by blows the timber is pale where it split and the room behind has the day in it; burnt it is black.
     let burnt = ((v.what.w >> 25u) & 1u) != 0u;
     let stuff_ = select(select(vec3<f32>(0.30, 0.225, 0.15), vec3<f32>(0.120, 0.082, 0.052), burnt), vec3<f32>(0.20, 0.19, 0.175), masonry);
-    let c = stuff_ * (0.45 + 1.1 * fibre) * (select(0.34, 0.10, burnt) + 0.62 * edge + 0.42 * rafter * exp(-deep / 0.30));
+    var c = stuff_ * (0.45 + 1.1 * fibre) * (select(0.34, 0.10, burnt) + 0.62 * edge + 0.42 * rafter * exp(-deep / 0.30));
+    // Where a stone went through the boards are split pale.
+    if (!burnt && pits_many > 0 && pitted(v, hit) < 0.10) { c = mix(c, vec3<f32>(0.25, 0.17, 0.095) * (0.25 + 1.2 * fibre), 0.8 * exp(-deep / 0.22)); }
     let n = normalize(to_eye() + vec3<f32>(fibre - 0.5, 0.5 - fibre, 0.3) * 0.8);
     var u = v;
     u.what.y = 0u;
@@ -377,6 +423,8 @@ fn cored(v: Varying, hit: vec3<f32>, deep: f32) -> vec4<f32> {
     if (!walled(v) && !fenced(v)) {
         let shade = exp(-deep / 0.16);
         c *= select(0.62 + 0.30 * shade, 0.30 + 0.26 * shade, burning);
+        // Where a stone went in it is fresh, and open to the day.
+        if (!burning && pits_many > 0 && pitted(v, hit) < 0.10) { c *= 1.75; open = max(open, 0.95); sun_ *= 1.6; }
         open *= select(0.80 + 0.20 * shade, 0.55 + 0.35 * shade, burning);
         sun_ *= 0.55 * shade;
     }
@@ -449,6 +497,7 @@ fn fs(seen: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     }
     if (left_ < 0.995 && sieve(v.position.xy) >= left_) { discard; }
     if ((v.what.w & 2u) == 0u) { return painted(v, dx, dy, wx, wy); }
+    finds_pits(v);
     let left = lasts(v, v.world, 0.0);
     // A wall is full: one never looks at its skin from within.
     if (!front && walled(v)) { discard; }
@@ -464,5 +513,15 @@ fn fs(seen: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let hole = pierced(v);
     if (front && hole < 0.0) { return hollow(v, hole); }
     if (!front) { v.n = vec4<f32>(-v.n.xyz, v.n.w * select(0.6, 0.85, in_blocks(v.what.x))); }
-    return scarred(painted(v, dx, dy, wx, wy), left, v, !front);
+    var skin = painted(v, dx, dy, wx, wy);
+    if (pits_many > 0 && front) {
+        // About a hole the skin is chipped pale and cracked.
+        let b = bruised(v.world);
+        let light_ = dot(skin.rgb, vec3<f32>(0.3, 0.6, 0.1));
+        // Split boards are pale however dark they were tarred.
+        let raw = select(vec3<f32>(0.115, 0.080, 0.046), vec3<f32>(0.0), in_blocks(v.what.x));
+        let pale = max(mix(skin.rgb, vec3<f32>(light_) * vec3<f32>(1.06, 1.0, 0.90), 0.6) * 1.5, raw);
+        skin = vec4<f32>(mix(skin.rgb, pale, b.x * (0.35 + 0.65 * smoothstep(0.35, 0.65, lumps(v.world * 23.0)))) * (1.0 - 0.72 * b.y), skin.a);
+    }
+    return scarred(skin, left, v, !front);
 }
