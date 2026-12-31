@@ -175,6 +175,23 @@ pub fn part<M>(mut v: ui.View<M>, e: vein.Env, key: str, name: str, end: str, op
     }
 }
 
+/// Which of a studio's two docks are open. A shut one leaves its room to the middle.
+@derive(Copy, Eq)
+pub struct Docks { pub left: bool = true, pub right: bool = true }
+/// How wide the middle is beside them.
+pub fn Docks.middle(d: Docks, all: f32) -> f32 {
+    std.num.max<f32>(all - (if d.left { SIDE + 1.0 } else { 0.0 }) - (if d.right { RIGHT + 1.0 } else { 0.0 }), 320.0)
+}
+
+/// Where there is nothing yet: what would be here, and what to do about it.
+pub fn empty<M>(mut v: ui.View<M>, e: vein.Env, mark: str, words: str, more: str) {
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0, pad: ui.Insets.all(24.0) }) { mut v =>
+        symbol(mut v, "mark", mark, 40.0, 28.0, ASH_LOW)
+        vein.span(mut v, e, "words", words, .Headline, .Primary)
+        v.col("more", ui.Box { w: .Fill, max_w: 340.0, align: .Center }) { mut v => vein.text(mut v, e, "t", more, .Footnote, .Secondary, 4u64) }
+    }
+}
+
 /// How wide the names of what is set in a dock are.
 priv const NAMES: f32 = 84.0
 /// One thing that is set or told: its name at the left, always as wide, and what it is beside it.

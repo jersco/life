@@ -106,7 +106,7 @@ pub fn ProjectsRoom.screen(r: ProjectsRoom, mut v: ui.View<ProjectsMsg>, e: vein
         upright(mut v, "line")
         let ground = v.style(ui.Style { bg: .Some(light(GROUND)), pad: ui.Insets.all(20.0) })
         v.scroll("one", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: ground }) { mut v =>
-            if r.chosen < r.all.len() { r.one(mut v, e, r.all[r.chosen]) } else { vein.text(mut v, e, "none", "The desk is not open, so nothing is known of the projects on this machine.", .Body, .Secondary) }
+            if r.chosen < r.all.len() { r.one(mut v, e, r.all[r.chosen]) } else { empty(mut v, e, "square.stack.3d.up", "No projects to show yet", "The studio's helper keeps moments of a game and finds the projects on this Mac. It is not running: open the studio with scripts/open-studio.sh, which starts both.") }
         }
     }
 }

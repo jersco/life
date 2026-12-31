@@ -10,11 +10,13 @@ const LOW: f32 = 1.30
 priv const LEAST: f32 = 0.5
 
 /// The whole of it. `facts` are what the game knows of the thing, a word and a value each; `stand` draws it in the middle of a
-/// ground of `WIDE` by `HIGH` points under the camera, turned as that says. `bare` is the stand alone, for a picture of it.
-pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Vec<Shown>, ui.Zoom| -> (), bare: bool = false) {
+/// ground of `WIDE` by `HIGH` points under the camera, turned as that says. `bare` is the stand alone, for a picture of it; `docks` says which
+/// of its two sides are open.
+pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Vec<Shown>, ui.Zoom| -> (), bare: bool = false, docks: Docks = Docks {}) {
+    let docks = if bare { Docks { left: false, right: false } } else { docks }
     v.row("room", ui.Box.fill()) { mut v =>
-        if !bare { r.shelves(mut v, e); upright(mut v, "left_line") }
-        let size = ui.Size { w: if bare { v.width() } else { std.num.max<f32>(v.width() - SIDE - RIGHT - 2.0, 320.0) }, h: v.height() }
+        if docks.left { r.shelves(mut v, e); upright(mut v, "left_line") }
+        let size = ui.Size { w: docks.middle(v.width()), h: v.height() }
         v.stack("middle", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             let was = v.open_room(ui.Size { h: size.h * LOW, ..size })
             v.stack("stand", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h * LOW) }) { mut v =>
@@ -28,7 +30,7 @@ pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
             v.close_room(was)
             if !bare { r.over_it(mut v, e, size) }
         }
-        if !bare { upright(mut v, "right_line"); r.known(mut v, e, facts) }
+        if docks.right { upright(mut v, "right_line"); r.known(mut v, e, facts) }
     }
 }
 
@@ -160,10 +162,16 @@ priv fn Room.over_it(r: Room, mut v: ui.View<Msg>, e: vein.Env, size: ui.Size) {
                 for (key, name) in [("was", "Before"), ("now", "After")] { v.col(key, ui.Box { w: .Fill, align: .Center }) { mut v => vein.span(mut v, e, "t", name, .Headline, .Primary) } }
             }
         }
-        if r.thing() is .Some(t) && (t.acts.len() > 0u64 || t.machine is .Some(_)) { r.time_row(mut v, e, t, std.num.min<f32>(size.w - 2.0 * OFF, 720.0)) }
+        if r.thing() is .Some(t) && r.moves(t) { r.time_row(mut v, e, t, std.num.min<f32>(size.w - 2.0 * OFF, 720.0)) }
     }
 }
 
+/// Whether what is on the stand has a time of its own: it does something, or comes to something.
+priv fn Room.moves(r: Room, t: Thing) -> bool {
+    if t.machine is .Some(_) { return r.at_what() is .Some(_) }
+    for a in t.acts { if a.secs > 0.0 { return true } }
+    false
+}
 priv fn t_acts(r: Room) -> Vec<Act> { if r.thing() is .Some(t) { t.acts.clone() } else { [] } }
 priv fn Room.is_open(r: Room, name: str) -> bool { !r.shut.contains(name) }
 
@@ -183,7 +191,7 @@ priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
                     }
                     if t.levels > 1u64 {
                         let names: Vec<str> = ["Auto"]
-                        for n in 0..t.levels { names.push(if n == 0u64 { "Near" } else if n + 1u64 == t.levels { "Far" } else { "$n" }) }
+                        for n in 0..t.levels { names.push(if n == 0u64 { "Near" } else if n + 1u64 == t.levels { "Far" } else if t.levels == 3u64 { "Middle" } else { "$n" }) }
                         property(mut v, e, "levels", "Detail") { mut v => vein.picker(mut v, e, "level", names, if r.shown.level is .Some(n) { n + 1u64 } else { 0u64 }, { i => .Level(if i == 0u64 { .None } else { .Some(i - 1u64) }) }, low_picker()) }
                     }
                     if r.lights.len() > 1u64 { property(mut v, e, "lights", "Light") { mut v => vein.picker(mut v, e, "light", r.lights, r.shown.light, { i => .Light(i) }, low_picker()) } }
@@ -208,7 +216,7 @@ priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
                     for i in 0..r.faults.len() { line_key(mut v, e, "fault$i", r.faults[i].says, "${hundredths(r.faults[i].at)} s", false, .To(r.faults[i].at), .Orange) }
                 }
             }
-            if t.machine is .Some(m) {
+            if t.machine is .Some(m) && r.at_what() is .Some(_) {
                 part(mut v, e, "ways", "What can happen", "", r.is_open("ways"), .Part("ways")) { mut v => r.walks(mut v, e, m); r.pictured(mut v, e, m) }
             }
             if t.acts.len() > 0u64 {
@@ -261,10 +269,11 @@ priv fn Room.time_row(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing, wide:
         tool(mut v, e, "pause", if r.paused { "Play" } else { "Pause" }, if r.paused { "play.fill" } else { "pause.fill" }, false, .Pause(!r.paused))
         tool(mut v, e, "on", "One picture on", "forward.frame.fill", false, .Step(1.0 / 30.0))
         v.col("bar", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v => vein.slider(mut v, e.disabled(round <= 0.0), "scrub", "Time", at, { x => .To(x) }, vein.Range { min: 0.0, max: std.num.max<f32>(round, 0.01) }) }
-        v.row("at", ui.Box { w: .Fixed(84.0), h: .Hug, justify: .End }) { mut v => vein.span(mut v, e, "t", "${hundredths(at)} / ${hundredths(round)}", .Footnote, .Secondary) }
+        // In a narrow window what is pressed goes before what is read, and the bar keeps enough room to be dragged.
+        if wide >= 440.0 { v.row("at", ui.Box { w: .Fixed(84.0), h: .Hug, justify: .End }) { mut v => vein.span(mut v, e, "t", "${hundredths(at)} / ${hundredths(round)}", .Footnote, .Secondary) } }
         parted(mut v, "a")
         let speeds: [(str, f32); 4] = [("1/10", 0.1), ("1/4", 0.25), ("1/2", 0.5), ("1", 1.0)]
-        for (name, to) in speeds { word_tool(mut v, e, "speed$name", name, r.speed == to, .Speed(to)) }
+        for (name, to) in speeds { if wide < 600.0 && (to == 0.1 || to == 0.5) { continue }; word_tool(mut v, e, "speed$name", name, r.speed == to, .Speed(to)) }
     }
 }
 
