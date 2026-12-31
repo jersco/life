@@ -1,0 +1,76 @@
+/// How people move, in numbers: what the joints of a leg do in a round of two steps, as it is measured in gait laboratories, and how
+/// far somebody's legs are from that. Whoever is made to walk by these does not have to be looked at a hundred times.
+namespace life.watch
+
+/// One leg through a round, from its heel's touching the ground to the next time: degrees by hundredths of the round. `hip` is how far
+/// the thigh is ahead of the upright, `knee` how far it is bent, `ankle` how far the toes are drawn up (beneath 0: stretched).
+pub struct Legs { pub hip: Vec<(f64, f64)>, pub knee: Vec<(f64, f64)>, pub ankle: Vec<(f64, f64)>, pub down: f64 }
+
+/// At an easy walk, about a height a second.
+pub fn walking_legs() -> Legs {
+    Legs { down: 0.61
+        hip: [(0.0f64, 22.0f64), (10.0, 17.0), (20.0, 8.0), (30.0, -3.0), (40.0, -12.0), (50.0, -18.0), (56.0, -16.0), (62.0, -8.0), (70.0, 8.0), (80.0, 21.0), (87.0, 25.0), (94.0, 24.0)]
+        knee: [(0.0f64, 5.0f64), (5.0, 11.0), (12.0, 18.0), (16.0, 18.0), (22.0, 14.0), (30.0, 8.0), (40.0, 5.0), (46.0, 7.0), (52.0, 14.0), (58.0, 30.0), (64.0, 47.0), (72.0, 60.0), (77.0, 57.0), (84.0, 37.0), (90.0, 16.0), (95.0, 4.0)]
+        ankle: [(0.0f64, 0.0f64), (6.0, -6.0), (12.0, -2.0), (20.0, 3.5), (30.0, 7.0), (42.0, 10.0), (49.0, 7.0), (55.0, -4.0), (62.0, -18.0), (66.0, -16.0), (72.0, -7.0), (80.0, 0.0), (87.0, 2.0), (94.0, 1.0)]
+    }
+}
+/// At a run, about two heights a second.
+pub fn running_legs() -> Legs {
+    Legs { down: 0.36
+        hip: [(0.0f64, 30.0f64), (12.0, 20.0), (25.0, 2.0), (36.0, -14.0), (43.0, -16.0), (52.0, -4.0), (64.0, 20.0), (76.0, 38.0), (86.0, 41.0), (94.0, 34.0)]
+        knee: [(0.0f64, 15.0f64), (8.0, 32.0), (15.0, 41.0), (25.0, 32.0), (36.0, 18.0), (42.0, 26.0), (52.0, 60.0), (64.0, 90.0), (72.0, 92.0), (82.0, 62.0), (92.0, 24.0), (96.0, 15.0)]
+        ankle: [(0.0f64, 5.0f64), (6.0, 8.0), (16.0, 24.0), (25.0, 10.0), (36.0, -18.0), (42.0, -20.0), (54.0, -8.0), (66.0, 0.0), (80.0, 5.0), (92.0, 5.0)]
+    }
+}
+
+/// What such a row says at `u` of a round, 0 to 1: smooth, no higher or lower than what it was told, and closed.
+pub fn round_at(row: [(f64, f64)], u: f64) -> f64 {
+    let n = row.len()
+    let x = (u - u.floor()) * 100.0
+    let k = n - 1u64
+    for i in 0..n { if row[i].0 > x { break } ; k = i }
+    if x < row[0u64].0 { k = n - 1u64 }
+    let at: fn(u64, u64) -> u64 = { i, all => i % all }
+    let (a, b) = (at(k + n - 1u64, n), at(k + 1u64, n))
+    let c = at(k + 2u64, n)
+    let (p0, p1, p2, p3) = (row[a], row[k], row[b], row[c])
+    let (h0, h1, h2) = (wide(p0.0, p1.0), wide(p1.0, p2.0), wide(p2.0, p3.0))
+    let (d0, d1, d2) = ((p1.1 - p0.1) / h0, (p2.1 - p1.1) / h1, (p3.1 - p2.1) / h2)
+    let t = wide(p1.0, x) % 100.0 / h1
+    let (m1, m2) = (slope(d0, d1, h0, h1) * h1, slope(d1, d2, h1, h2) * h1)
+    let (t2, t3) = (t * t, t * t * t)
+    (2.0 * t3 - 3.0 * t2 + 1.0) * p1.1 + (t3 - 2.0 * t2 + t) * m1 + (3.0 * t2 - 2.0 * t3) * p2.1 + (t3 - t2) * m2
+}
+priv fn wide(a: f64, b: f64) -> f64 { let d = b - a; if d < 0.0 { d + 100.0 } else { d } }
+priv fn slope(a: f64, b: f64, ha: f64, hb: f64) -> f64 { if a * b <= 0.0 { 0.0 } else { let (wa, wb) = (2.0 * hb + ha, hb + 2.0 * ha); (wa + wb) / (wa / a + wb / b) } }
+
+/// What the joints of a leg are at: hip, knee and ankle in degrees as `Legs` counts them. `long` is the thigh and as much the shin; the foot is
+/// pitched by `heel` radians, heel up.
+@derive(Copy)
+pub struct Bent { pub hip: f64, pub knee: f64, pub ankle: f64 }
+/// From where hip and ankle are: x ahead, y up. A leg that is asked for more than it has is straight.
+pub fn bent(hip_x: f64, hip_y: f64, ankle_x: f64, ankle_y: f64, heel: f64, long: f64) -> Bent {
+    let (dx, dy) = (ankle_x - hip_x, hip_y - ankle_y)
+    let far = std.num.min<f64>((dx * dx + dy * dy).sqrt(), 2.0 * long * 0.99999)
+    let half = (far / (2.0 * long)).acos()
+    let line = dx.atan2(dy)
+    let (thigh, shin) = (line + half, line - half)
+    Bent { hip: thigh * DEGREES, knee: 2.0 * half * DEGREES, ankle: (0.0 - heel - shin) * DEGREES }
+}
+priv const DEGREES: f64 = 57.29577951308232
+
+/// How far a leg at `u` of its round is from how people have it: the mean square of the three, in degrees; the foot counts half.
+pub fn Legs.off(l: Legs, u: f64, is: Bent) -> f64 {
+    let (h, k, a) = (is.hip - round_at(l.hip, u), is.knee - round_at(l.knee, u), is.ankle - round_at(l.ankle, u))
+    (h * h + k * k + 0.5 * a * a) / 2.5
+}
+
+test "a round is closed and goes through what it was told" {
+    let l = walking_legs()
+    assert (round_at(l.knee, 0.72) - 60.0).abs() < 0.001 && (round_at(l.knee, 0.0) - 5.0).abs() < 0.001 && (round_at(l.knee, 0.9999) - round_at(l.knee, 0.0)).abs() < 0.2
+    let straight = bent(0.0, 0.9, 0.0, 0.0, 0.0, 0.45)
+    assert straight.knee.abs() < 1.0 && straight.hip.abs() < 1.0
+    // Sitting: the thigh ahead, the shin down.
+    let sits = bent(0.0, 0.45, 0.45, 0.0, 0.0, 0.45)
+    assert (sits.hip - 90.0).abs() < 1.0 && (sits.knee - 90.0).abs() < 1.0 && sits.ankle.abs() < 1.0
+}

@@ -520,6 +520,15 @@ A movement can be judged by itself too, before anybody makes it in a game: `life
 a body are at `life.watch.moments(secs)` moments of it, and finds feet that slide or sink, limbs longer than they are, points that jump, and a
 round that does not close. In a model room, `room.faults` shows them beside the time, and pressing one shows the moment.
 
+**People who move like people.** `life.watch.walking_legs()` and `running_legs()` are what hip, knee and ankle do in a round, as gait
+laboratories measure it; `bent` says what the joints of your own leg are at, and `legs.off(u, bent)` how far that is from a human's, in
+degrees squared. `life.watch.Climb` betters any row of numbers by trying, so that a gait finds its own numbers instead of being guessed:
+
+```blood
+let c = life.watch.Climb.new([0.60, 0.43], [0.02, 0.02], { at => score(at) })   // where to begin, how far a try goes, what is better: less
+c.goes(20000, { at => score(at) })                                             // c.at, c.score
+```
+
 State machines that are told as tables (`life.Shift`) can be watched as well. `life.watch.Course` counts which way through its table everybody
 goes, finds the ways nobody ever goes, those that are in no table, and who twitches: goes over to something and is back at once, which the eye
 sees as a tremble and hardly ever finds.
@@ -560,6 +569,9 @@ many seconds and in what. `Shown.walked` has every step so far, so your own code
 With `acts` beside it, those are what brings it about, and `Shown.act` says which is chosen. What does not go by the clock alone, a body that
 physics lets fall, your code says itself once a frame: `room.tells("Lies dead")`. By words: `room.take("wall.5", "holed>falls")`, or
 `room.take("Guard", "arrow>stands>falls")`.
+
+One movement can be seen whole in one picture: by words, `?model=NAME:ACT:SIDE:MS:WHICH:LIGHT:8:120ms` puts eight moments of it beside each other.
+`Act.pace` says how many points a second somebody goes by the ground while doing so: the ground then passes under them, and a foot that slides is seen.
 
 `Shapes.listed` names all shapes a game has, `Shapes.only` shows them as one of their files has them, and `Shapes.given` puts one that was
 made just now beside the one in the files.

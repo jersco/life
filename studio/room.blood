@@ -36,6 +36,8 @@ pub struct Act {
     pub name: str
     /// How long one round of it takes, in seconds; 0 for what has no end.
     pub secs: f32 = 0.0
+    /// How fast it goes ahead meanwhile, in points of the ground a second: then the ground goes by under it, and whoever slides over it is found out.
+    pub pace: f32 = 0.0
 }
 
 /// Something that is on the stand: the thing that is looked at, or the whole of its shelf.
@@ -81,12 +83,23 @@ fn Room.stands(r: Room, camera: ui.Zoom, size: ui.Size) -> Vec<Shown> {
         return out
     }
     if r.together { return [ Shown { thing: p.thing, x: p.x, y: p.y, secs: one.secs, light: one.light } for p in r.rows().0 ] }
+    one.y += r.gone()
     let other = r.made is .Some(m) && m.other
     if !other || r.seen != .Both { return [Shown { changed: other && r.seen == .After, ..one }] }
     let (a, b) = life.Round.of(camera.turn.x).back(t.size * 0.55, 0.0)
     [Shown { x: one.x - a, y: one.y - b, ..one }, Shown { x: one.x + a, y: one.y + b, changed: true, ..one }]
 }
 
+/// How far who goes has come, toward whoever looks at its front. After a while it begins where it began, or it would come to the end of the ground.
+fn Room.gone(r: Room) -> f32 {
+    if r.together || r.strip is .Some(_) { return 0.0 }
+    let .Some(t) = r.thing() else { return 0.0 }
+    if r.shown.act >= t.acts.len() { return 0.0 }
+    let pace = t.acts[r.shown.act].pace
+    if pace <= 0.0 { return 0.0 }
+    let far = pace.to_f64() * 0.5 * r.shown.secs
+    (far % 500.0).to_f32()
+}
 /// One movement in one picture: the same thing `many` times, each `step` seconds further on than the one before it, in rows as one reads.
 @derive(Copy)
 pub struct Strip { pub many: u64 = 8, pub step: f32 = 0.04 }

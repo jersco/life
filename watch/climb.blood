@@ -1,0 +1,58 @@
+/// Betters a row of numbers by trying: a little is changed, and kept if it is judged better. Whatever can be scored can be climbed: a
+/// walk by how like a human's it is, a blow by how smoothly it goes through.
+///
+///     let c = life.watch.Climb.new([0.6, 0.43], [0.02, 0.02], { at => score(at) })
+///     c.goes(4000u64, { at => score(at) })
+///     c.at, c.score
+namespace life.watch
+
+pub struct Climb {
+    /// The best that was found, and what it was judged: less is better.
+    pub at: Vec<f64>, pub score: f64
+    /// How much each number is changed at a time: more where that went well, less where it did not. One that is 0 stays as it is.
+    pub steps: Vec<f64>
+    pub tried: u64 = 0u64
+    seed: u64 = 88172645463325252u64
+}
+
+pub fn Climb.new(at: Vec<f64>, steps: Vec<f64>, judge: |[f64]| -> f64 from { judge }) -> Climb { let score = judge(at); Climb { at: at.clone(), score, steps: steps.clone() } }
+
+/// `times` more tries. Every try changes one number, or now and then a few of them together, for what is only better so.
+pub fn Climb.goes(mut c: Climb, times: u64, judge: |[f64]| -> f64 from { judge }) {
+    let free: Vec<u64> = []
+    for k in 0..c.steps.len() { if c.steps[k] != 0.0 { free.push(k) } }
+    if free.len() == 0u64 { return }
+    for _ in 0..times {
+        let many = if c.throw() < 0.7 { 1u64 } else { 2u64 + (c.throw() * 3.0).to_u64() }
+        let next = c.at.clone()
+        let moved: Vec<u64> = []
+        for _ in 0..many {
+            let k = free[std.num.min<u64>((c.throw() * free.len().to_f64()).to_u64(), free.len() - 1u64)]
+            // Mostly a little, seldom far.
+            let r = c.throw() * 2.0 - 1.0
+            next[k] = next[k] + c.steps[k] * r * (0.4 + 2.6 * r * r)
+            moved.push(k)
+        }
+        let s = judge(next)
+        c.tried += 1u64
+        let won = s < c.score
+        for k in moved { c.steps[k] = c.steps[k] * (if won { 1.35 } else { 0.985 }) }
+        if won { c.at = next; c.score = s }
+    }
+}
+/// 0 to 1.
+priv fn Climb.throw(mut c: Climb) -> f64 {
+    let x = c.seed
+    x = x ^ (x << 13u64)
+    x = x ^ (x >> 7u64)
+    x = x ^ (x << 17u64)
+    c.seed = x
+    (x >> 12u64).to_f64() / 4503599627370496.0
+}
+
+test "it finds the bottom of a crooked valley, and leaves alone what has no step" {
+    let deep: fn([f64]) -> f64 = { p => (p[0] - 3.0) * (p[0] - 3.0) + 8.0 * (p[1] - p[0] * p[0] / 4.0) * (p[1] - p[0] * p[0] / 4.0) + (p[2] - 9.0).abs() }
+    let c = Climb.new([0.0, 0.0, 1.0], [0.3, 0.3, 0.0], { p => deep(p) })
+    c.goes(6000u64, { p => deep(p) })
+    assert (c.at[0] - 3.0).abs() < 0.05 && (c.at[1] - 2.25).abs() < 0.05 && c.at[2] == 1.0 && c.tried == 6000u64
+}

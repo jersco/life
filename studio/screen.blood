@@ -70,6 +70,10 @@ priv fn Room.aims(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) 
         }
         kept[0u64] = sides
     } else if r.spins && !camera.turn.held { v.slide_to(camera.turn, camera.turn.x + 9.0, motion.REFLOW) }
+    // Whoever goes is gone along with.
+    let gone = r.gone()
+    let there = 0.0 - gone * camera.scale.x * life.DEEP
+    if gone > 0.0 && !camera.y.held && std.f32.abs(camera.y.x - there) > 0.02 { v.slide_set(camera.x, 0.0); v.slide_set(camera.y, there) }
     v.keep("aimed", move kept)
 }
 
