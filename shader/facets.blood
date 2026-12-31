@@ -142,7 +142,8 @@ pub fn fs(
         let a: f32 = 1.0
         if i > 0 {
             let covers = of_paint(i, low, top_)
-            let soft = bgpu.y(look.how).clamp(0.05, 0.16)
+            // A way is a few triangles wide: those at its edge are half of it, or it would have teeth.
+            let soft = bgpu.select_f32(0.38, bgpu.y(look.how).clamp(0.05, 0.16), kind == 2.0)
             a = bgpu.smoothstep(-soft, soft, covers + bgpu.w(look.how) - 0.5 + ((r3 - 0.5) * 0.34 * shows + (bgpu.x(lies) - 0.5) * 0.6) * bgpu.smoothstep(0.0, 0.22, covers) * (1.0 - bgpu.smoothstep(0.80, 1.0, covers))) * bgpu.w(look.tint)
         }
         if a <= 0.002 { continue }
