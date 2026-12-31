@@ -66,7 +66,7 @@ const RED: u32 = 0x10000u32
 pub fn Shapes.new(source: str, side: u32, across: u32, down: u32, stuffs: u32) -> Shapes { Shapes { source: source.clone(), side, across, down, stuffs } }
 
 /// None yet, painted in flat faces: each triangle looks one way, and a stuff's blocks, boards and tiles are faces with a tone and a lean of
-/// their own. The first 96 of `stuffs` count; the last `red` of them are the first ones again, in the other stone (`Shapes.shape`).
+/// their own. The first 128 of `stuffs` count; the last `red` of them are the first ones again, in the other stone (`Shapes.shape`).
 pub fn Shapes.hewn(stuffs: Vec<life.Made>, red: u32 = 0u32) -> Shapes {
     let s = Shapes { stuffs: stuffs.len().to_u32() - red }
     s.faces = stuffs.clone()
@@ -191,24 +191,24 @@ priv fn Shapes.block_bits(s: Shapes) -> simd<f32, 4> {
 }
 
 /// Their colours, each in one number.
-priv fn Shapes.lights(s: Shapes) -> [simd<f32, 4>; 24] {
-    let told: [f32; 96] = [0.0f32; 96]
-    for i in 0..std.num.min<u64>(s.faces.len(), 96u64) {
+priv fn Shapes.lights(s: Shapes) -> [simd<f32, 4>; 32] {
+    let told: [f32; 128] = [0.0f32; 128]
+    for i in 0..std.num.min<u64>(s.faces.len(), 128u64) {
         let l = s.faces[i].light
         let (r, g, b) = (eight(l[0u64]), eight(l[1u64]), eight(l[2u64]))
         told[i] = r + g * 256.0 + b * 65536.0
     }
-    let out: [simd<f32, 4>; 24] = [life.four(0.0, 0.0, 0.0, 0.0); 24]
-    for k in 0..24u64 { out[k] = life.four(told[4u64 * k], told[4u64 * k + 1u64], told[4u64 * k + 2u64], told[4u64 * k + 3u64]) }
+    let out: [simd<f32, 4>; 32] = [life.four(0.0, 0.0, 0.0, 0.0); 32]
+    for k in 0..32u64 { out[k] = life.four(told[4u64 * k], told[4u64 * k + 1u64], told[4u64 * k + 2u64], told[4u64 * k + 3u64]) }
     out
 }
 priv fn eight(x: f32) -> f32 { std.f32.floor(std.f32.sqrt(std.num.clamp<f32>(x, 0.0, 1.0)) * 255.0 + 0.5) }
 /// How they are laid as the shader has it, six to a number: a number holds no more bits than 24.
-priv fn Shapes.laid_bits(s: Shapes) -> [simd<f32, 4>; 4] {
-    let bits: [u32; 16] = [0u32; 16]
-    for i in 0..std.num.min<u64>(s.faces.len(), 96u64) { bits[i / 6u64] = bits[i / 6u64] | (number_of(s.faces[i].laid) << ((i % 6u64).to_u32() * 4u32)) }
-    let out: [simd<f32, 4>; 4] = [life.four(0.0, 0.0, 0.0, 0.0); 4]
-    for k in 0..4u64 { out[k] = life.four(bits[4u64 * k].to_f32(), bits[4u64 * k + 1u64].to_f32(), bits[4u64 * k + 2u64].to_f32(), bits[4u64 * k + 3u64].to_f32()) }
+priv fn Shapes.laid_bits(s: Shapes) -> [simd<f32, 4>; 6] {
+    let bits: [u32; 24] = [0u32; 24]
+    for i in 0..std.num.min<u64>(s.faces.len(), 128u64) { bits[i / 6u64] = bits[i / 6u64] | (number_of(s.faces[i].laid) << ((i % 6u64).to_u32() * 4u32)) }
+    let out: [simd<f32, 4>; 6] = [life.four(0.0, 0.0, 0.0, 0.0); 6]
+    for k in 0..6u64 { out[k] = life.four(bits[4u64 * k].to_f32(), bits[4u64 * k + 1u64].to_f32(), bits[4u64 * k + 2u64].to_f32(), bits[4u64 * k + 3u64].to_f32()) }
     out
 }
 /// As `shader/faced.blood` counts them.

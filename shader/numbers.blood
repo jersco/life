@@ -79,9 +79,9 @@ struct LandNumbers {
     /// The shadows of what stands.
     cast: life.Cast
     /// How each stuff of the shapes is laid where they are painted in flat faces (`Shapes.laid`): four bits each, six to a number.
-    laid: [simd<f32, 4>; 4]
+    laid: [simd<f32, 4>; 6]
     /// The colour of each, as the root of its light: eight bits a part in one number.
-    stuffs: [simd<f32, 4>; 24]
+    stuffs: [simd<f32, 4>; 32]
     /// 1 when they are; three are spare.
     faced: simd<f32, 4>
 }

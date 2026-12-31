@@ -175,13 +175,13 @@ fn painted(
 
 /// How a stuff is laid, by the bits `Shapes.laid` gives.
 fn laid_of(stuff: u32, numbers: life.LandNumbers) -> u32 {
-    if stuff >= 96 { return 0 }
+    if stuff >= 128 { return 0 }
     ((bgpu.lane4(numbers.laid[(stuff / 24).to_u64()], stuff / 6 % 4) + 0.5).to_u32() >> (stuff % 6 * 4)) & 15
 }
 
 /// Its colour, by what `Shapes.lights` gives.
 fn light_of(stuff: u32, numbers: life.LandNumbers) -> bgpu.Vec3 {
-    let all = (bgpu.lane4(numbers.stuffs[(stuff / 4 % 24).to_u64()], stuff % 4) + 0.5).to_u32()
+    let all = (bgpu.lane4(numbers.stuffs[(stuff / 4 % 32).to_u64()], stuff % 4) + 0.5).to_u32()
     let c = bgpu.v3((all & 255).to_f32(), ((all >> 8) & 255).to_f32(), ((all >> 16) & 255).to_f32()).over(255.0)
     c.mul(c)
 }
