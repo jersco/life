@@ -50,6 +50,77 @@ const BLADE_GAIN: f32 = 3.5
 const BLADE_LIMIT: f32 = 0.45
 /// 0..6 how far tall grass pushes back the edge of what lies over it
 const EDGE_REACH: f32 = 3.5
+/// ---- Tufts of grass, worn paths and soft edges (mixed.blood). ----
+/// 0.06..0.30 clump centres a point: 0.19 makes cells of about 5 points
+const TUFT_DENSITY: f32 = 0.19
+/// 0.12..0.60 finer change a point: 0.43 makes cells of about 2 points
+const TUFT_FINE: f32 = 0.43
+/// 0.30..0.55 clump field below which grass is short and flat
+const TUFT_LO: f32 = 0.40
+/// 0.50..0.75 clump field above which grass stands in tufts
+const TUFT_HI: f32 = 0.62
+/// 0..1 how far bare dark earth shows between tufts
+const TUFT_BARE: f32 = 0.22
+/// 0..4 how strongly a tuft's sunward side lights and its lee side darkens, points of height a unit of field
+const TUFT_HEIGHT: f32 = 1.1
+/// 0..0.8 how much tuft tops lighten and the short grass between them darkens
+const TUFT_TOP: f32 = 0.14
+/// 0..0.6 how much darker the ring at a tuft's foot is
+const TUFT_FOOT: f32 = 0.07
+/// 0..0.8 how far tufts push the meadow's patch edges to and fro, in patch value
+const TUFT_BREAK: f32 = 0.10
+/// 0..1.2 like the above, from the height of the blades already read
+const TUFT_HBREAK: f32 = 0.22
+/// 0.7..1 how much of the meadow patches' difference stays: their field is pulled this far to its middle
+const PATCH_KEEP: f32 = 0.62
+/// 0.1..0.8 fine grain kept in short flat grass, of its full strength
+const SHORT_GRIT: f32 = 0.70
+/// 0.8..2 fine grain in tufts, of its full strength
+const TUFT_GRIT: f32 = 1.25
+/// 0..0.8 relief kept in short flat grass, of its full strength
+const SHORT_RELIEF: f32 = 0.60
+/// 0.8..1.8 relief in tufts, of its full strength
+const TUFT_RELIEF: f32 = 1.15
+/// pale dry grass, times the graded colour; for narrow drifts along the land's own lines
+const DRIFT_TINT: bgpu.Vec3 = bgpu.v3(1.24, 1.14, 0.94)
+/// 0..1 how strong those drifts are
+const DRIFT_AMT: f32 = 0.18
+/// 0..0.7 worn earth: how far its colour goes toward cold grey-brown of the same brightness, less red
+const PATH_ASH: f32 = 0.38
+/// worn earth in the middle of a path, times its own colour: trodden hard, paler and cold
+const PATH_MID: bgpu.Vec3 = bgpu.v3(1.20, 1.18, 1.13)
+/// worn earth toward its rim, times its own colour: dark crumbled mud
+const PATH_RIM: bgpu.Vec3 = bgpu.v3(0.64, 0.60, 0.56)
+/// 0..1 worn earth: how much its rim is speckled by clumps of mud, light and dark
+const PATH_CLUMP: f32 = 0.50
+/// small stones in the rim mud, as light amounts
+const PATH_STONE_COL: bgpu.Vec3 = bgpu.v3(0.17, 0.18, 0.20)
+/// 0..1 worn earth: how strong those stones are
+const PATH_STONE: f32 = 0.55
+/// 0..0.4 worn earth: how dark the two faint wheel ruts are, at one cover on either side of the middle
+const PATH_RUT: f32 = 0.18
+/// 0..1 worn earth: how far grass tongues reach in at its rim, in cover
+const PATH_TONGUE: f32 = 0.50
+/// 0..1 fine grain kept where a path is trodden hard, of its full strength
+const PATH_SMOOTH: f32 = 0.35
+/// 0..1 relief kept where a path is trodden hard, of its full strength
+const PATH_RELIEF: f32 = 0.30
+/// 0..0.6 how far tufts push back the edge of a layer with no kind, in its cover
+const TUFT_BITE: f32 = 0.28
+/// 1..3 how much wider such an edge is where tufts stand in it, times its softness
+const TUFT_SOFT: f32 = 1.9
+/// 0..0.9 how far an odd tuft thins such a layer where it stands in it, toward its rim
+const TUFT_POKE: f32 = 0.55
+/// such a layer toward its grass, times its own colour: darker damp, as sand is at the grass
+const DAMP_TINT: bgpu.Vec3 = bgpu.v3(0.62, 0.62, 0.58)
+/// 0..1 how strong that damp darkening is
+const DAMP_AMT: f32 = 0.70
+/// grass just outside a worn path, times its own colour: short, trampled and yellowed
+const TRAMPLE_TINT: bgpu.Vec3 = bgpu.v3(1.18, 1.04, 0.68)
+/// 0..1 how strong that trampled yellowing is
+const TRAMPLE_AMT: f32 = 0.70
+/// bare earth between tufts, times the grass colour there
+const BARE_TINT: bgpu.Vec3 = bgpu.v3(0.48, 0.45, 0.40)
 
 fn lamps_now(numbers: life.GroundNumbers) -> simd<f32, 2> { bgpu.zw(numbers.art) }
 
@@ -153,6 +224,10 @@ fn tall(here: simd<f32, 4>, layer: u32, art: bgpu.Tex2DArray, round: bgpu.Sample
 const RELIEF: f32 = 1.1
 /// 0..1 how much of its colour wet ground keeps
 const WET_DARK: f32 = 0.50
+/// 0..0.3 how much sky merely wet ground takes: little, or damp earth at dusk goes light and blue over the grass
+const WET_SKY: f32 = 0.09
+/// 0.3..1.2 how much sky standing water takes: puddles still show the sky, and the moon's path lies in them
+const POOL_SKY: f32 = 0.85
 
 /// Which way the ground faces by the heights in the alpha of its painting: that of `layer` at `uv`, read again a little to the
 /// right and down. Neighbouring pixels would tell it for nothing, but in blocks of two.
@@ -219,7 +294,7 @@ fn mooded(
     let eye = life.shader.to_eye(door)
     let moon = face.dot(life.shader.to_sun(numbers.hour).add(eye).normalize()).max(0.0).pow(48.0) * sun_
     let away = 1.0 - face.dot(eye).max(0.0)
-    own.scale(bgpu.mix(bgpu.mix(1.0, WET_DARK, wet), 0.30, pool)).mul(day.add(on)).add(glint.scale(gleam)).add(bgpu.rgb(numbers.hour.sun).scale(moon).scale(0.9).add(bgpu.rgb(numbers.hour.sky).scale(0.10 + away * away)).scale(0.04 + 0.36 * wet + 0.6 * pool))
+    own.scale(bgpu.mix(bgpu.mix(1.0, WET_DARK, wet), 0.30, pool)).mul(day.add(on)).add(glint.scale(gleam)).add(bgpu.rgb(numbers.hour.sun).scale(moon).scale(0.9).add(bgpu.rgb(numbers.hour.sky).scale(0.10 + away * away)).scale(0.04 + WET_SKY * wet + POOL_SKY * pool))
 }
 
 /// The colour of a wall, painted as it faces the eye, or its texture would run down it in streaks: from both ways along the
@@ -292,6 +367,20 @@ fn grit_of(own: bgpu.Vec3, q: simd<f32, 2>, qx: simd<f32, 2>, qy: simd<f32, 2>, 
     if bgpu.x(door.orbit) < 0.0 { blade = bgpu.y(grit(bgpu.v2(bgpu.px(q), -bgpu.py(q)), qx, qy, chance, round)) * (1.0 - aside) }
     if aside > 0.0 { blade += bgpu.y(grit(bgpu.v2(bgpu.py(q), bgpu.px(q) * bgpu.sign(bgpu.z(door.orbit))), bgpu.flip(qx), bgpu.flip(qy), chance, round)) * aside }
     bgpu.mix(earth, earth * 0.5 + (blade - 0.5) * 1.05, green)
+}
+
+/// Tuft fields of the land at `q`, from `chance` layer 1 (its spare number, read with `grain`): x the broad field
+/// clumps stand in, y the finer change within and between them, z where grass stands in tufts (their edges broken
+/// by the fine field, so one tuft is not one smooth blob), w where bare dark earth shows between them. Cells are
+/// about 9 and 5 points across, turned from each other so that no repeat shows. Two reads: the caller asks only
+/// where a point is big enough on the screen for it (px over about 0.8), and keeps these at their neutral middle
+/// from farther out.
+fn tuft_field(q: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> simd<f32, 4> {
+    let broad = grain(bgpu.mul_vec2(R2, q) * TUFT_DENSITY + bgpu.v2(13.7, 7.1), chance, round)
+    let fine = grain(bgpu.mul_vec2(R1, q) * TUFT_FINE + bgpu.v2(3.1, 17.9), chance, round)
+    let clump = bgpu.smoothstep(TUFT_LO, TUFT_HI, broad * 0.72 + fine * 0.28)
+    let bare = (1.0 - clump) * bgpu.smoothstep(0.40, 0.18, fine) * bgpu.smoothstep(0.62, 0.42, broad)
+    bgpu.v4(broad, fine, clump, bare)
 }
 
 /// The meadow: grass of the colour `own` turned toward a cool olive, in broad patches of straw and moss, mossier where a slope faces
