@@ -730,6 +730,11 @@ only Blood's own `image`.
 A `Shape` is a list of parts, one for each stuff. Boxes, beams, lathes, balls, limbs, rocks and cards are added to it;
 What bends with bones is a `Form`: `life.craft.tube(rings, life.craft.Tube { cap: 0.5 })`, `egg` and `cloth` give its places and triangles, with how far
 round and along each lies, so that the caller can say which bone holds it and what colour it has.
+What is one closed body is carved: `life.craft.sculpted(clay, { p => (how_far, stuff) })` makes the skin of whatever solids are described, with its corners on
+their edges and nothing hidden inside. `from_ball`, `from_egg`, `from_limb`, `from_box` and `from_outline` say how far a place is from a solid; `joined`,
+`shared`, `without` and `shell` put them together; `openness` and `edged` tell where to paint it dark and where it is rubbed. `Way.through(keys)` looks
+up what `along` works out. `fewer(…, room, rise)` then takes corners out until so many triangles are left.
+
 `life.craft.dice([seed])` throws the same numbers for ever, so that a shape made again is the same shape.
 
 Somebody seen up close is a `Figure`: pieces that are grids of places (`hooped`, `ring`, `spike`, `talon`, `grid`), each hung on bones and

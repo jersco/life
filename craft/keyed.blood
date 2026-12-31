@@ -14,6 +14,20 @@ pub fn along(keys: [(f64, f64)], t: f64) -> f64 {
     let (s2, s3) = (s * s, s * s * s)
     (2.0 * s3 - 3.0 * s2 + 1.0) * keys[i].1 + (s3 - 2.0 * s2 + s) * slope_at(keys, i) * w + (3.0 * s2 - 2.0 * s3) * keys[i + 1u64].1 + (s3 - s2) * slope_at(keys, i + 1u64) * w
 }
+/// The same way looked up instead of worked out, for what asks it a million times.
+pub struct Way { from: f64, step: f64, at: Vec<f64> }
+pub fn Way.through(keys: [(f64, f64)], steps: u64 = 256u64) -> Way {
+    let (from, to) = (keys[0].0, keys[keys.len() - 1u64].0)
+    let step = (to - from) / steps.to_f64()
+    let out = Way { from, step, at: [] }
+    for i in 0u64..=steps { out.at.push(along(keys, from + step * i.to_f64())) }
+    out
+}
+@inline pub fn Way.at(w: Way, t: f64) -> f64 {
+    let s = ((t - w.from) / w.step).clamp(0.0, (w.at.len() - 1u64).to_f64() - 0.000001)
+    let i = s.to_u64()
+    w.at[i] + (w.at[i + 1u64] - w.at[i]) * (s - i.to_f64())
+}
 priv fn rise_from(keys: [(f64, f64)], k: u64) -> f64 { (keys[k + 1u64].1 - keys[k].1) / (keys[k + 1u64].0 - keys[k].0) }
 /// How steep it is at a key: between how it comes and how it goes on, and level where it turns back.
 priv fn slope_at(keys: [(f64, f64)], k: u64) -> f64 {

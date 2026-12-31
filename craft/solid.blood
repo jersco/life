@@ -1,0 +1,58 @@
+/// Solids as distances: how far a place is from each, below nothing inside of it. What is made of them is joined, cut and swollen
+/// by plain arithmetic, and `sculpted` makes one skin of the whole. The formulas are common knowledge of the trade.
+namespace life.craft
+
+/// From a ball.
+@inline pub fn from_ball(p: simd<f64, 4>, at: simd<f64, 4>, r: f64) -> f64 { norm(p - at) - r }
+/// From an egg, `r` large along each axis. Right on its skin and good about it.
+pub fn from_egg(p: simd<f64, 4>, at: simd<f64, 4>, r: simd<f64, 4>) -> f64 {
+    let q = (p - at) / with_last(r)
+    let k = norm(q)
+    let g = norm(q / with_last(r))
+    if g < 0.000001 { return 0.0 - x(r).min(y(r)).min(z(r)) }
+    k * (k - 1.0) / g
+}
+@inline priv fn with_last(r: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.from_array([x(r), y(r), z(r), 1.0]) }
+/// From a limb that is `ra` thick at `a` and `rb` at `b`.
+pub fn from_limb(p: simd<f64, 4>, a: simd<f64, 4>, b: simd<f64, 4>, ra: f64, rb: f64) -> f64 {
+    let (o, d) = (p - a, b - a)
+    let t = (dot(o, d) / dot(d, d)).clamp(0.0, 1.0)
+    norm(o - d * t) - (ra + (rb - ra) * t)
+}
+/// From a box about `at`, `half` large along each axis, its edges `round`.
+pub fn from_box(p: simd<f64, 4>, at: simd<f64, 4>, half: simd<f64, 4>, round: f64) -> f64 {
+    let q = p - at
+    let (a, b, c) = (x(q).abs() - x(half) + round, y(q).abs() - y(half) + round, z(q).abs() - z(half) + round)
+    norm(v(a.max(0.0), b.max(0.0), c.max(0.0))) + a.max(b).max(c).min(0.0) - round
+}
+/// From the line through `line`, as if it were a string.
+pub fn from_line(p: simd<f64, 4>, line: [simd<f64, 4>]) -> f64 {
+    let best = 1000000.0f64
+    for i in 1u64..line.len() { best = best.min(from_limb(p, line[i - 1u64], line[i], 0.0, 0.0)) }
+    best
+}
+/// From an outline on a flat sheet, below nothing inside of it.
+pub fn from_outline(u: f64, w: f64, line: [(f64, f64)]) -> f64 {
+    let (best, inside, j) = (1000000.0f64, false, line.len() - 1u64)
+    for i in 0u64..line.len() {
+        let ((ax, ay), (bx, by)) = (line[i], line[j])
+        let (ex, ey, wx, wy) = (bx - ax, by - ay, u - ax, w - ay)
+        let t = ((wx * ex + wy * ey) / (ex * ex + ey * ey).max(0.000000000001)).clamp(0.0, 1.0)
+        let (dx, dy) = (wx - ex * t, wy - ey * t)
+        best = best.min(dx * dx + dy * dy)
+        if (ay > w) != (by > w) && u < (bx - ax) * (w - ay) / (by - ay) + ax { inside = !inside }
+        j = i
+    }
+    best.sqrt() * (if inside { -1.0 } else { 1.0 })
+}
+/// Two that run into one another over `soft`.
+@inline pub fn joined(a: f64, b: f64, soft: f64) -> f64 {
+    let h = (soft - (a - b).abs()).max(0.0) / soft
+    a.min(b) - h * h * soft * 0.25
+}
+/// What both have, the edge rounded over `soft`.
+@inline pub fn shared(a: f64, b: f64, soft: f64) -> f64 { 0.0 - joined(0.0 - a, 0.0 - b, soft) }
+/// `a` without `b`.
+@inline pub fn without(a: f64, b: f64) -> f64 { a.max(0.0 - b) }
+/// The skin of `a`, so `thick`, its outside where that of `a` is.
+@inline pub fn shell(a: f64, thick: f64) -> f64 { a.max(0.0 - a - thick) }

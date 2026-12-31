@@ -1,0 +1,184 @@
+/// One closed skin about whatever solids are described: `sculpted` asks how far places are from them and what they are made of
+/// there. Its corners lie on edges and in creases as they are, not beside them (dual contouring), what lies inside of
+/// something else is not there at all, and where two stuffs meet each has its own corners.
+namespace life.craft
+
+pub struct Sculpture {
+    pub places: Vec<simd<f64, 4>> = []
+    pub ways: Vec<simd<f64, 4>> = []
+    /// What each corner is made of, as the solids were told.
+    pub stuff: Vec<u64> = []
+    pub tris: Vec<[u32; 3]> = []
+}
+
+/// Where it lies and how fine it is made: nothing smaller than two of `cell` is seen. Faces that turn by more than `crease` (as
+/// the cosine) have an edge between them.
+@derive(Copy)
+pub struct Clay { pub low: simd<f64, 4>, pub high: simd<f64, 4>, pub cell: f64, pub crease: f64 = 0.80 }
+
+/// Which way out it goes at `p`.
+pub fn outward_at(p: simd<f64, 4>, step: f64, solid: |simd<f64, 4>| -> (f64, u64) from { solid }) -> simd<f64, 4> {
+    // Four places about it are enough.
+    let (a, b, c, d) = (v(1.0, -1.0, -1.0), v(-1.0, -1.0, 1.0), v(-1.0, 1.0, -1.0), v(1.0, 1.0, 1.0))
+    unit(a * solid(p + a * step).0 + b * solid(p + b * step).0 + c * solid(p + c * step).0 + d * solid(p + d * step).0)
+}
+
+/// How open it is at `p`, 0 to 1: how much stands about it within `far` of what looks along `way`.
+pub fn openness(p: simd<f64, 4>, way: simd<f64, 4>, far: f64, solid: |simd<f64, 4>| -> (f64, u64) from { solid }) -> f64 {
+    let (shut, much, all) = (0.0f64, 1.0f64, 0.0f64)
+    for i in 1i64..=5i64 {
+        let h = far * i.to_f64() / 5.0
+        shut += much * ((h - solid(p + way * h).0.max(0.0)) / h).clamp(0.0, 1.0)
+        all += much
+        much *= 0.8
+    }
+    1.0 - shut / all
+}
+/// How much of an edge it is at `p`, seen over `wide`: 1 for a sharp one, 0 where it is flat or a hollow.
+pub fn edged(p: simd<f64, 4>, way: simd<f64, 4>, wide: f64, solid: |simd<f64, 4>| -> (f64, u64) from { solid }) -> f64 {
+    ((1.0 + solid(p - way * wide).0 / wide) * 2.0).clamp(0.0, 1.0)
+}
+
+const NOWHERE: u32 = 4294967295u32
+
+/// The skin of what `solid` says: how far a place is from it, and what it is made of there.
+pub fn sculpted(clay: Clay, solid: |simd<f64, 4>| -> (f64, u64) from { solid }) -> Sculpture {
+    let cell = clay.cell
+    let size = (clay.high - clay.low) / cell
+    let (nx, ny, nz) = (x(size).ceil().to_u64() + 1u64, y(size).ceil().to_u64() + 1u64, z(size).ceil().to_u64() + 1u64)
+    let at: fn(simd<f64, 4>, f64, u64, u64, u64) -> simd<f64, 4> = { low, cell, i, j, k => low + v(i.to_f64(), j.to_f64(), k.to_f64()) * cell }
+    let far: Vec<f32> = Vec.filled(nx * ny * nz, 1.0f32)
+    // Only where a skin may be: blocks of eight cells whose middle is not too far from one.
+    let (block, reach) = (8u64, cell * 8.0 * 0.866 * 1.6 + cell)
+    for bk in 0u64..(nz + block - 1u64) / block { for bj in 0u64..(ny + block - 1u64) / block { for bi in 0u64..(nx + block - 1u64) / block {
+        let d = solid(at(clay.low, cell, bi * block + 4u64, bj * block + 4u64, bk * block + 4u64)).0
+        let sure = d.abs() > reach
+        for k in bk * block..std.num.min(nz, (bk + 1u64) * block) { for j in bj * block..std.num.min(ny, (bj + 1u64) * block) { for i in bi * block..std.num.min(nx, (bi + 1u64) * block) {
+            far[(k * ny + j) * nx + i] = (if sure { d } else { solid(at(clay.low, cell, i, j, k)).0 }).to_f32()
+        } } }
+    } } }
+    // One corner in each cell that the skin goes through.
+    let corner: Vec<u32> = Vec.filled(nx * ny * nz, NOWHERE)
+    let places: Vec<simd<f64, 4>> = []
+    // Where each edge between two crosses it and which way is out there: four cells ask for the same.
+    let known: Vec<u32> = Vec.filled(nx * ny * nz * 3u64, NOWHERE)
+    let crossed: Vec<(simd<f64, 4>, simd<f64, 4>)> = []
+    for k in 0u64..nz - 1u64 { for j in 0u64..ny - 1u64 { for i in 0u64..nx - 1u64 {
+        let here = (k * ny + j) * nx + i
+        let inside = far[here] < 0.0
+        let mixed = false
+        for o in [1u64, nx, nx + 1u64, nx * ny, nx * ny + 1u64, nx * ny + nx, nx * ny + nx + 1u64] { if (far[here + o] < 0.0) != inside { mixed = true } }
+        if !mixed { continue }
+        let (on, ways): (Vec<simd<f64, 4>>, Vec<simd<f64, 4>>) = ([], [])
+        let mid = v(0.0, 0.0, 0.0)
+        for axis in 0u64..3u64 { for e in 0u64..4u64 {
+            let (p, q) = (e & 1u64, e >> 1u64)
+            let (a, b, c) = if axis == 0u64 { (0u64, p, q) } else if axis == 1u64 { (p, 0u64, q) } else { (p, q, 0u64) }
+            let from = here + a + b * nx + c * nx * ny
+            let to = from + (if axis == 0u64 { 1u64 } else if axis == 1u64 { nx } else { nx * ny })
+            let (fa, fb) = (far[from].to_f64(), far[to].to_f64())
+            if (fa < 0.0) == (fb < 0.0) { continue }
+            let slot = from * 3u64 + axis
+            if known[slot] != NOWHERE {
+                let (there, way) = crossed[known[slot].to_u64()]
+                on.push(there)
+                ways.push(way)
+                mid += there
+                continue
+            }
+            let (lo, hi) = (at(clay.low, cell, i + a, j + b, k + c), at(clay.low, cell, i + a + (if axis == 0u64 { 1u64 } else { 0u64 }), j + b + (if axis == 1u64 { 1u64 } else { 0u64 }), k + c + (if axis == 2u64 { 1u64 } else { 0u64 })))
+            // Where it crosses, found twice as well as by a straight line.
+            let (s0, s1, f0, f1) = (0.0f64, 1.0f64, fa, fb)
+            let s = 0.5f64
+            for _ in 0..3 {
+                s = (s0 + (s1 - s0) * (f0 / (f0 - f1)).clamp(0.05, 0.95))
+                let f = solid(lo + (hi - lo) * s).0
+                if (f < 0.0) == (f0 < 0.0) { s0 = s; f0 = f } else { s1 = s; f1 = f }
+            }
+            let there = lo + (hi - lo) * (s0 + (s1 - s0) * (f0 / (f0 - f1)).clamp(0.0, 1.0))
+            let way = outward_at(there, cell * 0.06, solid)
+            known[slot] = crossed.len().to_u32()
+            crossed.push((there, way))
+            on.push(there)
+            ways.push(way)
+            mid += there
+        } }
+        let n = on.len().to_f64()
+        let place = mid / n
+        // To where the faces through all of these meet, not farther than the cell goes.
+        for _ in 0..24 {
+            let pull = v(0.0, 0.0, 0.0)
+            for a in 0u64..on.len() { pull += ways[a] * dot(ways[a], on[a] - place) }
+            place += pull * (1.6 / n)
+        }
+        let (lo, hi) = (at(clay.low, cell, i, j, k), at(clay.low, cell, i + 1u64, j + 1u64, k + 1u64))
+        let kept = v(x(place).clamp(x(lo), x(hi)), y(place).clamp(y(lo), y(hi)), z(place).clamp(z(lo), z(hi)))
+        corner[here] = places.len().to_u32()
+        places.push(kept)
+    } } }
+    // Four cells about every edge that goes through the skin are a face.
+    let tris: Vec<[u32; 3]> = []
+    for k in 1u64..nz - 1u64 { for j in 1u64..ny - 1u64 { for i in 1u64..nx - 1u64 {
+        let here = (k * ny + j) * nx + i
+        let inside = far[here] < 0.0
+        for (step, a, b) in [(1u64, nx, nx * ny), (nx, nx * ny, 1u64), (nx * ny, 1u64, nx)] {
+            if (far[here + step] < 0.0) == inside { continue }
+            let q: [u32; 4] = [corner[here], corner[here - a], corner[here - a - b], corner[here - b]]
+            if q.any({ n => n == NOWHERE }) { continue }
+            let p: [simd<f64, 4>; 4] = [places[q[0].to_u64()], places[q[1].to_u64()], places[q[2].to_u64()], places[q[3].to_u64()]]
+            // Along the shorter of its two ways across.
+            let two: [[u32; 3]; 2] = if norm(p[0] - p[2]) <= norm(p[1] - p[3]) { [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] } else { [[q[1], q[2], q[3]], [q[1], q[3], q[0]]] }
+            for t in two { tris.push(if inside { t } else { [t[2], t[1], t[0]] }) }
+        }
+    } } }
+    dressed(places, tris, clay, solid)
+}
+
+/// The same skin with corners of their own for each stuff and on either side of an edge.
+priv fn dressed(places: Vec<simd<f64, 4>>, tris: Vec<[u32; 3]>, clay: Clay, solid: |simd<f64, 4>| -> (f64, u64) from { solid }) -> Sculpture {
+    let out = Sculpture {}
+    let (flat, look, stuff): (Vec<simd<f64, 4>>, Vec<simd<f64, 4>>, Vec<u64>) = ([], [], [])
+    for t in tris {
+        let (a, b, c) = (places[t[0].to_u64()], places[t[1].to_u64()], places[t[2].to_u64()])
+        let mid = (a + b + c) / 3.0
+        let way = cross(b - a, c - a)
+        flat.push(way)
+        look.push(outward_at(mid, clay.cell * 0.1, solid))
+        stuff.push(solid(mid + unit(way) * (clay.cell * 0.05)).1)
+    }
+    let place: Vec<u32> = Vec.from_fn(places.len(), { i => i.to_u32() })
+    let round = Round.of(tris, place, places.len())
+    let new: Vec<[u32; 3]> = Vec.filled(tris.len(), [0u32; 3])
+    for p in 0u64..places.len() {
+        let near: [u64] = round.list[round.first[p]..round.first[p + 1u64]]
+        let left: Vec<u64> = near.to_vec()
+        while !left.is_empty() {
+            // All that look nearly the same way as the first of them, or as one of those.
+            let first = left[0]
+            left.remove(0u64) ?? 0u64
+            let group: Vec<u64> = [first]
+            let grown = true
+            while grown {
+                grown = false
+                let i = 0u64
+                while i < left.len() {
+                    let k = left[i]
+                    if stuff[k] == stuff[first] && group.any({ g => dot(look[g], look[k]) > clay.crease }) {
+                        group.push(k)
+                        left.remove(i) ?? 0u64
+                        grown = true
+                    } else { i += 1u64 }
+                }
+            }
+            let way = v(0.0, 0.0, 0.0)
+            for k in group { way += look[k] * (norm(flat[k]) + 0.0000000001) }
+            let me = out.places.len().to_u32()
+            out.places.push(places[p])
+            out.ways.push(unit(way))
+            out.stuff.push(stuff[first])
+            for k in group { for c in 0u64..3u64 { if tris[k][c].to_u64() == p { new[k][c] = me } } }
+        }
+    }
+    out.tris = new
+    out
+}

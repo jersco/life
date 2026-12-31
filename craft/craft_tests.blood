@@ -67,3 +67,24 @@ test "a box that leans keeps its ways square to its faces, and another can be pu
     let c = covered(s.places, s.tris, 4u64)
     assert c.squares.len() == 32u64 && c.squares[1] >= 64u8
 }
+
+test "a sculpted box has flat sides, sharp edges and no gaps" {
+    let s = sculpted(Clay { low: v(-1.2, -1.2, -1.2), high: v(1.2, 1.2, 1.2), cell: 0.09 }, { p =>
+        let (body, knob) = (from_box(p, v(0.0, 0.0, 0.0), v(0.7, 0.5, 0.6), 0.0), from_ball(p, v(0.7, 0.0, 0.0), 0.3))
+        if body < knob { (body, 1u64) } else { (knob, 2u64) }
+    })
+    // Every corner lies on one of the two, and those of the box's edges on the edges.
+    let sharp = 0u64
+    for i in 0u64..s.places.len() {
+        let p = s.places[i]
+        let off = from_box(p, v(0.0, 0.0, 0.0), v(0.7, 0.5, 0.6), 0.0).min(from_ball(p, v(0.7, 0.0, 0.0), 0.3))
+        assert off.abs() < 0.02
+        if (y(p).abs() - 0.5).abs() < 0.004 && (z(p).abs() - 0.6).abs() < 0.004 { sharp += 1u64 }
+    }
+    assert sharp > 20u64
+    assert s.stuff.any({ k => k == 1u64 }) && s.stuff.any({ k => k == 2u64 })
+    // Closed: what its faces hold is what the solids hold, and they look outward.
+    let held = 0.0f64
+    for t in s.tris { held += dot(s.places[t[0].to_u64()], cross(s.places[t[1].to_u64()], s.places[t[2].to_u64()])) / 6.0 }
+    assert held > 1.4 * 1.0 * 1.2 && held < 1.4 * 1.0 * 1.2 + 0.075
+}

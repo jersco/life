@@ -188,16 +188,26 @@ fn three(a: u32, b: u32, c: u32) -> bool { a != b && b != c && c != a }
 
 /// The triangles that are left when nothing may be further off than `most`. `place` numbers the corners that are at one place,
 /// 0 up to `places`; corners of two kinds are never put together. It stops when `room` triangles are left.
-pub fn fewer(corners: Vec<[f64; 12]>, place: Vec<u32>, places: u64, kind: Vec<u64>, tris: [[u32; 3]], most: f64, room: u64 = 0u64) -> Vec<[u32; 3]> {
+/// With a `rise` above one it does not stop before that: whenever little is left to take, so many times more may be off.
+pub fn fewer(corners: Vec<[f64; 12]>, place: Vec<u32>, places: u64, kind: Vec<u64>, tris: [[u32; 3]], most: f64, room: u64 = 0u64, rise: f64 = 1.0) -> Vec<[u32; 3]> {
     let s = Fewer { q: Vec.filled(corners.len(), Quadric {}), rim: Vec.filled(places, Quadric {}), v: corners.clone(), place: place.clone(), kind: kind.clone(), tris: [] }
     // Without triangles that are none already.
     for t in tris { if three(place[t[0].to_u64()], place[t[1].to_u64()], place[t[2].to_u64()]) { s.tris.push(t) } }
-    for turn in 0..60 {
+    let limit = most
+    // The best step from each place, as long as nothing about it changes.
+    let known: Vec<Option<(f64, u32, u32)>> = Vec.filled(places, .None)
+    let stale: Vec<bool> = Vec.filled(places, true)
+    for turn in 0i64..(if rise > 1.0 { 600i64 } else { 60i64 }) {
         if s.tris.len() <= room { break }
         let round = Round.of(s.tris, s.place, places)
         if turn == 0 { s.measure(round) }
         let steps: Vec<(f64, u32, u32)> = []
         for p in 0u64..places {
+            if !stale[p] {
+                if known[p] is .Some(b) { if b.0 <= limit { steps.push(b) } }
+                continue
+            }
+            stale[p] = false
             let near: [u64] = round.list[round.first[p]..round.first[p + 1u64]]
             let best: Option<(f64, u32, u32)> = .None
             let tried: Vec<u32> = []
@@ -211,9 +221,11 @@ pub fn fewer(corners: Vec<[f64; 12]>, place: Vec<u32>, places: u64, kind: Vec<u6
                     }
                 }
             }
-            if best is .Some(b) { if b.0 <= most { steps.push(b) } }
+            known[p] = best
+            if best is .Some(b) { if b.0 <= limit { steps.push(b) } }
         }
-        if steps.is_empty() { break }
+        if rise > 1.0 && steps.len() < s.tris.len() / 100u64 { limit *= rise }
+        if steps.is_empty() { if rise > 1.0 && limit < 1.0 { continue } else { break } }
         steps.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
         let busy: Vec<bool> = Vec.filled(places, false)
         let goes: Vec<u32> = []
@@ -225,7 +237,7 @@ pub fn fewer(corners: Vec<[f64; 12]>, place: Vec<u32>, places: u64, kind: Vec<u6
             if near.any({ k => s.tris[k].any({ i => busy[s.place[i.to_u64()].to_u64()] }) }) { continue }
             for k in near {
                 let t = s.tris[k]
-                for i in t { busy[s.place[i.to_u64()].to_u64()] = true }
+                for i in t { let at = s.place[i.to_u64()].to_u64(); busy[at] = true; stale[at] = true }
                 let me = s.corner(t, p) ?? 0u64
                 if s.corner(t, to) is .Some(on) {
                     if goes[me].to_u64() == me {
