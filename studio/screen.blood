@@ -1,19 +1,20 @@
 /// How the model room looks: its shelves, the stand, and what is known of the thing on it.
 namespace life.studio
 
-const SIDE: f32 = 208.0
-const RIGHT: f32 = 316.0
+/// How wide the docks at the left and at the right are.
+pub const SIDE: f32 = 232.0
+pub const RIGHT: f32 = 316.0
 /// The stand reaches this much below the window, so that what stands in its middle has the room over it.
 const LOW: f32 = 1.30
 /// How far off it may be looked at.
 priv const LEAST: f32 = 0.5
 
 /// The whole of it. `facts` are what the game knows of the thing, a word and a value each; `stand` draws it in the middle of a
-/// ground of `WIDE` by `HIGH` points under the camera, turned as that says.
-pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Vec<Shown>, ui.Zoom| -> ()) {
+/// ground of `WIDE` by `HIGH` points under the camera, turned as that says. `bare` is the stand alone, for a picture of it.
+pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Vec<Shown>, ui.Zoom| -> (), bare: bool = false) {
     v.row("room", ui.Box.fill()) { mut v =>
-        r.shelves(mut v, e)
-        let size = ui.Size { w: std.num.max<f32>(v.width() - SIDE - RIGHT, 320.0), h: v.height() }
+        if !bare { r.shelves(mut v, e); upright(mut v, "left_line") }
+        let size = ui.Size { w: if bare { v.width() } else { std.num.max<f32>(v.width() - SIDE - RIGHT - 2.0, 320.0) }, h: v.height() }
         v.stack("middle", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             let was = v.open_room(ui.Size { h: size.h * LOW, ..size })
             v.stack("stand", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h * LOW) }) { mut v =>
@@ -25,9 +26,9 @@ pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
                 v.keep_drawing()
             }
             v.close_room(was)
-            r.sides_row(mut v, e)
+            if !bare { r.over_it(mut v, e, size) }
         }
-        r.known(mut v, e, facts)
+        if !bare { upright(mut v, "right_line"); r.known(mut v, e, facts) }
     }
 }
 
@@ -114,82 +115,111 @@ priv fn Room.metres(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size
 priv const UP: f32 = 0.8660254
 
 priv fn Room.shelves(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
-    plate(mut v, "shelves", SIDE) { mut v =>
-        vein.search_field(mut v, e, "find", "Find a model", r.find, { move words => .Find(words) })
+    dock(mut v, e, "shelves", "Models", "${r.things.len()}", SIDE) { mut v =>
+        v.col("search", ui.Box { w: .Fill, pad: ui.Insets { left: 8.0, top: 8.0, right: 8.0, bottom: 2.0 } }) { mut v => vein.search_field(mut v, e, "find", "Find a model", r.find, { move words => .Find(words) }) }
         let wanted = std.text.lower(r.find)
-        v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("all", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
-                let last = ""
-                for i in 0..r.things.len() {
-                    let t = r.things[i]
-                    if wanted != "" {
-                        if std.text.lower(t.name).contains(wanted) { line_key(mut v, e, "thing$i", t.name, t.shelf, i == r.shown.thing, .Take(i)) }
-                        continue
-                    }
-                    if t.shelf != last {
-                        last = t.shelf.clone()
-                        let many = 0u64
-                        for o in r.things { if o.shelf == t.shelf { many += 1u64 } }
-                        line_key(mut v, e, "shelf$i", t.shelf, "$many", false, .Open(t.shelf.clone()))
-                    }
-                    if r.open == t.shelf { line_key(mut v, e, "thing$i", t.name, "", i == r.shown.thing && !r.together, .Take(i), .Secondary, 10.0) }
+        listed(mut v, "list") { mut v =>
+            let last = ""
+            for i in 0..r.things.len() {
+                let t = r.things[i]
+                if wanted != "" {
+                    if std.text.lower(t.name).contains(wanted) { line_key(mut v, e, "thing$i", t.name, t.shelf, i == r.shown.thing, .Take(i)) }
+                    continue
                 }
+                if t.shelf != last {
+                    last = t.shelf.clone()
+                    let many = 0u64
+                    for o in r.things { if o.shelf == t.shelf { many += 1u64 } }
+                    line_key(mut v, e, "shelf$i", t.shelf, "$many", false, .Open(t.shelf.clone()))
+                }
+                if r.open == t.shelf { line_key(mut v, e, "thing$i", t.name, "", i == r.shown.thing && !r.together, .Take(i), .Secondary, 12.0) }
             }
         }
     }
 }
 
-priv fn small(style: vein.ButtonStyle = .Bordered) -> vein.ButtonSpec { vein.ButtonSpec { style, size: .Small } }
-
-/// Under the stand: from which side.
-priv fn Room.sides_row(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
-    v.col("under", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.all(12.0) }) { mut v =>
+/// Over the stand: at its top from which side it is seen and how, at its foot the time of what it does.
+priv fn Room.over_it(r: Room, mut v: ui.View<Msg>, e: vein.Env, size: ui.Size) {
+    v.col("over", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.all(OFF) }) { mut v =>
+        let acts = t_acts(r)
+        tools(mut v, "sides", .Hug) { mut v =>
+            let sides: [(str, f32); 4] = [("Front", 0.0), ("3/4", 45.0), ("Side", 90.0), ("Back", 180.0)]
+            for (name, turn) in sides { word_tool(mut v, e, name, name, !r.spins && r.side == turn, .Side(turn)) }
+            parted(mut v, "a")
+            tool(mut v, e, "spin", "Turn it round and round", "arrow.triangle.2.circlepath", r.spins, .Spin(!r.spins))
+            tool(mut v, e, "grid", "Metres on the ground", "ruler", r.grid && r.metre > 0.0, .Grid(!r.grid), "", r.metre <= 0.0 || r.together)
+            parted(mut v, "b")
+            tool(mut v, e, "together", "The whole shelf side by side", "square.grid.2x2", r.together, .Together(!r.together))
+            let act = std.num.min<u64>(r.shown.act, acts.len().saturating_sub(1u64))
+            let secs = if act < acts.len() { acts[act].secs } else { 0.0 }
+            tool(mut v, e, "strip", "All of the movement at once", "film", r.strip is .Some(_), .Strip(if r.strip is .Some(_) { .None } else { .Some(Strip { many: 8u64, step: std.num.max<f32>(secs, 0.8) / 8.0 }) }), "", act >= acts.len())
+        }
         v.spacer("space", .Fill, .Fill)
         if r.seen == .Both && !r.together {
-            v.row("which", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0 } }) { mut v =>
+            v.row("which", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 for (key, name) in [("was", "Before"), ("now", "After")] { v.col(key, ui.Box { w: .Fill, align: .Center }) { mut v => vein.span(mut v, e, "t", name, .Headline, .Primary) } }
             }
         }
-        v.row("sides", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { mut v =>
-            let sides: [(str, f32); 4] = [("Front", 0.0), ("3/4", 45.0), ("Side", 90.0), ("Back", 180.0)]
-            for (name, turn) in sides { vein.button(mut v, e, name, name, .Side(turn), small()) }
-            vein.button(mut v, e, "together", if r.together { "This one" } else { "The whole shelf" }, .Together(!r.together), small())
-            let act = std.num.min<u64>(r.shown.act, t_acts(r).len().saturating_sub(1u64))
-            if act < t_acts(r).len() { vein.button(mut v, e, "strip", if r.strip is .Some(_) { "Once" } else { "All of it" }, .Strip(if r.strip is .Some(_) { .None } else { .Some(Strip { many: 8u64, step: std.num.max<f32>(t_acts(r)[act].secs, 0.8) / 8.0 }) }), small()) }
-            vein.button(mut v, e, "spin", if r.spins { "Stand still" } else { "Go round" }, .Spin(!r.spins), small())
-            if r.metre > 0.0 && !r.together { vein.button(mut v, e, "grid", if r.grid { "No metres" } else { "Metres" }, .Grid(!r.grid), small()) }
-        }
+        if r.thing() is .Some(t) && (t.acts.len() > 0u64 || t.machine is .Some(_)) { r.time_row(mut v, e, t, std.num.min<f32>(size.w - 2.0 * OFF, 720.0)) }
     }
 }
 
 priv fn t_acts(r: Room) -> Vec<Act> { if r.thing() is .Some(t) { t.acts.clone() } else { [] } }
+priv fn Room.is_open(r: Room, name: str) -> bool { !r.shut.contains(name) }
 
 priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>) {
-    let .Some(t) = r.thing() else { return }
-    plate(mut v, "known", RIGHT) { mut v =>
-        vein.text(mut v, e, "name", t.name, .Headline, .Primary)
-        for i in 0..facts.len() {
-            v.row("fact$i", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                vein.span(mut v, e, "what", facts[i].0, .Caption, .Secondary)
-                v.spacer("space", .Fill, .Hug)
-                vein.span(mut v, e, "value", facts[i].1, .Caption, .Primary)
+    let .Some(t) = r.thing() else { dock(mut v, e, "known", "Details", "", RIGHT) { mut _v => }; return }
+    dock(mut v, e, "known", t.name, t.shelf, RIGHT) { mut v =>
+        v.scroll("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if r.made is .Some(m) && (m.other || m.wrong != "" || m.facts.len() > 0u64) { part(mut v, e, "change", "What the desk made", if m.ms > 0u64 { "${m.ms} ms" } else { "" }, r.is_open("change"), .Part("change")) { mut v => r.made_drawn(mut v, e, m) } }
+            if t.many || t.levels > 1u64 || r.lights.len() > 1u64 {
+                part(mut v, e, "seen", "Seen as", "", r.is_open("seen"), .Part("seen")) { mut v =>
+                    if t.many {
+                        property(mut v, e, "which", "Which one") { mut v =>
+                            vein.button(mut v, e, "before", "Before", .Which(-1), wide_key())
+                            v.row("n", ui.Box { w: .Fixed(32.0), h: .Hug, justify: .Center }) { mut v => vein.span(mut v, e, "t", "${r.shown.which}", .Footnote, .Primary) }
+                            vein.button(mut v, e, "after", "Next", .Which(1), wide_key())
+                        }
+                    }
+                    if t.levels > 1u64 {
+                        let names: Vec<str> = ["Auto"]
+                        for n in 0..t.levels { names.push(if n == 0u64 { "Near" } else if n + 1u64 == t.levels { "Far" } else { "$n" }) }
+                        property(mut v, e, "levels", "Detail") { mut v => vein.picker(mut v, e, "level", names, if r.shown.level is .Some(n) { n + 1u64 } else { 0u64 }, { i => .Level(if i == 0u64 { .None } else { .Some(i - 1u64) }) }, low_picker()) }
+                    }
+                    if r.lights.len() > 1u64 { property(mut v, e, "lights", "Light") { mut v => vein.picker(mut v, e, "light", r.lights, r.shown.light, { i => .Light(i) }, low_picker()) } }
+                }
+            }
+            if facts.len() > 0u64 {
+                part(mut v, e, "facts", "Measures", "", r.is_open("facts"), .Part("facts")) { mut v =>
+                    v.col("rows", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                        for i in 0..facts.len() {
+                            v.row("fact$i", ui.Box { w: .Fill, h: .Hug, min_h: 20.0, align: .Center, gap: 8.0 }) { mut v =>
+                                vein.span(mut v, e, "what", facts[i].0, .Footnote, .Secondary)
+                                v.spacer("space", .Fill, .Hug)
+                                vein.span(mut v, e, "value", facts[i].1, .Footnote, .Primary)
+                            }
+                        }
+                    }
+                }
+            }
+            if r.faults.len() > 0u64 {
+                // Pressed, each shows the moment it is at.
+                part(mut v, e, "faults", "Wrong in it", "${r.faults.len()}", r.is_open("faults"), .Part("faults")) { mut v =>
+                    for i in 0..r.faults.len() { line_key(mut v, e, "fault$i", r.faults[i].says, "${hundredths(r.faults[i].at)} s", false, .To(r.faults[i].at), .Orange) }
+                }
+            }
+            if t.machine is .Some(m) {
+                part(mut v, e, "ways", "What can happen", "", r.is_open("ways"), .Part("ways")) { mut v => r.walks(mut v, e, m); r.pictured(mut v, e, m) }
+            }
+            if t.acts.len() > 0u64 {
+                let act = std.num.min<u64>(r.shown.act, t.acts.len() - 1u64)
+                part(mut v, e, "acts", "What it does", "${t.acts.len()}", r.is_open("acts"), .Part("acts")) { mut v =>
+                    v.col("lines", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                        for i in 0..t.acts.len() { line_key(mut v, e, "act$i", t.acts[i].name, if t.acts[i].secs > 0.0 { "${hundredths(t.acts[i].secs)} s" } else { "" }, i == act, .Act(i)) }
+                    }
+                }
             }
         }
-        if r.made is .Some(m) { r.made_drawn(mut v, e, m) }
-        if t.many {
-            v.row("which", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
-                vein.button(mut v, e, "before", "One before", .Which(-1), vein.ButtonSpec { fill: true, ..small() })
-                vein.span(mut v, e, "n", "${r.shown.which}", .Caption, .Secondary)
-                vein.button(mut v, e, "after", "Another", .Which(1), vein.ButtonSpec { fill: true, ..small() })
-            }
-        }
-        if t.levels > 1u64 {
-            let names: Vec<str> = ["Auto"]
-            for n in 0..t.levels { names.push(if n == 0u64 { "Near" } else if n + 1u64 == t.levels { "Far" } else { "$n" }) }
-            vein.picker(mut v, e, "level", names, if r.shown.level is .Some(n) { n + 1u64 } else { 0u64 }, { i => .Level(if i == 0u64 { .None } else { .Some(i - 1u64) }) })
-        }
-        if r.lights.len() > 1u64 { vein.picker(mut v, e, "light", r.lights, r.shown.light, { i => .Light(i) }) }
-        if t.acts.len() > 0u64 || t.machine is .Some(_) { r.playing(mut v, e, t) }
     }
 }
 
@@ -197,56 +227,44 @@ priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
 priv fn Room.made_drawn(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: Made) {
     for i in 0..m.facts.len() {
         let f = m.facts[i]
-        v.row("made$i", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            vein.span(mut v, e, "what", f.what, .Caption, .Secondary)
+        v.row("made$i", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            vein.span(mut v, e, "what", f.what, .Footnote, .Secondary)
             v.spacer("space", .Fill, .Hug)
-            if f.was != "" { vein.span(mut v, e, "was", "${f.was}  >", .Caption, .Secondary) }
-            vein.span(mut v, e, "now", f.now, .Caption, if f.was != "" { .Orange } else { .Primary })
+            if f.was != "" { vein.span(mut v, e, "was", "${f.was}  >", .Footnote, .Secondary) }
+            vein.span(mut v, e, "now", f.now, .Footnote, if f.was != "" { .Orange } else { .Primary })
         }
     }
     if m.wrong != "" {
         v.scroll("wrong", ui.Box { w: .Fill, h: .Fixed(150.0) }) { mut v => vein.text(mut v, e, "words", m.wrong, .Caption, .Red) }
     }
     if m.other {
-        vein.picker(mut v, e, "seen", ["Before", "After", "Both"], match r.seen { .Before => 0u64, .After => 1u64, .Both => 2u64 }, { i => .Seen(if i == 0u64 { .Before } else if i == 1u64 { .After } else { .Both }) })
-        vein.button(mut v, e, "keep", "Keep it", .Keep, vein.ButtonSpec { fill: true, ..small(.Prominent) })
+        vein.picker(mut v, e, "seen", ["Before", "After", "Both"], match r.seen { .Before => 0u64, .After => 1u64, .Both => 2u64 }, { i => .Seen(if i == 0u64 { .Before } else if i == 1u64 { .After } else { .Both }) }, low_picker())
+        vein.button(mut v, e, "keep", "Keep it", .Keep, wide_key(.Prominent))
     }
-    if r.said != "" { vein.text(mut v, e, "said", r.said, .Caption, .Secondary) }
-    else if m.ms > 0u64 { vein.span(mut v, e, "took", "Made in ${m.ms} ms", .Caption, .Secondary) }
 }
 
-/// What it does, and its time.
-priv fn Room.playing(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing) {
+/// What the line along the foot says while this room is open.
+pub fn Room.says(r: Room) -> str {
+    if r.said != "" { return r.said.clone() }
+    if r.together { return "Press one of them to take it. Drag to move, scroll to come nearer." }
+    "Drag to move, scroll to come nearer, turn with two fingers."
+}
+
+/// The time of what it does: a step back and on, play, where it is in it, and how fast it goes.
+priv fn Room.time_row(r: Room, mut v: ui.View<Msg>, e: vein.Env, t: Thing, wide: f32) {
     let act = std.num.min<u64>(r.shown.act, t.acts.len().saturating_sub(1u64))
     // What goes through a machine does not begin again by itself.
     let round = if t.machine is .Some(_) { r.settles() } else { t.acts[act].secs }
-    if round > 0.0 {
-        let at = if t.machine is .Some(_) { std.f64.min(r.shown.secs, round.to_f64()).to_f32() } else { (r.shown.secs % round.to_f64()).to_f32() }
-        v.row("time", ui.Box { w: .Fill }) { mut v =>
-            vein.span(mut v, e, "at", "${hundredths(at)} s", .Caption, .Primary)
-            v.spacer("space", .Fill, .Hug)
-            vein.span(mut v, e, "of", "of ${hundredths(round)} s", .Caption, .Secondary)
-        }
-        vein.slider(mut v, e, "scrub", "Time", at, { x => .To(x) }, vein.Range { min: 0.0, max: round })
-    }
-    v.row("play", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-        vein.button(mut v, e, "back", "Back", .Step(-1.0 / 30.0), vein.ButtonSpec { fill: true, ..small() })
-        vein.button(mut v, e, "pause", if r.paused { "Play" } else { "Pause" }, .Pause(!r.paused), vein.ButtonSpec { fill: true, ..small(.Prominent) })
-        vein.button(mut v, e, "on", "On", .Step(1.0 / 30.0), vein.ButtonSpec { fill: true, ..small() })
-    }
-    let speeds: [f32; 4] = [0.1, 0.25, 0.5, 1.0]
-    let now = 3u64
-    for i in 0..4u64 { if speeds[i] == r.speed { now = i } }
-    vein.picker(mut v, e, "speed", ["1/10", "1/4", "1/2", "Full"], now, { i => .Speed(speeds[i]) })
-    // Pressed, each shows the moment it is at.
-    for i in 0..r.faults.len() { line_key(mut v, e, "fault$i", r.faults[i].says, "${hundredths(r.faults[i].at)} s", false, .To(r.faults[i].at), .Orange) }
-    v.scroll("acts", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("all", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
-            if t.machine is .Some(m) { r.walks(mut v, e, m) }
-            if t.machine is .Some(_) && t.acts.len() > 0u64 { v.spacer("by", .Fill, .Fixed(8.0)) }
-            for i in 0..t.acts.len() { line_key(mut v, e, "act$i", t.acts[i].name, if t.acts[i].secs > 0.0 { "${hundredths(t.acts[i].secs)} s" } else { "" }, i == act, .Act(i)) }
-            if t.machine is .Some(m) { r.pictured(mut v, e, m) }
-        }
+    let at = if round <= 0.0 { 0.0f32 } else if t.machine is .Some(_) { std.f64.min(r.shown.secs, round.to_f64()).to_f32() } else { (r.shown.secs % round.to_f64()).to_f32() }
+    tools(mut v, "time", .Fixed(wide)) { mut v =>
+        tool(mut v, e, "back", "One picture back", "backward.frame.fill", false, .Step(-1.0 / 30.0))
+        tool(mut v, e, "pause", if r.paused { "Play" } else { "Pause" }, if r.paused { "play.fill" } else { "pause.fill" }, false, .Pause(!r.paused))
+        tool(mut v, e, "on", "One picture on", "forward.frame.fill", false, .Step(1.0 / 30.0))
+        v.col("bar", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v => vein.slider(mut v, e.disabled(round <= 0.0), "scrub", "Time", at, { x => .To(x) }, vein.Range { min: 0.0, max: std.num.max<f32>(round, 0.01) }) }
+        v.row("at", ui.Box { w: .Fixed(84.0), h: .Hug, justify: .End }) { mut v => vein.span(mut v, e, "t", "${hundredths(at)} / ${hundredths(round)}", .Footnote, .Secondary) }
+        parted(mut v, "a")
+        let speeds: [(str, f32); 4] = [("1/10", 0.1), ("1/4", 0.25), ("1/2", 0.5), ("1", 1.0)]
+        for (name, to) in speeds { word_tool(mut v, e, "speed$name", name, r.speed == to, .Speed(to)) }
     }
 }
 
@@ -263,7 +281,7 @@ priv fn Room.pictured(r: Room, mut v: ui.View<Msg>, e: vein.Env, m: life.watch.M
     let .Some((is, _)) = r.at_what() else { return }
     v.spacer("space", .Fill, .Fixed(8.0))
     let .Some(course) = r.course else { return }
-    machine_drawn(mut v, e, "machine", course, 0u64, r.time, RIGHT - 20.0, is, is, { one => .Goes(one.clone()) })
+    machine_drawn(mut v, e, "machine", course, 0u64, r.time, RIGHT - 2.0 * PAD, is, is, { one => .Goes(one.clone()) })
 }
 
 fn hundredths(x: f32) -> str {

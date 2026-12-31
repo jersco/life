@@ -1,26 +1,40 @@
-/// The frame every studio stands in: a black that leans to violet, panels one step lighter with a hairline round them, and blood red
-/// for what is chosen and for the main button. Beside it burn three lights, and nothing else is coloured: ghost green for what goes
-/// well, witch violet for what is measured, candle for what was found. A picture in the middle keeps its own colours and is never tinted.
+/// The frame every studio stands in, laid out as an editor is: the rooms along the top, docks with a head on both sides, the
+/// thing itself in the middle with its tools floating over it, and one line along the foot where everything that is said is said.
+/// It is graphite without a hue, so that no colour in the middle is misjudged by what is round it, and blood red marks what is
+/// chosen and the one main button. Three lights burn beside it: ghost green for what goes well, witch violet for what is measured,
+/// candle for what was found.
+///
+/// Nothing in it moves when words come or go: a place that may be empty is there all the same. Every measure is a multiple of four.
 namespace life.studio
 
 /// The window's own ground, a panel on it, the lines round panels and keys, and a key's face.
-pub const GROUND: u32 = 0x0A080Du32
-pub const PANEL: u32 = 0x110E17u32
-pub const EDGE: u32 = 0x231D2Du32
-pub const EDGE_HIGH: u32 = 0x382F47u32
-pub const KEY: u32 = 0x211B2Bu32
+pub const GROUND: u32 = 0x0D0D0Fu32
+pub const PANEL: u32 = 0x17171Au32
+pub const EDGE: u32 = 0x26262Au32
+pub const EDGE_HIGH: u32 = 0x35353Au32
+pub const KEY: u32 = 0x27272Bu32
 /// The plate under the tab that is on.
-pub const CHOSEN: u32 = 0x3A2B50u32
+pub const CHOSEN: u32 = 0x343439u32
 /// Words: what is read, what stands beside it, and the quietest.
-pub const BONE: u32 = 0xF3EFF6u32
-pub const ASH: u32 = 0xA9A0B5u32
-pub const ASH_LOW: u32 = 0x857B93u32
+pub const BONE: u32 = 0xEDEDEFu32
+pub const ASH: u32 = 0xA3A3AAu32
+pub const ASH_LOW: u32 = 0x7E7E86u32
 /// The accent, and the four lights.
 pub const RED: u32 = 0xD3182Fu32
 pub const BLOOD: u32 = 0xF0304Au32
 pub const WITCH: u32 = 0x9A5CFFu32
 pub const GHOST: u32 = 0x3BD584u32
 pub const CANDLE: u32 = 0xF2A23Cu32
+
+/// How high a line of a list and a row of a panel are, the head of a dock, and the line along the foot of the window.
+pub const LINE_HIGH: f32 = 28.0
+pub const HEAD: f32 = 36.0
+pub const FOOT_HIGH: f32 = 28.0
+/// How far what is in a dock stands in from its sides.
+pub const PAD: f32 = 12.0
+/// How high the tools over the middle are, and how far they stand off its edge.
+pub const TOOLS: f32 = 36.0
+pub const OFF: f32 = 12.0
 
 pub fn light(hex: u32, a: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(hex, a) }
 
@@ -30,37 +44,35 @@ pub fn theme() -> vein.Theme {
         tint: vein.same(RED), focus: .Some(vein.same(BLOOD)), background: vein.same(GROUND), deep: .Some(vein.same(GROUND))
         outline: vein.same(EDGE_HIGH), line: vein.same(EDGE), card: vein.same(PANEL), panel: vein.same(PANEL), sheet: vein.same(PANEL)
         primary: vein.same(BONE), secondary: vein.same(ASH), tertiary: vein.same(ASH_LOW), fill: vein.same(KEY), fill_pressed: vein.same(EDGE_HIGH)
-        groove: vein.same(GROUND), segment_groove: .Some(vein.same(GROUND)), segment_edge: .Some(vein.same(EDGE)), segment_rest: .Some(vein.same(ASH)), track: vein.same(EDGE)
+        groove: vein.same(GROUND), segment_groove: .Some(vein.same(GROUND)), segment_edge: .Some(vein.same(EDGE)), segment_rest: .Some(vein.same(ASH)), track: vein.same(EDGE_HIGH)
         plate: vein.same(CHOSEN), chosen: .Some(vein.same(CHOSEN)), segment_chosen: .Some(vein.same(CHOSEN)), on_chosen: .Some(vein.same(BONE))
     } }
 }
 
-/// The row at the top of a studio, `high` points: its mark and name (set in the font family `face`; either may be left out), then what `body` puts there. Where the window's own buttons
-/// stand over it (a clear title bar) it begins beside them, so it takes no room besides.
-pub fn top_bar<M>(mut v: ui.View<M>, e: vein.Env, high: f32, mark: str, name: str, face: str, body: |mut ui.View<M>| -> ()) {
-    let buttons: f32 = if e.look.mouse && e.look.safe.top > 0.0 { 74.0 } else { 0.0 }
-    let ground = v.style(ui.Style { bg: .Some(light(GROUND)), pad: ui.Insets { left: 12.0 + buttons, top: 0.0, right: 12.0, bottom: 0.0 } })
-    v.col("bar", ui.Box { w: .Fill, h: .Fixed(high) }) { mut v =>
-        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, style: ground }) { mut v =>
-            if mark != "" { v.picture("mark", ui.Size { w: 38.0, h: 34.0 }, mark, .Contain); v.decorative() }
-            if name != "" {
-                v.text("name", name, v.style(ui.Style { font: e.type_of(vein.family(face), e.pt(23.0), ui.FACE_REGULAR, .Left), color: .Some(light(0xE6BE74u32)), pad: ui.Insets.zero() }))
-                v.spacer("after", .Fixed(8.0), .Hug)
-            }
-            body(mut v)
-        }
-    }
+/// A row of choices as low as a row of a panel.
+pub fn low_picker() -> vein.PickerSpec { vein.PickerSpec { height: LINE_HIGH, text: 12.0 } }
+/// A button as wide as there is room.
+pub fn wide_key(style: vein.ButtonStyle = .Bordered, off: bool = false) -> vein.ButtonSpec { vein.ButtonSpec { style, size: .Small, fill: true, disabled: off } }
+
+priv fn sides(x: f32, y: f32 = 0.0) -> ui.Insets { ui.Insets { left: x, top: y, right: x, bottom: y } }
+/// A symbol in the middle of its box.
+priv fn symbol<M>(mut v: ui.View<M>, key: str, name: str, box: f32, points: f32, ink: u32, a: f32 = 1.0) { v.system_symbol(key, name, box, points, ui.FACE_MEDIUM, .Color { color: light(ink, a) }); v.decorative() }
+
+/// The row at the top of a studio, `high` points. Where the window's own buttons stand over it (a clear title bar) it begins beside
+/// them, so it takes no room besides.
+pub fn top_bar<M>(mut v: ui.View<M>, e: vein.Env, high: f32, body: |mut ui.View<M>| -> ()) {
+    let buttons: f32 = if e.look.mouse && e.look.safe.top > 0.0 { 76.0 } else { 0.0 }
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(high), align: .Center, gap: 8.0, style: v.style(ui.Style { bg: .Some(light(GROUND)), pad: ui.Insets { left: PAD + buttons, top: 0.0, right: PAD, bottom: 0.0 } }) }) { mut v => body(mut v) }
 }
 
-/// How far a studio's sheet stands in from the sides and the foot of the window.
-pub const SHEET_IN: f32 = 7.0
-/// How round its corners are.
-pub const SHEET_ROUND: f32 = 11.0
+/// How far a studio's sheet stands in from the sides of the window, and how round its corners are.
+pub const SHEET_IN: f32 = 8.0
+pub const SHEET_ROUND: f32 = 10.0
 
-/// All of a studio under its top bar: one sheet with round corners, set a little into the window's own ground. `high` is the bar's.
+/// All of a studio between its top bar, `high` points, and the line along its foot: one sheet with round corners.
 pub fn sheet<M>(mut v: ui.View<M>, high: f32, body: |mut ui.View<M>| -> ()) {
-    let room = ui.Size { w: v.width() - 2.0 * SHEET_IN, h: v.height() - high - SHEET_IN }
-    v.col("under", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SHEET_IN, top: 0.0, right: SHEET_IN, bottom: SHEET_IN } }) { mut v =>
+    let room = ui.Size { w: v.width() - 2.0 * SHEET_IN, h: v.height() - high - FOOT_HIGH }
+    v.col("under", ui.Box { w: .Fill, h: .Fixed(room.h), style: v.style(ui.Style { bg: .Some(light(GROUND)), pad: sides(SHEET_IN) }) }) { mut v =>
         let was = v.open_room(room)
         v.stack("sheet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(light(PANEL)), radius: SHEET_ROUND, clip_children: true, pad: ui.Insets.zero() }) }) { mut v =>
             body(mut v)
@@ -71,31 +83,123 @@ pub fn sheet<M>(mut v: ui.View<M>, high: f32, body: |mut ui.View<M>| -> ()) {
     }
 }
 
+/// The line along the foot: at its left what was said last, or what may be done here; at its right what `body` puts there. It is
+/// always there and never higher, whatever is said.
+pub fn foot<M>(mut v: ui.View<M>, e: vein.Env, says: str, body: |mut ui.View<M>| -> ()) {
+    v.row("foot", ui.Box { w: .Fill, h: .Fixed(FOOT_HIGH), align: .Center, gap: 16.0, style: v.style(ui.Style { bg: .Some(light(GROUND)), pad: sides(16.0) }) }) { mut v =>
+        v.col("says", ui.Box { w: .Fill, h: .Hug }) { mut v => vein.text(mut v, e, "t", says, .Caption2, .Secondary, 1u64) }
+        body(mut v)
+    }
+}
+
 /// One of the rooms named in the top bar, as a tab of the window. The one that is on lies on a plate; the rest are only words.
-pub fn tab<M>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, on: bool, move tap: M) {
+pub fn tab<M>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, mark: str, on: bool, move tap: M) {
     vein.pressable(mut v, e, key, words, ui.Box.hug(), move tap) { mut v, press =>
-        let bg = if on { light(CHOSEN) } else { light(0xffffffu32, 0.08 * press) }
-        v.row("in", ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, style: v.style(ui.Style { bg: .Some(bg), radius: 8.0, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 } }) }) { mut v =>
+        let style = if on { ui.Style { bg: .Some(light(CHOSEN)), radius: 7.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 12.0, bottom: 0.0 } } } else { ui.Style { bg: .Some(light(0xffffffu32, 0.08 * press)), hover_bg: .Some(light(0xffffffu32, 0.05)), radius: 7.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 12.0, bottom: 0.0 } } }
+        v.row("in", ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, gap: 6.0, style: v.style(style) }) { mut v =>
+            symbol(mut v, "mark", mark, 18.0, 13.0, if on { BLOOD } else { ASH_LOW })
             vein.span(mut v, e, "t", words, .Subheadline, if on { .Primary } else { .Secondary })
         }
     }
 }
 
-/// One side of a studio's window.
-pub fn plate<M>(mut v: ui.View<M>, key: str, wide: f32, body: |mut ui.View<M>| -> ()) {
-    let ground = v.style(ui.Style { bg: .Some(light(PANEL)), border: .Some(light(EDGE)), border_w: 1.0, pad: ui.Insets.all(10.0), clip_children: true })
-    v.col(key, ui.Box { w: .Fixed(wide), h: .Fill, gap: 8.0, style: ground }) { mut v => body(mut v) }
+/// A symbol to press, with what it does in a tip beside it. The one that is on lies on red.
+pub fn tool<M: std.Clone>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, mark: str, on: bool, move tap: M, keys: str = "", off: bool = false) {
+    vein.tooltip(mut v, e, "${key}_tip", words, vein.TipSpec { keys: keys.clone() }) { mut v =>
+        vein.pressable(mut v, e.disabled(off), key, words, ui.Box.hug(), tap.clone()) { mut v, press =>
+            let style = if on { ui.Style { bg: .Some(light(RED)), radius: 6.0, pad: ui.Insets.zero() } } else { ui.Style { bg: .Some(light(0xffffffu32, 0.10 * press)), hover_bg: .Some(light(0xffffffu32, 0.07)), radius: 6.0, pad: ui.Insets.zero() } }
+            v.row("in", ui.Box { w: .Fixed(32.0), h: .Fixed(LINE_HIGH), align: .Center, justify: .Center, style: v.style(style) }) { mut v => symbol(mut v, "mark", mark, 20.0, 14.0, if on { BONE } else { 0xC9C9CFu32 }) }
+        }
+    }
+}
+/// The same with words for a symbol, where no symbol says it; the one that is on lies on a plate, for it is set and not held in the hand.
+pub fn word_tool<M>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, on: bool, move tap: M) {
+    vein.pressable(mut v, e, key, words, ui.Box.hug(), move tap) { mut v, press =>
+        let style = if on { ui.Style { bg: .Some(light(CHOSEN)), radius: 6.0, pad: sides(10.0) } } else { ui.Style { bg: .Some(light(0xffffffu32, 0.10 * press)), hover_bg: .Some(light(0xffffffu32, 0.07)), radius: 6.0, pad: sides(10.0) } }
+        v.row("in", ui.Box { w: .Hug, h: .Fixed(LINE_HIGH), align: .Center, style: v.style(style) }) { mut v => vein.span(mut v, e, "t", words, .Footnote, .Primary) }
+    }
 }
 
-/// A line that can be pressed: words, and what is told of it at the end. The chosen one lies on red glass.
+/// Tools in a row of their own that floats over the middle. What lies under it is not touched through it.
+pub fn tools<M>(mut v: ui.View<M>, key: str, wide: ui.Sizing, body: |mut ui.View<M>| -> ()) {
+    let ground = v.style(ui.Style { bg: .Some(light(PANEL, 0.94)), radius: 9.0, border: .Some(light(EDGE_HIGH)), border_w: 1.0, pad: sides(4.0) })
+    v.row(key, ui.Box { w: wide, h: .Fixed(TOOLS), align: .Center, gap: 2.0, style: ground }) { mut v => body(mut v) }
+    v.covers()
+}
+/// Between two groups of tools.
+pub fn parted<M>(mut v: ui.View<M>, key: str) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(16.0), pad: sides(5.0) }) { mut v => v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(light(EDGE_HIGH)), pad: ui.Insets.zero() }) }) }
+}
+
+/// One side of a studio's window: a head with its name, and at its end how many there are or what is to be told; and under it what
+/// `body` puts there, from edge to edge.
+pub fn dock<M>(mut v: ui.View<M>, e: vein.Env, key: str, name: str, end: str, wide: f32, body: |mut ui.View<M>| -> ()) {
+    v.col(key, ui.Box { w: .Fixed(wide), h: .Fill, style: v.style(ui.Style { bg: .Some(light(PANEL)), clip_children: true, pad: ui.Insets.zero() }) }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, h: .Fixed(HEAD), align: .Center, gap: 8.0, pad: sides(PAD) }) { mut v =>
+            v.col("name", ui.Box { w: .Fill, h: .Hug }) { mut v => vein.text(mut v, e, "t", name, .Headline, .Primary, 1u64) }
+            if end != "" { vein.span(mut v, e, "end", end, .Caption2, .Tertiary) }
+        }
+        line(mut v, "under")
+        let was = v.open_room(ui.Size { w: wide, h: v.height() - HEAD - 1.0 })
+        body(mut v)
+        v.close_room(was)
+    }
+}
+/// A hairline from edge to edge.
+pub fn line<M>(mut v: ui.View<M>, key: str) { v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(light(EDGE)), pad: ui.Insets.zero() }) }) }
+/// The line between a dock and the middle.
+pub fn upright<M>(mut v: ui.View<M>, key: str) { v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(light(EDGE)), pad: ui.Insets.zero() }) }) }
+
+/// All that a dock lists, which scrolls.
+pub fn listed<M>(mut v: ui.View<M>, key: str, body: |mut ui.View<M>| -> ()) {
+    v.scroll(key, ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("all", ui.Box { w: .Fill, gap: 1.0, pad: ui.Insets.all(6.0) }) { mut v => body(mut v) } }
+}
+/// What stands at the foot of a dock and does not scroll with it.
+pub fn settled<M>(mut v: ui.View<M>, key: str, body: |mut ui.View<M>| -> ()) {
+    line(mut v, "${key}_line")
+    v.col(key, ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.all(PAD) }) { mut v => body(mut v) }
+}
+
+/// A part of a dock under a head of its own. Pressed, the head shuts it and opens it again.
+pub fn part<M>(mut v: ui.View<M>, e: vein.Env, key: str, name: str, end: str, open: bool, move tap: M, body: |mut ui.View<M>| -> ()) {
+    v.col(key, ui.Box { w: .Fill }) { mut v =>
+        vein.pressable(mut v, e, "head", name, ui.Box { w: .Fill, h: .Hug }, move tap) { mut v, press =>
+            v.row("in", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 4.0, style: v.style(ui.Style { bg: .Some(light(0xffffffu32, 0.06 * press)), hover_bg: .Some(light(0xffffffu32, 0.03)), pad: ui.Insets { left: 6.0, top: 0.0, right: PAD, bottom: 0.0 } }) }) { mut v =>
+                symbol(mut v, "turn", if open { "chevron.down" } else { "chevron.right" }, 16.0, 9.0, ASH_LOW)
+                v.col("name", ui.Box { w: .Fill, h: .Hug }) { mut v => vein.text(mut v, e, "t", name, .Footnote, .Primary, 1u64) }
+                if end != "" { vein.span(mut v, e, "end", end, .Caption2, .Tertiary) }
+            }
+        }
+        if open { v.col("in", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: PAD } }) { mut v => body(mut v) } }
+        line(mut v, "end")
+    }
+}
+
+/// How wide the names of what is set in a dock are.
+priv const NAMES: f32 = 84.0
+/// One thing that is set or told: its name at the left, always as wide, and what it is beside it.
+pub fn property<M>(mut v: ui.View<M>, e: vein.Env, key: str, name: str, body: |mut ui.View<M>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(LINE_HIGH), align: .Center, gap: 8.0 }) { mut v =>
+        v.col("name", ui.Box { w: .Fixed(NAMES), h: .Hug }) { mut v => vein.text(mut v, e, "t", name, .Footnote, .Secondary, 1u64) }
+        v.row("is", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0 }) { mut v => body(mut v) }
+    }
+}
+/// A number that is dragged, with what it is now at the end in a place that is always as wide.
+pub fn dragged<M: std.Clone + std.Storable>(mut v: ui.View<M>, e: vein.Env, key: str, name: str, value: f32, low: f32, high: f32, told: str, send: |f32| -> M, off: bool = false) {
+    property(mut v, e, key, name) { mut v =>
+        v.col("bar", ui.Box { w: .Fill, h: .Hug }) { mut v => vein.slider(mut v, e.disabled(off), "slider", name, value, { x => send(x) }, vein.Range { min: low, max: high }) }
+        v.row("told", ui.Box { w: .Fixed(52.0), h: .Hug, justify: .End }) { mut v => vein.span(mut v, e, "t", told, .Footnote, if off { .Tertiary } else { .Primary }) }
+    }
+}
+
+/// A line that can be pressed: words, and what is told of it at the end. The chosen one lies on red.
 pub fn line_key<M>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, end: str, on: bool, move tap: M, ink: vein.Ink = .Primary, inset: f32 = 0.0) {
     vein.pressable(mut v, e, key, words, ui.Box { w: .Fill, h: .Hug }, move tap) { mut v, press =>
-        let pad = ui.Insets { left: 8.0 + inset, top: 3.0, right: 8.0, bottom: 3.0 }
-        let plain = ui.Style { bg: .Some(light(0xffffffu32, 0.08 * press)), radius: 6.0, pad }
-        let chosen = ui.Style { gradient: .Some(ui.Gradient { from: light(BLOOD, 0.34), to: light(BLOOD, 0.15), vertical: true, rim_alpha: 0.2 }), radius: 6.0, border_w: 1.0, border: .Some(light(0xFF5F70u32, 0.30)), pad }
-        v.row("in", ui.Box { w: .Fill, min_h: 26.0, align: .Center, gap: 6.0, style: v.style(if on { chosen } else { plain }) }) { mut v =>
+        let pad = ui.Insets { left: 8.0 + inset, top: 4.0, right: 8.0, bottom: 4.0 }
+        let style = if on { ui.Style { bg: .Some(light(RED, 0.30)), radius: 5.0, pad } } else { ui.Style { bg: .Some(light(0xffffffu32, 0.08 * press)), hover_bg: .Some(light(0xffffffu32, 0.04)), radius: 5.0, pad } }
+        v.row("in", ui.Box { w: .Fill, min_h: LINE_HIGH, align: .Center, gap: 8.0, style: v.style(style) }) { mut v =>
             v.col("words", ui.Box { w: .Fill }) { mut v => vein.text(mut v, e, "t", words, .Footnote, if on { .Primary } else { ink }, 2u64) }
-            if end != "" { vein.span(mut v, e, "end", end, .Caption, .Secondary) }
+            if end != "" { vein.span(mut v, e, "end", end, .Caption2, if on { .Secondary } else { .Tertiary }) }
         }
     }
 }

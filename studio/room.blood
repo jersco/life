@@ -162,6 +162,8 @@ pub enum Msg {
     Strip(Option<Strip>)
     /// What was made of it goes into the game.
     Keep
+    /// A part of the dock at the right is shut, or opened again.
+    Part(str)
 }
 
 /// The stand's ground, in points: what is on it stands in the middle.
@@ -175,6 +177,7 @@ pub struct Room {
     /// Points of the stand to a metre: with it there is a grid of metres.
     pub metre: f32 = 0.0
     find: str = ""
+    shut: Vec<str> = []
     open: str = ""
     time: f64 = 0.0
     pub paused: bool = false
@@ -250,6 +253,7 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
         .To(secs) => { r.paused = true; r.shown.secs = secs.to_f64() }
         .Step(by) => { r.paused = true; r.shown.secs = std.num.max<f64>(r.shown.secs + by.to_f64(), 0.0) }
         .Grid(on) => r.grid = on
+        .Part(name) => if r.shut.contains(name) { r.shut = [ one.clone() for one in r.shut if one != name ] } else { r.shut.push(name.clone()) }
         .Seen(to) => {
             // Two need more room than one.
             if to != r.seen && (to == .Both || r.seen == .Both) { r.taken += 1u64 }
