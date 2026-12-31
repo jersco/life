@@ -4,6 +4,8 @@ namespace life.studio.desk
 
 /// Where the lock file lies, under the game's folder.
 priv const WINDOW_FILE: str = "build/studio/window.lock"
+/// Where a desk that serves windows says that it is there, in the same words.
+priv const DESK_FILE: str = "build/studio/desk.lock"
 /// How long a lock may stand before it is taken over for stale, in seconds.
 priv const WINDOW_STALE: u64 = 60u64
 /// How long to wait for the window before saying who has it, in thousandths of a second.
@@ -38,7 +40,7 @@ priv fn pid_alive(pid: u64) -> bool needs { std.sys.Process } {
 }
 
 /// The second of the wall clock now.
-priv fn now_seconds() -> u64 needs { std.sys.Clock } {
+fn now_seconds() -> u64 needs { std.sys.Clock } {
     let ns = std.time.wall_ns()
     if ns <= 0 { 0u64 } else { (ns / 1000000000).to_u64() }
 }
@@ -69,6 +71,13 @@ pub fn holds_window(root: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys
     }
     ""
 }
+
+/// A desk says that it is open; and whether one is.
+fn opens_desk(root: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    makes_folder("$root/build/studio")
+    std.sys.Fs.write_atomic("$root/$DESK_FILE", std.bytes.of_str("${std.sys.Process.pid()} ${now_seconds()}\n")) ?? ()
+}
+pub fn desk_open(root: str) -> bool needs { std.sys.Fs, std.sys.Process } { let (pid, _) = lock_holder("$root/$DESK_FILE"); pid != 0u64 && pid_alive(pid) }
 
 /// Lets the window go, where this process holds it.
 pub fn lets_go_window(root: str) needs { std.sys.Fs, std.sys.Process } {
