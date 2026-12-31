@@ -218,15 +218,15 @@ fn in_faces(
         // A mass of leaves is round, not cut: it looks the way its maker says, with only a breath of its faces left.
         n = n.mix(smooth, LEAF_ROUND).add(smooth.scale(1e-9)).normalize()
         let up = (n.z * 0.62 + 0.38).clamp(0.0, 1.0)
-        own = life.shader.leaf_tone(bgpu.rgb(v.tint), bgpu.py(v.dark), 1.0).scale(0.42 + 0.66 * open)
+        own = life.shader.leaf_tone(bgpu.rgb(v.tint), bgpu.py(v.dark), 1.0).scale(0.62 + 0.42 * open)
         // Each leaf of a picture has a light of its own; from afar they run together into one soft tone.
-        if painted_ {
+        if painted_ && bgpu.len2(dx) + bgpu.len2(dy) > 1e-7 {
             let small = life.shader.level_of(bgpu.tex_size_layer(stuff), dx, dy)
             let paint = life.shader.as_light(bgpu.rgb(bgpu.sample_level_layer(stuff, round, v.uv, 0, small + 0.35))).scale(LEAF_PAINT)
             // A leaf of a few pixels would glitter as the land is moved: it is told more softly.
-            own = own.mul(paint.mix(bgpu.v3s(1.0), 0.15 + 0.55 * bgpu.smoothstep(0.8, 3.2, small)))
+            own = own.mul(paint.mix(bgpu.v3s(1.0), 0.66 + 0.34 * bgpu.smoothstep(0.4, 1.6, small)))
         }
-        own = own.scale(0.84 + 0.32 * dabs).mul(bgpu.v3(0.52, 0.66, 0.78).mix(bgpu.v3(1.36, 1.24, 0.84), up))
+        own = own.scale(0.93 + 0.14 * dabs).mul(bgpu.v3(0.60, 0.74, 0.80).mix(bgpu.v3(1.24, 1.18, 0.88), up))
     } else {
         if (bgpu.uy(v.what) & 10) == 2 { own = bgpu.rgb(v.own).scale(0.35 + 0.65 * (own.y * 1.5).clamp(0.0, 1.0)) }
         own = own.mul(bgpu.rgb(v.tint)).scale(1.12)
