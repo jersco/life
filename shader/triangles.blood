@@ -1,0 +1,18 @@
+/// The triangles of ground and water in facets (`facets.blood`, `facets_water.blood`): how the grid's corners are set aside, the same in every
+/// piece and at every fineness that has them.
+namespace life.shader.triangles
+
+/// How far a corner is set aside, in squares.
+const ASIDE: f32 = 0.56
+
+/// Squares of half a tile to a square of a piece as coarse as `coarser`; the sheet under everything says 6 and is of the third.
+pub fn squares(coarser: f32) -> f32 { (1u32 << (bgpu.select_f32(coarser, 3.0, coarser > 5.5) + 0.5).to_u32()).to_f32() }
+/// A place of the world in half tiles from the grid's first corner.
+pub fn halves(p: simd<f32, 2>, numbers: life.GroundNumbers) -> simd<f32, 2> {
+    let d = (p - bgpu.xy(numbers.facets)) / bgpu.v2(bgpu.z(numbers.facets) * 0.5, bgpu.z(numbers.facets) * 0.25)
+    bgpu.v2(bgpu.px(d) + bgpu.py(d), bgpu.py(d) - bgpu.px(d))
+}
+/// How far the corner at `half`, in half tiles, is set aside, in squares.
+pub fn set_aside(half: simd<f32, 2>) -> simd<f32, 2> { bgpu.v2(life.shader.earth.thrown(half) - 0.5, life.shader.earth.thrown(half + bgpu.v2(5021.0, 317.0)) - 0.5) * ASIDE }
+pub fn right4(v: simd<f32, 4>) -> simd<f32, 4> { bgpu.v4p(bgpu.dpdx(bgpu.xy(v)), bgpu.dpdx(bgpu.zw(v))) }
+pub fn down4(v: simd<f32, 4>) -> simd<f32, 4> { bgpu.v4p(bgpu.dpdy(bgpu.xy(v)), bgpu.dpdy(bgpu.zw(v))) }

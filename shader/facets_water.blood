@@ -1,0 +1,163 @@
+/// Water beside ground in facets (`facets.blood`): the same triangles, whose corners rise and sink, so that each turns its one colour to
+/// the sky and the sun as it leans. It is shallow and clear by the shore, dark far out, and by the shore some of them foam. It reads no
+/// texture at all. Its points are those of `surface.blood`.
+namespace life.shader.facets_water
+
+@derive(Copy)
+pub struct Corner {
+    @bgpu.location(2) @bgpu.packed(uint16) pub place: simd<u32, 4>
+    /// how far out from land over 9 tiles, how much waves break here, how fast it runs, how far it covers
+    @bgpu.location(3) @bgpu.packed(unorm8) pub color: simd<f32, 4>
+    @bgpu.location(4) @bgpu.packed(unorm8) pub lie: simd<f32, 4>
+    @bgpu.location(5) @bgpu.packed(sint16) pub lift: bgpu.IVec2
+}
+
+@derive(Copy)
+pub struct Varying {
+    @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4s(0.0)
+    /// in squares of the grid, and the same as the corners were set aside
+    @bgpu.location(0) pub grid: simd<f32, 4> = bgpu.v4s(0.0)
+    @bgpu.location(1) pub color: simd<f32, 4> = bgpu.v4s(0.0)
+    /// on the screen, and on the land
+    @bgpu.location(2) pub at: simd<f32, 4> = bgpu.v4s(0.0)
+    /// what lamps give; how high the sun must stand
+    @bgpu.location(3) pub lamp: simd<f32, 4> = bgpu.v4s(0.0)
+    /// squares of half a tile to one of its; whether it is a sheet without a grid; how far it is lifted; its paint
+    @bgpu.location(4) @bgpu.interpolate(flat) pub how: simd<f32, 4> = bgpu.v4s(0.0)
+}
+
+/// How high the corners rise, in tiles.
+const SWELL: f32 = 0.16
+/// How much of its bed is lost to a tile out.
+const DEEP: f32 = 0.80
+
+/// @vertex
+pub fn vs(piece: life.shader.Piece, shape: Corner, @bgpu.group(0) @bgpu.binding(3) numbers: life.GroundNumbers, @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door) -> Varying {
+    let place = bgpu.f4_of_u4(shape.place)
+    let still = bgpu.xy(piece.at) + bgpu.xy(place) * bgpu.z(piece.at)
+    let sheet = bgpu.step(8.5, bgpu.z(piece.first))
+    let many = life.shader.triangles.squares(bgpu.select_f32(bgpu.z(piece.first), bgpu.y(numbers.art), sheet > 0.5))
+    let wide = bgpu.z(numbers.facets)
+    let half = life.shader.triangles.halves(still, numbers)
+    let aside = bgpu.v2s(0.0)
+    if sheet < 0.5 {
+        half = bgpu.floor2(half + 0.5)
+        aside = life.shader.triangles.set_aside(half) * many
+    }
+    let flat_ = still + bgpu.v2((bgpu.px(aside) - bgpu.py(aside)) * wide * 0.25, (bgpu.px(aside) + bgpu.py(aside)) * wide * 0.125)
+    let lift = shape.lift.x.to_f32() / 64.0
+    let at = life.shader.on_screen(flat_, door) - bgpu.v2(0.0, lift * door.zoom)
+    let out = Varying {}
+    out.position = bgpu.door_place(door, at)
+    out.position = bgpu.with_z(out.position, (life.shader.how_deep(flat_, lift, door) + (bgpu.z(piece.first) - bgpu.y(numbers.art)).max(0.0) * 70.0 / life.shader.how_far(door)).clamp(0.001, 0.999))
+    if sheet > 0.5 { out.position = bgpu.with_z(out.position, 0.9996) }
+    out.grid = bgpu.v4p(half / many, (half + aside) / many)
+    out.color = shape.color
+    out.at = bgpu.v4p(at, flat_)
+    let lamp = bgpu.v3s(0.0)
+    if bgpu.w(numbers.art) > 0.5 && sheet < 0.5 { lamp = life.shader.lamps_at_corner(flat_, 0.0, bgpu.v3(0.0, 0.0, 1.0), numbers.hour, numbers.lit, life.shader.earth.lamps_now(numbers), door) }
+    out.lamp = lamp.to4(bgpu.w(shape.lie))
+    out.how = bgpu.v4(many, sheet, lift, bgpu.x(shape.lie) * 255.0)
+    out
+}
+
+/// Where corner `i` of a grid of `many` half tiles is, in its squares, and how high it is just now.
+fn corner(i: simd<f32, 2>, many: f32, t: f32) -> bgpu.Vec3 {
+    let p = i + life.shader.triangles.set_aside(i * many)
+    let own = life.shader.earth.thrown(i * many + bgpu.v2(-733.0, 91.0)) * life.shader.TAU
+    let q = p * many
+    // Three swells that cross, no two of one length, and each corner's own bobbing: the more of it the larger its triangles are.
+    let swell = 0.42 * (bgpu.dot2(q, bgpu.v2(0.46, 0.21)) + t * 0.9).sin() + 0.34 * (bgpu.dot2(q, bgpu.v2(-0.27, 0.71)) + t * 0.7).sin() + 0.30 * (bgpu.dot2(q, bgpu.v2(0.093, -0.127)) + t * 0.31).sin()
+    swell = swell / (1.0 + 0.35 * (many - 1.0)) + 0.55 * (t * 1.25 + own).sin()
+    bgpu.v3p(p, swell)
+}
+/// On which side of the line from `a` to `b` a place is.
+fn beside(p: simd<f32, 2>, a: bgpu.Vec3, b: bgpu.Vec3) -> f32 { (b.x - a.x) * (bgpu.py(p) - a.y) - (b.y - a.y) * (bgpu.px(p) - a.x) }
+
+/// @fragment
+pub fn fs(
+    v: Varying,
+    @bgpu.group(0) @bgpu.binding(3) numbers: life.GroundNumbers,
+    @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
+) -> simd<f32, 4> {
+    let gx = life.shader.triangles.right4(v.grid)
+    let gy = life.shader.triangles.down4(v.grid)
+    let cx = life.shader.triangles.right4(v.color)
+    let cy = life.shader.triangles.down4(v.color)
+    let t = door.time
+    let many = bgpu.x(v.how)
+    let cell = bgpu.floor2(bgpu.xy(v.grid))
+    let within = bgpu.xy(v.grid) - cell
+    let second = bgpu.step(1.0, bgpu.px(within) + bgpu.py(within))
+    let one = corner(cell + bgpu.v2(1.0, 0.0), many, t)
+    let two = corner(cell + bgpu.v2(0.0, 1.0), many, t)
+    let last = corner(cell + bgpu.v2s(second), many, t)
+    let color = v.color
+    if bgpu.y(v.how) > 0.5 {
+        // The open sea is one sheet: its corners do not know their triangles, so the pixel goes and looks beyond whose sides it lies.
+        let p = bgpu.xy(v.grid)
+        for step_ in 0u32..2 {
+            let a = corner(cell, many, t)
+            let d = corner(cell + bgpu.v2s(1.0), many, t)
+            let go = bgpu.v2s(0.0)
+            if beside(p, a, one) < 0.0 { go = bgpu.with_py(go, -1.0) } else if beside(p, two, d) > 0.0 { go = bgpu.with_py(go, 1.0) }
+            if beside(p, a, two) > 0.0 { go = bgpu.with_px(go, -1.0) } else if beside(p, one, d) < 0.0 { go = bgpu.with_px(go, 1.0) }
+            if bgpu.px(go) == 0.0 && bgpu.py(go) == 0.0 { break }
+            cell = cell + go
+            one = corner(cell + bgpu.v2(1.0, 0.0), many, t)
+            two = corner(cell + bgpu.v2(0.0, 1.0), many, t)
+        }
+        second = bgpu.step(beside(p, one, two), 0.0)
+        last = corner(cell + bgpu.v2s(second), many, t)
+    } else {
+        // What a corner says, at the middle of the triangle.
+        let to = bgpu.v2s((1.0 + second) / 3.0) - within
+        let det = bgpu.x(gx) * bgpu.y(gy) - bgpu.x(gy) * bgpu.y(gx)
+        let one_over = bgpu.select_f32(1.0 / det, 0.0, det.abs() < 1e-9)
+        color = color + cx * ((bgpu.px(to) * bgpu.y(gy) - bgpu.x(gy) * bgpu.py(to)) * one_over) + cy * ((bgpu.x(gx) * bgpu.py(to) - bgpu.y(gx) * bgpu.px(to)) * one_over)
+    }
+    let id = bgpu.v2(bgpu.px(cell) * 2.0 + second, bgpu.py(cell))
+    let r1 = life.shader.earth.thrown(id + bgpu.v2(177.0, 2913.0))
+    let r2 = life.shader.earth.thrown(id + bgpu.v2(9001.0, 53.0))
+    let cover = bgpu.w(color)
+    let a = bgpu.smoothstep(-0.03, 0.03, cover - 0.5 + (r1 - 0.5) * 0.16)
+    if a <= 0.002 { return bgpu.v4s(0.0) }
+    let shows = bgpu.smoothstep(2.0, 7.0, (1.0 / (bgpu.x(gx) * bgpu.y(gy) - bgpu.x(gy) * bgpu.y(gx)).abs().max(1e-9)).sqrt())
+
+    // How it leans: from its three corners.
+    let e = one.sub(last)
+    let f = two.sub(last)
+    let area = e.x * f.y - e.y * f.x
+    let river = bgpu.smoothstep(0.04, 0.45, bgpu.z(color))
+    let out = bgpu.x(color) * 9.0
+    let rise = bgpu.v2(e.z * f.y - f.z * e.y, f.z * e.x - e.z * f.x) * (bgpu.select_f32(1.0 / area, 0.0, area.abs() < 0.0001) * SWELL * (0.45 + 0.55 * bgpu.smoothstep(0.0, 2.5, out)) * (1.0 - 0.6 * river) * shows)
+    let n = bgpu.v3p(-rise, 1.0).normalize()
+    let swell = (one.z + two.z + last.z) / 3.0
+
+    let eye = life.shader.to_eye(door)
+    let sun = life.shader.to_sun(numbers.hour)
+    let lit_ = life.shader.over_ridge(bgpu.w(v.lamp), numbers.hour)
+    let low = 1.0 - bgpu.smoothstep(0.25, 1.3, bgpu.w(numbers.hour.sun))
+    let night = bgpu.w(numbers.hour.sky)
+    let day = bgpu.rgb(numbers.hour.sun).scale(lit_ * (0.25 + 0.55 * n.dot(sun).max(0.0))).add(bgpu.rgb(numbers.hour.sky))
+    // The bed shows where it is shallow and is lost where it is deep, red first.
+    let deep = (bgpu.smoothstep(0.45, 0.95, cover) * 0.55 + out * DEEP + (r1 - 0.5) * 0.35 * out.min(1.0)).clamp(0.0, 6.0)
+    let through = bgpu.v3(-2.10, -0.80, -0.70).scale(deep).exp()
+    let body = bgpu.v3(0.014, 0.078, 0.076).mix(bgpu.v3(0.004, 0.017, 0.026), bgpu.smoothstep(0.6, 5.0, out)).mix(bgpu.v3(0.028, 0.041, 0.017), river * 0.85)
+    let bed = life.shader.as_light(bgpu.rgb(numbers.plains[(bgpu.w(v.how) + 0.5).to_u32().to_u64()].two)).scale(0.62)
+    let c = bed.mul(through).add(body.mul(bgpu.v3s(1.0).sub(through)).scale(1.0 + 0.35 * swell * shows)).mul(day)
+    // The sky lies on it, more the more it leans away from the eye, and the sun or the moon breaks on whichever leans toward it.
+    let away = 1.0 - n.dot(eye).max(0.0)
+    let face = (0.010 + 0.62 * away * away * away * away + (r2 - 0.5) * 0.018 * shows).max(0.0)
+    c = c.add(bgpu.rgb(numbers.hour.sky).scale(1.15).add(bgpu.rgb(numbers.hour.haze).scale(bgpu.w(numbers.hour.haze) * 0.35)).scale(face * 1.3))
+    let path = n.dot(bgpu.v3(-eye.x * 0.75 - 0.28, -eye.y * 0.75 + 0.25, 0.9).normalize().add(eye).normalize()).max(0.0).pow(140.0)
+    c = c.add(bgpu.rgb(numbers.hour.sun).scale(path * (lit_ * (0.16 + 0.75 * low) + 0.30 * night) * bgpu.smoothstep(0.4, 1.4, out)))
+    c = c.add(bgpu.rgb(v.lamp).scale(0.06 + face * 2.0))
+    // Foam runs up the shore and draws back, a triangle here and there; and rows of it where waves break.
+    let lap = 0.60 + 0.07 * (t * 0.55 + r2 * 2.0 + (bgpu.px(cell) + bgpu.py(cell)) * many * 0.35).sin()
+    let foam = bgpu.smoothstep(0.13, 0.02, (cover - lap).abs()) * bgpu.smoothstep(0.42, 0.62, r2 * 0.6 + 0.4 * (0.5 + 0.5 * (bgpu.dot2(cell, bgpu.v2(0.31, -0.23)) * many + t * 0.16).sin())) * 0.42
+    let run = bgpu.fract(out * 0.55 + t * 0.085 + r1 * 0.25)
+    foam += bgpu.y(color) * bgpu.smoothstep(0.0, 0.10, run) * bgpu.smoothstep(0.42, 0.10, run) * bgpu.smoothstep(0.45, 0.75, r1) * bgpu.smoothstep(2.3, 0.4, out) * 0.7
+    c = c.mix(bgpu.v3(0.55, 0.62, 0.64).mul(day), (foam * (1.0 - 0.92 * river)).clamp(0.0, 0.8))
+    life.shader.as_seen(c, numbers.hour).to4(1.0) * a * bgpu.door_cover(door, bgpu.xy(v.at))
+}

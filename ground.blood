@@ -142,6 +142,13 @@ priv fn span(level: u64) -> u64 { 16u64 << level }
 /// what stands higher paints over what is behind it.
 priv fn numbered(level: u64, across: u64, down: u64) -> u32 { (((7u64 - level) << 21u64) + ((across + down) << 10u64) + across).to_u32() }
 
+/// Has its still ground painted in flat triangles, each of one colour (`Paint.plain`): low poly. `uneven` is how much lighter or darker
+/// one may be than the next.
+pub fn Ground.facets(mut g: life.Ground, uneven: f32 = 0.10) {
+    let low = 0.0 - g.margin.to_f32() - 0.5
+    g.mesh.facets = .Some(life.Facets { x: 0.0 - g.tiles.left, y: low * g.tiles.wide / 2.0 - g.tiles.top, wide: g.tiles.wide, uneven })
+}
+
 /// How coarse pieces may be where a point of the world takes `scale` points of the screen: a square keeps some 6
 /// to 12 of them.
 priv fn level_for(scale: f32) -> u64 {
@@ -260,14 +267,8 @@ pub fn Ground.beneath(g: life.Ground) -> Vec<life.Area> {
 pub fn Ground.put(mut g: life.Ground, a: life.Area, patches: Vec<life.Patch>, made: u64 = 0u64, mixed: Option<life.Mixed> = .None) {
     let beneath = a.number < UNDER_ALL
     let coarser = if beneath { 6u32 } else { a.level.to_u32() }
-    let piece = life.pack(a.number, patches, coarser, g.mesh.paints)
-    if mixed is .Some(m) && life.pack_mixed(m, coarser) is .Some((place, points, all)) {
-        let bare = piece ?? life.Piece { id: a.number, place: ui.Kept {}, points: ui.Kept {}, solid: ui.Kept {}, rest: ui.Kept {}, by: 0u32 }
-        bare.all_place = place
-        bare.all_points = points
-        bare.all = all
-        g.mesh.lay(a.number, .Some(bare))
-    } else { g.mesh.lay(a.number, piece) }
+    let still = if mixed is .Some(m) { g.mesh.put_still(a.number, m, patches, coarser) } else { false }
+    if !still { g.mesh.put(a.number, patches, coarser) }
     if beneath { g.sheet = g.sheet || a.number >= 1024u32; return }
     if g.holds(a.number) is .Some(i) { g.held[i].made = made } else { g.held.push(life.Area { made, ..a }) }
 }

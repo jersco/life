@@ -7,9 +7,9 @@ test "numbers are told in the order in which they are declared" {
     let look = life.Look { tint: life.four(9.0, 0.0, 0.0, 0.0), how: none, more: life.four(0.0, 0.0, 0.0, 10.0) }
     let lit = life.Lamps {}.lit()
     lit.near[143u64] = life.four(0.0, 0.0, 0.0, 11.0)
-    let out = life.told(life.GroundNumbers { hour: sky.hour(), art: none, looks: [look; 16], mixes: [none; 16], lit, cast: life.no_cast() })
+    let out = life.told(life.GroundNumbers { hour: sky.hour(), art: none, looks: [look; 16], mixes: [none; 16], lit, cast: life.no_cast(), facets: none, plains: [life.Plain { one: none, two: none }; 9] })
     assert out.len() * 4u64 == std.mem.size_of<life.GroundNumbers>()
     assert out[0u64] == 1.0 && out[23u64] == 8.0 && out[28u64] == 9.0 && out[39u64] == 10.0 && out[40u64] == 9.0
-    // After them come how high the lamps hang and how large they are seen, eleven times four, and how the shadows lie, four times four.
-    assert out[out.len() - 61u64] == 11.0
+    // After them come how high the lamps hang and how large they are seen, eleven times four, and how the shadows lie, four times four, and the facets, nineteen times four.
+    assert out[out.len() - 137u64] == 11.0
 }

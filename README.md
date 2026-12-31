@@ -198,6 +198,9 @@ if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
 .Viewed(view) => for a in g.wants(view) { g.put(a, piece(a)) }
 ```
 
+`g.facets()` paints that ground low poly: every triangle of one colour, between a paint's `plain` and `plain_too`, with water whose
+triangles rise and sink. It reads almost no texture, so it is the quickest ground there is.
+
 - **`life.Tiles`** says where the tiles lie in the world. A tile is a diamond, 48 points wide and 24 high if you say nothing.
 - **Heights** are in steps. Water lies at 1, open land at about 2, hills go to 6 or so. How high rock stands is found: the
   deeper in its range, the higher, and never so that it hides ground one could walk on. `life.Rock` has the numbers of it.

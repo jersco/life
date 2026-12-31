@@ -41,12 +41,31 @@ pub fn Stand.new(move sheet: life.Sheet, move packed: life.Packed, move models: 
         if i < 48u16 && j < 32u16 { let a = j * 49u16 + i; for n in [a, a + 1u16, a + 49u16, a + 49u16, a + 1u16, a + 50u16] { triangles.push(n) } }
     } }
     let on = life.Mesh { wide: WIDE, high: HIGH, ..ground }
-    on.put(1u32, [life.Patch { points, triangles }])
+    if on.facets is .Some(f) { on.put_still(1u32, floor_of(f)) } else { on.put(1u32, [life.Patch { points, triangles }]) }
     let (packed, models) = (packed, models)
     let (crowds, figures) = (packed.walkers.len(), models.len())
     for k in 0..crowds { let c = packed.walkers[k].clone(); packed.walkers.push(c) }
     for k in 0..figures { let m = models[k].clone(); models.push(m) }
     Stand { were: life.Effects.new(), stuffs: packed.shapes.worn_from(), sheet, packed, models, ground: on, crowds, figures }
+}
+
+/// The stand in the triangles of a ground in facets: all of its paint 0.
+priv fn floor_of(f: life.Facets) -> life.Mixed {
+    let tiles = life.Tiles { wide: f.wide, left: 0.0 - f.x, top: 0.0 - f.y }
+    let (a, b, c, d) = (tiles.at(0.0, 0.0), tiles.at(WIDE, 0.0), tiles.at(0.0, HIGH), tiles.at(WIDE, HIGH))
+    let (x, y) = (std.f32.floor(a.0) - 1.0, std.f32.floor(b.1) - 1.0)
+    let floor = life.Area { x, y, to_x: d.0 + 1.0, to_y: c.1 + 1.0, across: ((d.0 - x + 1.0) * 2.0).to_u64(), down: ((c.1 - y + 1.0) * 2.0).to_u64(), apart: 0.5, level: 0u64 }
+    let far: Vec<bool> = []
+    for i in 0..floor.points() {
+        let (tx, ty) = floor.place(i)
+        let (px, py) = tiles.place(tx, ty)
+        far.push(px < 0.0 - f.wide || py < 0.0 - f.wide || px > WIDE + f.wide || py > HIGH + f.wide)
+    }
+    floor.mixed(Vec.filled(floor.points() * 8u64, 0.0f32), far, { i =>
+        let (tx, ty) = floor.place(i)
+        let (px, py) = tiles.place(tx, ty)
+        life.Point { x: px, y: py, u: tx, v: ty, color: ui.Color { r: 1.0, g: 0.5, b: 0.0, a: 1.0 } }
+    })
 }
 
 /// Takes files made anew by the names they have under `assets/`: those of shapes, crowds and models find where they belong. The game's

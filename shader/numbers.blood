@@ -105,6 +105,10 @@ struct Look {
     more: simd<f32, 4>
 }
 
+/// A layer's colour where the ground is painted in facets: here the one and there the other.
+@repr(C, nopad) @derive(life.Told, Copy)
+struct Plain { one: simd<f32, 4>, two: simd<f32, 4> }
+
 /// For the ground.
 @repr(C, nopad) @derive(life.Told, Copy)
 struct GroundNumbers {
@@ -117,6 +121,9 @@ struct GroundNumbers {
     mixes: [simd<f32, 4>; 16]
     lit: life.Lit
     cast: life.Cast
+    /// Where its facets count from in the world, how long a tile is, and how unlike two of them are (`Mesh.facets`).
+    facets: simd<f32, 4>
+    plains: [life.Plain; 9]
 }
 
 /// For clouds: how much of them is drawn, how few, how small and how thick.
