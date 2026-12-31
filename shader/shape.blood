@@ -25,6 +25,8 @@ pub struct Varying {
     @bgpu.location(9) pub foot: simd<f32, 2> = bgpu.v2s(0.0)
     /// how much a deep liquid glows of itself: its spread, where it does not move; and how far over the land it is, in points
     @bgpu.location(10) pub low: simd<f32, 2> = bgpu.v2s(0.0)
+    /// what of the lamps gets there (`lamps_past`)
+    @bgpu.location(11) @bgpu.interpolate(flat) pub open: simd<f32, 4> = bgpu.v4(-1.0, 1.0, -1.0, 1.0)
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -106,10 +108,15 @@ fn weathered(own: bgpu.Vec3, v: Varying, up: f32, small: f32, numbers: life.Land
 }
 
 /// The same place with as much of the sun as what stands about it lets by. Light gets through leaves, and a crown is no wall.
-fn in_sun(v: Varying, numbers: life.LandNumbers, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> Varying {
+fn in_sun(v: Varying, numbers: life.LandNumbers, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler, door: bgpu.Door) -> Varying {
     let by = life.shader.past(v.foot, bgpu.py(v.low), bgpu.xyz(v.n).normalize(), numbers.cast, cast, nearest)
     let u = v
     u.own = bgpu.with_w(u.own, bgpu.w(u.own) * bgpu.select_f32(by, 0.45 + 0.55 * by, (bgpu.uy(v.what) & 240) == 16))
+    if bgpu.w(numbers.sheet) > 0.5 && v.lamp.x > 0.0 {
+        let n = bgpu.xyz(v.n).normalize()
+        let high = bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet)
+        u.open = life.shader.lamps_past(v.foot + bgpu.v2(n.x - n.y, (n.x + n.y) * 0.5) * 3.0, bgpu.py(v.low) + n.z * 3.0, high, numbers.hour, numbers.lit, numbers.cast, cast, nearest, door)
+    }
     u
 }
 
@@ -284,7 +291,7 @@ fn liquid_light(v: Varying, n_in: bgpu.Vec3, open: f32, sun_: f32, numbers: life
     let half_ = view_.add(life.shader.to_sun(numbers.hour)).normalize()
     col = col.add(bgpu.rgb(numbers.hour.sun).scale(sun_).scale(n.dot(half_).max(0.0).pow(240.0)).scale(2.6).scale(0.35 + 0.65 * open))
     if bgpu.w(numbers.sheet) > 0.5 {
-        let g = life.shader.lamps_on(v.foot, bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet), n, n, 90.0, numbers.hour, numbers.lit, lamps_now(numbers), door)
+        let g = life.shader.lamps_on(v.foot, bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet), n, n, 90.0, v.open, numbers.hour, numbers.lit, lamps_now(numbers), door)
         col = col.add(g.glint.mul(bgpu.v3(1.0, 0.55, 0.28)).scale(1.1).add(g.on.mul(bgpu.v3(0.5, 0.07, 0.04)).scale(0.5)))
     }
     col = col.add(bgpu.v3(0.12, 0.02, 0.012).scale(ring.max(0.0)).mul(bgpu.rgb(v.tint).scale(0.25).add(bgpu.v3s(0.4))))
@@ -320,7 +327,7 @@ fn shone(v: Varying, own: bgpu.Vec3, raw: bgpu.Vec3, n: bgpu.Vec3, open: f32, su
         let from_corners = own.mul(v.lamp).scale(0.40 + 0.60 * open).scale((-bgpu.z(v.at).max(0.0) * 0.55).exp())
         if bgpu.x(numbers.hour.mood) > 0.0 && bgpu.w(numbers.hour.mood) > 0.5 {
             let shiny = (bgpu.uy(v.what) & 9) != 0
-            let g = life.shader.lamps_on(v.foot, bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet), n, n, bgpu.select_f32(16.0, 60.0, shiny), numbers.hour, numbers.lit, lamps_now(numbers), door)
+            let g = life.shader.lamps_on(v.foot, bgpu.z(v.at).max(0.0) * 0.612375 * bgpu.y(numbers.sheet), n, n, bgpu.select_f32(16.0, 60.0, shiny), v.open, numbers.hour, numbers.lit, lamps_now(numbers), door)
             light = light.add(from_corners.mix(own.mul(g.on).scale(0.35 + 0.65 * open).add(g.glint.scale(bgpu.select_f32(0.07, 0.6, shiny)).scale(open)), bgpu.x(numbers.hour.mood)))
         } else {
             light = light.add(from_corners)

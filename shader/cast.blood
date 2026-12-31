@@ -5,6 +5,13 @@
 /// holds the highest over each place of that level; whoever is lower than it lies in shadow. `life.Cast` says how the picture lies.
 namespace life.shader
 
+/// How a flame's shadows are looked for: in how many steps, from how far before the place to how far before the flame, and how thick
+/// what stands in between is taken to be, all in points.
+const FLAME_LOOKS: i32 = 12
+const FLAME_NEAR: f32 = 3.0
+const FLAME_CLEAR: f32 = 15.0
+const FLAME_THICK: f32 = 16.0
+
 /// A place of the land, `lift` points up, in the cast picture: 0 to 1 across and up it, and how near the sun.
 pub fn cast_at(p: simd<f32, 2>, lift: f32, c: life.Cast) -> bgpu.Vec3 {
     let at = bgpu.v3p(p, lift)
@@ -82,6 +89,33 @@ pub fn mirrored(p: simd<f32, 2>, lift: f32, bent: simd<f32, 2>, c: life.Cast, ca
         far *= 1.32
     }
     best
+}
+
+/// How much of a flame at `to` that burns `burns` points up is seen from a place of the land `lift` points up, 0 to 1. The way there is gone in
+/// steps, `fine` being how many pixels a point has, and what the sun's picture has close over one of them stands before the flame. Its shadow is sharp at its foot and fades the farther it falls.
+pub fn flame_past(p: simd<f32, 2>, lift: f32, to: simd<f32, 2>, burns: f32, fine: f32, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> f32 {
+    if bgpu.w(c.how) <= 0.0 { return 1.0 }
+    let way = to - p
+    let long = bgpu.len2(way * bgpu.v2(1.0, 2.0))
+    // Not what lies under the place itself, nor the post or the stones the flame burns on.
+    let first = FLAME_NEAR
+    let last = long - FLAME_CLEAR
+    if last <= first { return 1.0 }
+    // Each place begins a little elsewhere, or a thin thing would throw its shadow once for every step.
+    let own = bgpu.fract(52.9829189 * bgpu.fract(bgpu.dot2(bgpu.floor2(p * fine), bgpu.v2(0.06711056, 0.00583715))))
+    let dark: f32 = 0.0
+    for i in 0..FLAME_LOOKS {
+        let far = first + (last - first) * (i.to_f32() + own) / FLAME_LOOKS.to_f32()
+        let share = far / long
+        let at = cast_at(p + way * share, bgpu.mix(lift, burns, share), c)
+        let out = bgpu.abs2(at.xy() - 0.5)
+        if bgpu.px(out).max(bgpu.py(out)) >= 0.48 { continue }
+        let under = 1.0 - bgpu.sample_depth_compare_level(cast, nearest, at.xy(), at.z - 1.5 * bgpu.y(c.how), 0.0)
+        if under <= 0.0 { continue }
+        let close = bgpu.sample_depth_compare_level(cast, nearest, at.xy(), at.z - FLAME_THICK * bgpu.y(c.how), 0.0)
+        dark = dark.max(under * close * (1.0 - 0.45 * bgpu.smoothstep(20.0, 110.0, far)))
+    }
+    1.0 - dark
 }
 
 /// The same with one look, for a corner of somebody who walks through it.

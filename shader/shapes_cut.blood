@@ -514,7 +514,7 @@ pub fn fs(
 ) -> simd<f32, 4> {
     let pits: [simd<f32, 4>; 6] = [bgpu.v4s(0.0); 6]
     let pits_many: i32 = 0
-    let v = life.shader.shape.in_sun(seen, numbers, cast, nearest)
+    let v = life.shader.shape.in_sun(seen, numbers, cast, nearest, door)
     let dx = bgpu.dpdx(v.uv)
     let dy = bgpu.dpdy(v.uv)
     let wx = bgpu.dpdx3(v.world)

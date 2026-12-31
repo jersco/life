@@ -7,7 +7,7 @@ pub const LAMP_CORE: f32 = 700.0
 /// how strong it is in that middle
 pub const LAMP_GAIN: f32 = 26.0
 /// its colour right at the flame, pale and hot
-pub const LAMP_NEAR: bgpu.Vec3 = bgpu.v3(1.0, 0.78, 0.46)
+pub const LAMP_NEAR: bgpu.Vec3 = bgpu.v3(1.0, 0.70, 0.37)
 /// amber about it, in which things keep their own colours
 pub const LAMP_MID: bgpu.Vec3 = bgpu.v3(1.0, 0.50, 0.21)
 /// and brown where it ends
@@ -104,9 +104,39 @@ pub fn unhidden(i: i32, here: simd<f32, 2>, there: simd<f32, 2>, high: f32, hour
     bgpu.mix(open, 1.0, bgpu.smoothstep(26.0, 60.0, high / bgpu.x(lit.size)))
 }
 
+/// The two lamps that light a place the most, and how much of each gets past what stands between, by the sun's picture: number, share,
+/// number, share. No lamp is numbered -1. `lift` is where the place is, `high` how far over the ground.
+pub fn lamps_past(p: simd<f32, 2>, lift: f32, high: f32, hour: life.Hour, lit: life.Lit, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler, door: bgpu.Door) -> simd<f32, 4> {
+    let none = bgpu.v4(-1.0, 1.0, -1.0, 1.0)
+    if bgpu.w(hour.mood) <= 0.5 || bgpu.x(hour.mood) <= 0.0 { return none }
+    let near = lamps_near(p, lit)
+    if bgpu.x(near) <= 0.0 { return none }
+    let one: i32 = -1
+    let two: i32 = -1
+    let most: f32 = LAMP_LEAST * 2.0
+    let next: f32 = LAMP_LEAST * 2.0
+    for k in 0i32..16 {
+        let i = lamp_near(near, k)
+        if i < 0 { break }
+        let l = lamp_at(i, lit, door)
+        let d = (bgpu.xy(l) - p) * bgpu.v2(1.0, 2.0)
+        let r = bgpu.dot2(d, d) / (bgpu.z(l) * bgpu.z(l))
+        if r >= 1.0 { continue }
+        let much = (1.0 - r) * (1.0 - r) * bgpu.w(l) * lamp_core(l) / (lamp_core(l) + bgpu.dot2(d, d) / (bgpu.x(lit.size) * bgpu.x(lit.size)))
+        if much > most { next = most; two = one; most = much; one = i } else if much > next { next = much; two = i }
+    }
+    if one < 0 { return none }
+    let a = life.shader.flame_past(p, lift, bgpu.xy(lamp_at(one, lit, door)), lift - high + lamp_hangs(one, lit) * bgpu.x(lit.size) * 0.866, door.zoom * door.scale, c, cast, nearest)
+    if two < 0 { return bgpu.v4(one.to_f32(), a, -1.0, 1.0) }
+    bgpu.v4(one.to_f32(), a, two.to_f32(), life.shader.flame_past(p, lift, bgpu.xy(lamp_at(two, lit, door)), lift - high + lamp_hangs(two, lit) * bgpu.x(lit.size) * 0.866, door.zoom * door.scale, c, cast, nearest))
+}
+
+/// How far the hot middle of a lamp's light goes: a great fire lights more about it than a lantern.
+fn lamp_core(l: simd<f32, 4>) -> f32 { LAMP_CORE * bgpu.mix(1.0, 3.4, bgpu.smoothstep(200.0, 300.0, bgpu.z(l))) }
+
 /// What the lamps throw on a place `high` points over the ground at `p` that faces along `n`; `narrow` is how small the
-/// glint on it is, and `smooth_` the way what glints faces: water lies flatter than the stone under it.
-pub fn lamps_on(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, smooth_: bgpu.Vec3, narrow: f32, hour: life.Hour, lit: life.Lit, dusk: simd<f32, 2>, door: bgpu.Door) -> Glow {
+/// glint on it is, and `smooth_` the way what glints faces: water lies flatter than the stone under it. `open` is what `lamps_past` said.
+pub fn lamps_on(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, smooth_: bgpu.Vec3, narrow: f32, open: simd<f32, 4>, hour: life.Hour, lit: life.Lit, dusk: simd<f32, 2>, door: bgpu.Door) -> Glow {
     let out = Glow {}
     out.on = bgpu.v3s(0.0)
     out.glint = bgpu.v3s(0.0)
@@ -122,7 +152,8 @@ pub fn lamps_on(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, smooth_: bgpu.Vec3, na
         let r = bgpu.dot2(d, d) / (bgpu.z(l) * bgpu.z(l))
         if r >= 1.0 || bgpu.w(l) <= 0.0 { continue }
         let f = 1.0 - r
-        let most = f * f * bgpu.w(l) * LAMP_CORE / (LAMP_CORE + bgpu.dot2(d, d) * small * small) - LAMP_LEAST
+        let core = lamp_core(l)
+        let most = f * f * bgpu.w(l) * core / (core + bgpu.dot2(d, d) * small * small) - LAMP_LEAST
         if most <= 0.0 { continue }
         // The flame sways, and all shadows with it; as it does, it burns brighter and lower.
         let sways = bgpu.sin2(bgpu.v2(door.time * 5.3 + bgpu.x(l), door.time * 2.9 + bgpu.y(l)))
@@ -132,8 +163,9 @@ pub fn lamps_on(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, smooth_: bgpu.Vec3, na
         let toward = way.over((far + 0.01).sqrt())
         let square = (n.dot(toward) + 0.10) / 1.10
         if square <= 0.0 { continue }
-        let near_ = LAMP_CORE / (LAMP_CORE + far)
-        let much = (f * f * near_ * bgpu.w(l) - LAMP_LEAST).max(0.0) * (0.85 + 0.08 * bgpu.py(sways) + 0.09 * bgpu.px(sways) * bgpu.py(sways)) * unhidden(i, here, there, high, hour, lit)
+        let near_ = core / (core + far)
+        let gets = bgpu.select_f32(1.0, bgpu.y(open), i.to_f32() == bgpu.x(open)) * bgpu.select_f32(1.0, bgpu.w(open), i.to_f32() == bgpu.z(open))
+        let much = gets * (f * f * near_ * bgpu.w(l) - LAMP_LEAST).max(0.0) * (0.85 + 0.08 * bgpu.py(sways) + 0.09 * bgpu.px(sways) * bgpu.py(sways)) * unhidden(i, here, there, high, hour, lit)
         let own = LAMP_FAR.mix(LAMP_MID, bgpu.smoothstep(0.0, 0.30, near_)).mix(LAMP_NEAR, bgpu.smoothstep(0.30, 0.95, near_)).scale(much)
         out.on = out.on.add(own.scale(square))
         let shown = bgpu.v3p(way.xy(), LAMP_LOW).normalize()
@@ -174,7 +206,7 @@ pub fn lamps_lightly(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, lit: life.Lit, du
 /// What the lamps throw on a corner `high` points over the ground at `p` that faces along `n`, by day and in a mood.
 pub fn lamps_at_corner(p: simd<f32, 2>, high: f32, n: bgpu.Vec3, hour: life.Hour, lit: life.Lit, dusk: simd<f32, 2>, door: bgpu.Door) -> bgpu.Vec3 {
     if bgpu.x(hour.mood) <= 0.0 { return lamplight(p, lit, dusk, door) }
-    if bgpu.w(hour.mood) > 0.5 { return lamplight(p, lit, dusk, door).mix(lamps_on(p, high, n, n, 1.0, hour, lit, dusk, door).on, bgpu.x(hour.mood)) }
+    if bgpu.w(hour.mood) > 0.5 { return lamplight(p, lit, dusk, door).mix(lamps_on(p, high, n, n, 1.0, bgpu.v4(-1.0, 1.0, -1.0, 1.0), hour, lit, dusk, door).on, bgpu.x(hour.mood)) }
     let own = lamps_lightly(p, high, n, lit, dusk, door)
     if bgpu.x(hour.mood) >= 1.0 { return own }
     lamplight(p, lit, dusk, door).mix(own, bgpu.x(hour.mood))

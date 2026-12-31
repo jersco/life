@@ -287,6 +287,7 @@ fn mooded(
     own: bgpu.Vec3,
     day: bgpu.Vec3,
     lamp: bgpu.Vec3,
+    open: simd<f32, 4>,
     flat_: simd<f32, 2>,
     n: bgpu.Vec3,
     level: bgpu.Vec3,
@@ -304,7 +305,7 @@ fn mooded(
     let on = lamp
     let glint = bgpu.v3s(0.0)
     if bgpu.w(numbers.hour.mood) > 0.5 && lamp.x > 0.0 {
-        let g = life.shader.lamps_on(flat_, 0.0, face, smooth_, bgpu.mix(bgpu.mix(12.0, 44.0, wet), 160.0, pool), numbers.hour, numbers.lit, lamps_now(numbers), door)
+        let g = life.shader.lamps_on(flat_, 0.0, face, smooth_, bgpu.mix(bgpu.mix(12.0, 44.0, wet), 160.0, pool), open, numbers.hour, numbers.lit, lamps_now(numbers), door)
         on = g.on
         glint = g.glint
     }

@@ -6,7 +6,7 @@ namespace life.shader.air
 fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet) }
 
 /// how bright the air about a flame is
-const BLOOM: f32 = 0.20
+const BLOOM: f32 = 0.30
 /// how small its hot middle is
 const LAMP_NARROW: f32 = 0.16
 /// How much of the sun a ray of it adds to what is seen through it

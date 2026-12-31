@@ -346,7 +346,7 @@ pub fn fs(
         let soaked = wet * bgpu.y(numbers.hour.mood) * (1.0 - snow)
         let pool = soaked * bgpu.smoothstep(0.54, 0.66, bgpu.x(lies) + v.wide.y * 0.35) * bgpu.smoothstep(0.9, 0.98, n.z)
         let flat_ = v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29)
-        light = light.mix(life.shader.earth.mooded(own, bright.scale(bgpu.mix(1.0, 0.75 + 0.5 * m.z, soaked)).add(round_), v.lamp, flat_, m, n, soaked, pool, sun_, snow, numbers, door), bgpu.x(numbers.hour.mood))
+        light = light.mix(life.shader.earth.mooded(own, bright.scale(bgpu.mix(1.0, 0.75 + 0.5 * m.z, soaked)).add(round_), v.lamp, life.shader.lamps_past(stands_at, v.high, 0.0, numbers.hour, numbers.lit, numbers.cast, cast, nearest, door), flat_, m, n, soaked, pool, sun_, snow, numbers, door), bgpu.x(numbers.hour.mood))
     }
     // Snow glitters under sun and moon, and every ridge has a thin edge of sky on it.
     let turned = 1.0 - n.dot(life.shader.to_eye(door)).max(0.0)
