@@ -79,6 +79,20 @@ pub fn Near.about(s: life.Near, x: f32, y: f32, far: f32, see: |u64| -> ()) {
         for k in from..to { see(s.members[k.to_u64()].to_u64()) }
     }
 }
+/// As `about`, but stops going through them as soon as `see` returns true: enough were found, and the rest
+/// of the squares need not be looked through.
+@inline
+pub fn Near.about_until(s: life.Near, x: f32, y: f32, far: f32, see: |u64| -> bool) {
+    if s.wide == 0i64 { return }
+    let (ax, bx) = (std.num.max<i64>(std.f32.floor((x - far) / s.broad).to_i64() - s.x0, 0i64), std.num.min<i64>(std.f32.floor((x + far) / s.broad).to_i64() - s.x0, s.wide - 1i64))
+    let (ay, by) = (std.num.max<i64>(std.f32.floor((y - far) / s.broad).to_i64() - s.y0, 0i64), std.num.min<i64>(std.f32.floor((y + far) / s.broad).to_i64() - s.y0, s.high - 1i64))
+    if ax > bx { return }
+    for row in ay..=by {
+        // The squares of a row lie one after another, so their places do too.
+        let (from, to) = (s.starts[(row * s.wide + ax).to_u64()], s.starts[(row * s.wide + bx).to_u64() + 1u64])
+        for k in from..to { if see(s.members[k.to_u64()].to_u64()) { return } }
+    }
+}
 
 test "near: whoever is within reach is found once, as by looking at everybody, however far apart they lie" {
     let seed = 7u64
@@ -99,8 +113,19 @@ test "near: whoever is within reach is found once, as by looking at everybody, h
             let plain: Vec<u64> = [i for i in 0..all.len() if i % 9u64 != 4u64 && std.f32.hypot(all[i].0 - px, all[i].1 - py) <= 5.0]
             assert found == plain
         }
+        // `about_until` goes through them all when `see` never says stop, and stops at the first that does.
+        let (px, py) = all[0]
+        let seen = 0u64
+        near.about_until(px, py, 5.0) { _ => { seen += 1u64; false } }
+        let plain_seen = seen
+        seen = 0u64
+        near.about_until(px, py, 5.0) { _ => { seen += 1u64; true } }
+        assert plain_seen >= 1u64 && seen == 1u64
+        // Where they lie close together, going through them all is plainly more than stopping at the first.
+        if spread == 3.0f32 { assert plain_seen > 1u64 }
     }
     let none = life.Near {}
     none.gathers(0u64, { _ => .None })
     none.about(1.0, 1.0, 9.0) { _ => assert false }
+    none.about_until(1.0, 1.0, 9.0) { _ => { assert false; true } }
 }
