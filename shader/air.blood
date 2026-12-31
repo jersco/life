@@ -73,7 +73,7 @@ pub fn vs(
             let sway = (t * 19.0 + own * 40.0).sin()
             let spin = own * 6.0 + t * 9.0
             let turned = bgpu.v2(bgpu.px(out.at) * spin.cos() - bgpu.py(out.at) * spin.sin(), bgpu.px(out.at) * spin.sin() + bgpu.py(out.at) * spin.cos())
-            reach = turned * bgpu.v2(1.0, 0.35 + 0.65 * (t * 23.0 + own * 9.0).sin().abs()) * bgpu.x(plate.size) + bgpu.v2(sway * 7.0 + t * 16.0, -bgpu.y(plate.size) * (1.0 - t))
+            reach = turned * bgpu.v2(1.0, 0.45 + 0.55 * (t * 23.0 + own * 9.0).sin().abs()) * bgpu.x(plate.size) + bgpu.v2(sway * 7.0 + t * 16.0, -bgpu.y(plate.size) * (1.0 - t))
             nearer = 3.0
             out.light = bgpu.v3(bgpu.smoothstep(0.0, 0.08, t) * bgpu.smoothstep(1.0, 0.94, t), 0.0, 0.0)
         } else if kind == 7 {
@@ -99,7 +99,10 @@ pub fn vs(
         }
         on = foot + reach * door.zoom
         out.world = at + reach
-        deep = (life.shader.how_deep(at, bgpu.z(plate.at), door) - nearer / life.shader.how_far(door)).clamp(0.001, 0.999)
+        // Mist lies along the ground: each corner as deep as what it lies on, or the water would cut it off in a line.
+        let lies = at
+        if kind == 7 { lies = under_screen(on + bgpu.v2(0.0, bgpu.z(plate.at) * door.zoom), door) }
+        deep = (life.shader.how_deep(lies, bgpu.z(plate.at), door) - nearer / life.shader.how_far(door)).clamp(0.001, 0.999)
     }
     out.position = bgpu.door_place(door, on)
     out.position = bgpu.with_z(out.position, deep)
@@ -129,7 +132,7 @@ pub fn fs(
         let far = bgpu.len2(v.at)
         let much = v.what.y * bgpu.smoothstep(1.0, 0.25, far) * bgpu.door_cover(door, v.on)
         if much <= 0.0 { return bgpu.v4s(0.0) }
-        let wisps = bgpu.smoothstep(0.25, 0.80, some(v.world * bgpu.v2(1.0, 2.2) + bgpu.v2(door.time * 3.0, 0.0), chance, round))
+        let wisps = bgpu.smoothstep(0.25, 0.80, 0.65 * some(v.world * bgpu.v2(0.035, 0.09) + bgpu.v2(door.time * 0.10, 0.0), chance, round) + 0.35 * some(v.world * bgpu.v2(0.08, 0.20) + bgpu.v2(door.time * 0.17, 9.0), chance, round))
         let a = much * (0.35 + 0.65 * wisps) * 0.55
         return life.shader.as_seen(bgpu.rgb(numbers.hour.haze).scale(0.8), numbers.hour).scale(a).to4(a)
     }
@@ -138,7 +141,7 @@ pub fn fs(
         let a = bgpu.smoothstep(1.0, 0.8, bgpu.px(v.at).abs() + bgpu.py(v.at).abs() * bgpu.py(v.at).abs() * 1.6 + bgpu.py(v.at).abs() * 0.4) * v.light.x * bgpu.door_cover(door, v.on)
         if a <= 0.0 { return bgpu.v4s(0.0) }
         let own = LEAF_GOLD.mix(LEAF_COPPER, v.what.y.clamp(0.0, 1.0)).mix(LEAF_RED, (v.what.y - 1.0).clamp(0.0, 1.0))
-        let lit = bgpu.rgb(numbers.hour.sun).scale(bgpu.select_f32(0.55, 0.80, bgpu.py(v.at) < 0.0)).add(bgpu.rgb(numbers.hour.sky))
+        let lit = bgpu.rgb(numbers.hour.sun).scale(bgpu.select_f32(0.30, 0.46, bgpu.py(v.at) < 0.0)).add(bgpu.rgb(numbers.hour.sky))
         return life.shader.as_seen(own.mul(lit), numbers.hour).scale(a).to4(a)
     }
     if v.what.x > 3.5 {
