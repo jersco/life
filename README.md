@@ -289,6 +289,7 @@ What a function needs of the numbers and of the door it takes as arguments. The 
 | `cast` | `past`: how much of the sun gets by what stands there, with a soft edge; `past_corner`: the same with one look, for the corner of somebody who walks |
 | `lamps` | `lamplight`: what they throw at a place; under a `Sky.mood`, `lamps_on`: what falls on a side that faces somewhere, and its glint; `lamps_from`: which way somebody's shadow falls. They take how dark it is and how many are lit |
 | `herd` | `roamed`, `circled`: where one is by now, how it looks, how far its legs have gone; `herd_place`: where a point of its body is |
+| `hooves` | four legs: `footfall`, where a foot is in its round and that it stays where it was set down; `leg_to`, the leg that takes it there |
 | `bones` | `Body`: a skeleton and how it is bent; `limb`, `tread` bend it, `moment` and `between` lead over from what it did before; `carried`: where a point of the mesh has come to; `stood`: where that is on the screen |
 | `shape` | what a shader for `Shapes.shader` or `Shapes.cut` begins with: its records, `vs`, and `painted`: the look of a point |
 | `leaves` | how what grows is turned, leans with the wind and falls: `turned_by`, `in_wind`, `toppled`, `grown_to`, `leaf_tone`; and `snowed` |

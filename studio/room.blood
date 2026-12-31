@@ -25,6 +25,8 @@ pub struct Thing {
     /// What it can come to, and by what: it is walked through that by hand, from one state to the next. Whoever draws it finds in
     /// `Shown.walked` where it is.
     pub machine: Option<life.watch.Machine> = .None
+    /// How fast it goes ahead in each of its states, as `Act.pace`; none is standing.
+    pub paces: Vec<f32> = []
 }
 
 /// A step through a machine: what the thing was at, and what it came to when the time on the stand began, by their places in
@@ -94,8 +96,8 @@ fn Room.stands(r: Room, camera: ui.Zoom, size: ui.Size) -> Vec<Shown> {
 fn Room.gone(r: Room) -> f32 {
     if r.together || r.strip is .Some(_) { return 0.0 }
     let .Some(t) = r.thing() else { return 0.0 }
-    if r.shown.act >= t.acts.len() { return 0.0 }
-    let pace = t.acts[r.shown.act].pace
+    let pace: f32 = if r.shown.walked is .Some(w) { if w.to < t.paces.len() { t.paces[w.to] } else { 0.0 } }
+        else if r.shown.act < t.acts.len() { t.acts[r.shown.act].pace } else { 0.0 }
     if pace <= 0.0 { return 0.0 }
     let far = pace.to_f64() * 0.5 * r.shown.secs
     (far % 500.0).to_f32()

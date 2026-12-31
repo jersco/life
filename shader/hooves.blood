@@ -1,0 +1,41 @@
+/// How four legs go: where a foot is in its round, and the leg that takes it there.
+/// A foot that is down stays where it was set while the body goes on over it; then it is lifted and carried forward.
+/// Ways are (up, forward), as a beast's own corners have them.
+namespace life.shader
+
+/// Where a foot is from where it stands at rest, `round` of its round gone (1 is the whole), if it is down for `down` of it and the
+/// body goes `stride` in one. It is lifted by `lifts` at the most.
+pub fn footfall(round: f32, down: f32, stride: f32, lifts: f32) -> simd<f32, 2> {
+    let a = bgpu.fract(round)
+    let reach = stride * down * 0.5
+    if a < down { return bgpu.v2(0.0, reach * (1.0 - 2.0 * a / down)) }
+    let t = (a - down) / (1.0 - down)
+    // Up at once, forward, and set down softly.
+    bgpu.v2(lifts * (3.14159265 * t.sqrt()).sin(), -reach * (3.14159265 * t).cos())
+}
+
+/// Turned forward and down: up is x, forward is y.
+pub fn turned_over(p: simd<f32, 2>, a: f32) -> simd<f32, 2> { bgpu.v2(bgpu.px(p) * a.cos() - bgpu.py(p) * a.sin(), bgpu.py(p) * a.cos() + bgpu.px(p) * a.sin()) }
+
+/// A corner of a leg whose foot is brought from `foot` to `to`. The leg turns about `hip` and `knee`; `w` is how much of either turn the
+/// corner takes, `way` where the knee goes: 1 forward, -1 back. The shoulder goes along a little, and a leg that is too short for
+/// it is made as long as it has to be.
+pub fn leg_to(p: simd<f32, 2>, hip: simd<f32, 2>, knee: simd<f32, 2>, foot: simd<f32, 2>, to: simd<f32, 2>, way: f32, w: simd<f32, 2>) -> simd<f32, 2> {
+    let top = hip + bgpu.v2(0.0, 0.3 * bgpu.py(to - foot))
+    let upper = knee - hip
+    let lower = foot - knee
+    let d = to - top
+    let far = bgpu.len2(d)
+    let k = (far / (bgpu.len2(upper) + bgpu.len2(lower))).max(1.0)
+    let la = bgpu.len2(upper) * k
+    let lb = bgpu.len2(lower) * k
+    let bend = ((la * la + far * far - lb * lb) / (2.0 * la * far)).clamp(-1.0, 1.0).acos()
+    // Angles from straight down, forward.
+    let first = bgpu.py(d).atan2(-bgpu.px(d)) + way * bend
+    let bent = top + bgpu.v2(-first.cos(), first.sin()) * la
+    let e = to - bent
+    let a1 = bgpu.py(upper).atan2(-bgpu.px(upper)) - first
+    let a2 = bgpu.py(lower).atan2(-bgpu.px(lower)) - bgpu.py(e).atan2(-bgpu.px(e))
+    let above = bgpu.mix2(p, top + turned_over(p - hip, a1) * k, bgpu.px(w))
+    bgpu.mix2(above, bent + turned_over(p - knee, a2) * k, bgpu.py(w))
+}
