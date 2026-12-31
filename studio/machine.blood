@@ -17,7 +17,7 @@ pub fn machine_drawn<M>(mut v: ui.View<M>, e: vein.Env, key: str, course: life.w
         let (a, b) = (placed(all, p.from), placed(all, p.to))
         let near = p.from == chosen || p.to == chosen
         let just = 1.0 - std.num.clamp<f64>((clock - p.last) / BRIGHT, 0.0, 1.0).to_f32()
-        let ink = if !p.known { 0xfb923cu32 } else if p.times > 0u64 { 0x60a5fau32 } else { 0xffffffu32 }
+        let ink = if !p.known { CANDLE } else if p.times > 0u64 { WITCH } else { 0xffffffu32 }
         let much: f32 = if p.times == 0u64 { 0.14 } else { 0.45 + 0.55 * just }
         ways.push((a, b, ui.Color.from_rgb(ink, if near { std.num.max<f32>(much, 0.5) } else { much }), 1.0 + 1.5 * just + (if near { 0.7 } else { 0.0 })))
     }
@@ -31,7 +31,7 @@ pub fn machine_drawn<M>(mut v: ui.View<M>, e: vein.Env, key: str, course: life.w
                 let there = course.there(n, is)
                 v.col("state$i", ui.Box { w: .Fill, h: .Fixed(ROW), justify: .Center }) { mut v =>
                     vein.pressable(mut v, e, "one", is, ui.Box { w: .Fill, h: .Hug }, tap(is.clone())) { mut v, press =>
-                        let bg = if is == mine { ui.Color.from_rgb(0xffffffu32, 0.30) } else if there > 0u64 { ui.Color.from_rgb(0x3b82f6u32, 0.38) } else { ui.Color.from_rgb(0xffffffu32, 0.07 + 0.1 * press) }
+                        let bg = if is == mine { ui.Color.from_rgb(0xffffffu32, 0.30) } else if there > 0u64 { light(WITCH, 0.38) } else { ui.Color.from_rgb(0xffffffu32, 0.07 + 0.1 * press) }
                         let edge = if is == chosen { ui.Color.from_rgb(0xffffffu32, 0.8) } else { ui.Color.from_rgb(0xffffffu32, 0.0) }
                         v.row("in", ui.Box { w: .Fill, min_h: ROW - 6.0, align: .Center, gap: 4.0, style: v.style(ui.Style { bg: .Some(bg), radius: 6.0, border: .Some(edge), border_w: 1.0, pad: ui.Insets { left: 7.0, top: 1.0, right: 7.0, bottom: 1.0 } }) }) { mut v =>
                             v.col("words", ui.Box { w: .Fill }) { mut v => vein.text(mut v, e, "t", is, .Caption, .Primary, 1u64) }

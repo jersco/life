@@ -1,0 +1,74 @@
+/// The frame every studio stands in: a black that leans to violet, panels one step lighter with a hairline round them, and blood red
+/// for what is chosen and for the main button. Beside it burn three lights, and nothing else is coloured: ghost green for what goes
+/// well, witch violet for what is measured, candle for what was found. A picture in the middle keeps its own colours and is never tinted.
+namespace life.studio
+
+/// The window's own ground, a panel on it, the lines round panels and keys, and a key's face.
+pub const GROUND: u32 = 0x0A080Du32
+pub const PANEL: u32 = 0x110E17u32
+pub const EDGE: u32 = 0x231D2Du32
+pub const EDGE_HIGH: u32 = 0x382F47u32
+pub const KEY: u32 = 0x211B2Bu32
+/// The plate under the tab that is on.
+pub const CHOSEN: u32 = 0x3A2B50u32
+/// Words: what is read, what stands beside it, and the quietest.
+pub const BONE: u32 = 0xF3EFF6u32
+pub const ASH: u32 = 0xA9A0B5u32
+pub const ASH_LOW: u32 = 0x857B93u32
+/// The accent, and the four lights.
+pub const RED: u32 = 0xD3182Fu32
+pub const BLOOD: u32 = 0xF0304Au32
+pub const WITCH: u32 = 0x9A5CFFu32
+pub const GHOST: u32 = 0x3BD584u32
+pub const CANDLE: u32 = 0xF2A23Cu32
+
+pub fn light(hex: u32, a: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(hex, a) }
+
+/// Vein's parts in these colours: every button, tab, slider and field of a studio takes them from here.
+pub fn theme() -> vein.Theme {
+    vein.Theme { colors: vein.Colors {
+        tint: vein.same(RED), focus: .Some(vein.same(BLOOD)), background: vein.same(GROUND), deep: .Some(vein.same(GROUND))
+        outline: vein.same(EDGE_HIGH), line: vein.same(EDGE), card: vein.same(PANEL), panel: vein.same(PANEL), sheet: vein.same(PANEL)
+        primary: vein.same(BONE), secondary: vein.same(ASH), tertiary: vein.same(ASH_LOW), fill: vein.same(KEY), fill_pressed: vein.same(EDGE_HIGH)
+        groove: vein.same(GROUND), segment_groove: .Some(vein.same(GROUND)), segment_edge: .Some(vein.same(EDGE)), segment_rest: .Some(vein.same(ASH)), track: vein.same(EDGE)
+        plate: vein.same(CHOSEN), chosen: .Some(vein.same(CHOSEN)), segment_chosen: .Some(vein.same(CHOSEN)), on_chosen: .Some(vein.same(BONE))
+    } }
+}
+
+/// The row at the top of a studio, `high` points: its mark and name (set in the font family `face`), then what `body` puts there. Where the window's own buttons
+/// stand over it (a clear title bar) it begins beside them, so it takes no room besides.
+pub fn top_bar<M>(mut v: ui.View<M>, e: vein.Env, high: f32, mark: str, name: str, face: str, body: |mut ui.View<M>| -> ()) {
+    let buttons: f32 = if e.look.mouse && e.look.safe.top > 0.0 { 74.0 } else { 0.0 }
+    let ground = v.style(ui.Style { bg: .Some(light(GROUND)), pad: ui.Insets { left: 12.0 + buttons, top: 0.0, right: 12.0, bottom: 0.0 } })
+    v.col("bar", ui.Box { w: .Fill, h: .Fixed(high) }) { mut v =>
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, style: ground }) { mut v =>
+            if mark != "" { v.picture("mark", ui.Size { w: 38.0, h: 34.0 }, mark, .Contain); v.decorative() }
+            v.text("name", name, v.style(ui.Style { font: e.type_of(vein.family(face), e.pt(23.0), ui.FACE_REGULAR, .Left), color: .Some(light(0xE6BE74u32)), pad: ui.Insets.zero() }))
+            v.spacer("after", .Fixed(8.0), .Hug)
+            body(mut v)
+        }
+        rule(mut v, "under")
+    }
+}
+
+/// A hairline across.
+priv fn rule<M>(mut v: ui.View<M>, key: str) { v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(light(EDGE)), pad: ui.Insets.zero() }) }) }
+
+/// One side of a studio's window.
+pub fn plate<M>(mut v: ui.View<M>, key: str, wide: f32, body: |mut ui.View<M>| -> ()) {
+    let ground = v.style(ui.Style { bg: .Some(light(PANEL)), border: .Some(light(EDGE)), border_w: 1.0, pad: ui.Insets.all(10.0), clip_children: true })
+    v.col(key, ui.Box { w: .Fixed(wide), h: .Fill, gap: 8.0, style: ground }) { mut v => body(mut v) }
+}
+
+/// A line that can be pressed: words, and what is told of it at the end. The chosen one lies on red glass.
+pub fn line_key<M>(mut v: ui.View<M>, e: vein.Env, key: str, words: str, end: str, on: bool, move tap: M, ink: vein.Ink = .Primary, inset: f32 = 0.0) {
+    vein.pressable(mut v, e, key, words, ui.Box { w: .Fill, h: .Hug }, move tap) { mut v, press =>
+        let pad = ui.Insets { left: 8.0 + inset, top: 3.0, right: 8.0, bottom: 3.0 }
+        let plain = ui.Style { bg: .Some(light(0xffffffu32, 0.08 * press)), radius: 6.0, pad }
+        let chosen = ui.Style { gradient: .Some(ui.Gradient { from: light(BLOOD, 0.34), to: light(BLOOD, 0.15), vertical: true, rim_alpha: 0.2 }), radius: 6.0, border_w: 1.0, border: .Some(light(0xFF5F70u32, 0.30)), pad }
+        v.row("in", ui.Box { w: .Fill, min_h: 26.0, align: .Center, gap: 6.0, style: v.style(if on { chosen } else { plain }) }) { mut v =>
+            v.col("words", ui.Box { w: .Fill }) { mut v => vein.text(mut v, e, "t", words, .Footnote, if on { .Primary } else { ink }, 2u64) }
+            if end != "" { vein.span(mut v, e, "end", end, .Caption, .Secondary) }
+        }
+    }
+}

@@ -53,7 +53,7 @@ pub fn Above.everybody<M>(m: Above, mut v: ui.View<M>, e: vein.Env, key: str, al
             }
             for (i, k, _) in life.watch.touching(all) { for n in [i, k] {
                 let here = m.at(all[n].x, all[n].y)
-                if m.holds(here) { g.circle(here, std.num.max<f32>(m.by * 0.28, 4.0), ui.Color.from_rgb(0xfb923cu32, 0.8)) }
+                if m.holds(here) { g.circle(here, std.num.max<f32>(m.by * 0.28, 4.0), ui.Color.from_rgb(CANDLE, 0.8)) }
             } }
             for a in all { m.body(mut g, a, if chosen is .Some(who) && who == a.who { ui.Color.from_rgb(0xffffffu32, 1.0) } else { inks[std.num.min<u64>(a.side, inks.len() - 1u64)] }) }
         }
