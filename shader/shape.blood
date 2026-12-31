@@ -129,7 +129,7 @@ fn painted(
     let a = bgpu.w(v.tint).min(1.0) * bgpu.door_cover(door, bgpu.xy(v.at))
     if a <= 0.0 { return bgpu.v4s(0.0) }
 
-    if bgpu.x(numbers.faced) > 0.5 && bgpu.w(numbers.hour.how) >= 0.5 { return in_faces(v, dx, dy, wx, wy, a, numbers, door) }
+    if bgpu.x(numbers.faced) > 0.5 && bgpu.w(numbers.hour.how) >= 0.5 { return in_faces(v, dx, dy, wx, wy, a, numbers, stuff, round, door) }
     let small = life.shader.level_of(bgpu.tex_size_layer(stuff), dx, dy)
     let c = bgpu.sample_level_layer(stuff, round, v.uv, bgpu.ux(v.what).to_i32(), small)
     if bgpu.w(numbers.hour.how) < 0.5 { return bgpu.rgb(c).to4(1.0) * a }
@@ -184,6 +184,8 @@ const LEAVES: f32 = 2.6
 
 /// How much of a leaf's light comes from the round mass it belongs to, and not from its own flat face.
 const LEAF_ROUND: f32 = 0.9
+/// What makes a painted leaf at 0.5 as light as one without a picture.
+const LEAF_PAINT: f32 = 4.67
 
 /// The same place in flat faces: each triangle looks one way, and what it is laid of are faces on it (`faced.blood`).
 fn in_faces(
@@ -194,6 +196,8 @@ fn in_faces(
     wy: bgpu.Vec3,
     a: f32,
     numbers: life.LandNumbers,
+    stuff: bgpu.Tex2DArray,
+    round: bgpu.Sampler,
     door: bgpu.Door,
 ) -> simd<f32, 4> {
     let raw = light_of(bgpu.ux(v.what), numbers)
@@ -208,12 +212,20 @@ fn in_faces(
         own = life.shader.crop_tone(bgpu.uy(v.what), v.uv, v.world, bgpu.uz(v.what).to_f32(), smooth, door)
         n = smooth
     } else if leaf {
+        let painted_ = bgpu.y(numbers.faced) > 0.5 && laid_of(bgpu.ux(v.what), numbers) == 8
         // Leaves are soft dabs of paint, cool and dark below, warm and light where they look up: no joints, no rows.
         let dabs = life.shader.grain(bgpu.v3p(v.uv * LEAVES * 1.6, 3.0)) * 0.62 + life.shader.grain(bgpu.v3p(v.uv * LEAVES * 4.3, 11.0)) * 0.38
         // A mass of leaves is round, not cut: it looks the way its maker says, with only a breath of its faces left.
         n = n.mix(smooth, LEAF_ROUND).add(smooth.scale(1e-9)).normalize()
         let up = (n.z * 0.62 + 0.38).clamp(0.0, 1.0)
         own = life.shader.leaf_tone(bgpu.rgb(v.tint), bgpu.py(v.dark), 1.0).scale(0.42 + 0.66 * open)
+        // Each leaf of a picture has a light of its own; from afar they run together into one soft tone.
+        if painted_ {
+            let small = life.shader.level_of(bgpu.tex_size_layer(stuff), dx, dy)
+            let paint = life.shader.as_light(bgpu.rgb(bgpu.sample_level_layer(stuff, round, v.uv, 0, small + 0.35))).scale(LEAF_PAINT)
+            // A leaf of a few pixels would glitter as the land is moved: it is told more softly.
+            own = own.mul(paint.mix(bgpu.v3s(1.0), 0.15 + 0.55 * bgpu.smoothstep(0.8, 3.2, small)))
+        }
         own = own.scale(0.84 + 0.32 * dabs).mul(bgpu.v3(0.52, 0.66, 0.78).mix(bgpu.v3(1.36, 1.24, 0.84), up))
     } else {
         if (bgpu.uy(v.what) & 10) == 2 { own = bgpu.rgb(v.own).scale(0.35 + 0.65 * (own.y * 1.5).clamp(0.0, 1.0)) }

@@ -31,6 +31,9 @@ pub struct Shapes {
     pub worn: f32 = 0.0
     /// What they are of when they are painted in flat faces, without any picture: `Shapes.hewn`.
     faces: Vec<life.Made> = []
+    /// Painted leaves that repeat, for what is laid as `Laid.Leaves`: how light and of what hue each point is against the colour it has
+    /// anyway, as the screen shows it, where 0.5 changes nothing. Without it such leaves are plain.
+    pub leafage: Option<ui.Texture> = .None
     /// Which of them are the leaves of crowns, three at most: where something breaks (`Answer.Breaks`) they are stripped to twigs.
     pub leaves: Vec<u32> = []
     /// Which of them are a deep liquid, shaded by depth, reflection and rings: see `life.Liquid`. Of the first 96.
@@ -46,9 +49,9 @@ pub struct Shapes {
 }
 
 /// How a stuff is laid, as flat faces tell it: in blocks one course on another, of field stones, of boards that stand, as a beam hewn along,
-/// in tiles or shingles, in bundles of straw, daubed in patches; or it is one face.
+/// in tiles or shingles, in bundles of straw, daubed in patches; or it is one face. What is laid as leaves shows the picture `Shapes.leafage`.
 @derive(Copy, Eq)
-pub enum Laid { Plain, Courses, Stones, Boards, Beam, Tiles, Straw, Daub }
+pub enum Laid { Plain, Courses, Stones, Boards, Beam, Tiles, Straw, Daub, Leaves }
 
 /// What a shape is made of, where shapes are painted in flat faces: how it is laid, and its colour as an amount of light, each part 0 to 1.
 @derive(Copy)
@@ -209,7 +212,7 @@ priv fn Shapes.laid_bits(s: Shapes) -> [simd<f32, 4>; 4] {
     out
 }
 /// As `shader/faced.blood` counts them.
-priv fn number_of(laid: life.Laid) -> u32 { match laid { .Plain => 0u32, .Courses => 1u32, .Stones => 2u32, .Boards => 3u32, .Beam => 4u32, .Tiles => 5u32, .Straw => 6u32, .Daub => 7u32 } }
+priv fn number_of(laid: life.Laid) -> u32 { match laid { .Plain => 0u32, .Courses => 1u32, .Stones => 2u32, .Boards => 3u32, .Beam => 4u32, .Tiles => 5u32, .Straw => 6u32, .Daub => 7u32, .Leaves => 8u32 } }
 
 /// `Shapes.liquids` as the shader has them, 24 to a number.
 priv fn Shapes.liquid_bits(s: Shapes) -> simd<f32, 4> {
@@ -412,7 +415,7 @@ fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
     own.liquid.bits = s.liquid_bits()
     own.laid = s.laid_bits()
     own.stuffs = s.lights()
-    own.faced = life.four(if s.faces.len() > 0u64 { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0)
+    own.faced = life.four(if s.faces.len() > 0u64 { 1.0 } else { 0.0 }, if s.leafage.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0)
     life.told(own)
 }
 
@@ -422,7 +425,7 @@ fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec
     let (vertices, indices) = s.file(i, level)
     ui.Draw {
         shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices, indices
-        textures: [if s.faces.len() > 0u64 { life.grain() } else { ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down } }], numbers: own, cull_back: !open, blend: cut
+        textures: [if s.faces.len() > 0u64 { s.leafage.clone() ?? life.grain() } else { ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down } }], numbers: own, cull_back: !open, blend: cut
     }
 }
 
