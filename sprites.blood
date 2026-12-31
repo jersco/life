@@ -155,7 +155,7 @@ pub enum Pieces { Not, Together, Apart, Down }
 /// gone, how much is gone `spread` seconds after `begun`, and how tall it is, in tiles. From 0 to 1 it loses blocks of
 /// itself, first single ones out of its face, with cracks, then the more from the top down, and one sees into it. If it is to be 2 it
 /// comes down: in `spread` seconds it goes course by course from its top to the ground, as much of it gone as was, and then nothing
-/// of it is drawn. What of it is of wood smoulders along its edges if the sprite `glows`. The blocks that come off are yours to throw
+/// of it is drawn. Between 1 and 2 it stops on the way: at 1.6 three fifths of its height are down. What of it is of wood smoulders along its edges if the sprite `glows`. The blocks that come off are yours to throw
 /// (`life.Chunk`).
 @derive(Copy)
 pub enum Answer { Still, Gives, Pops, Shakes, Comes(f32, f32), Falls(f32, f32), Breaks(f32, f32, f32) }

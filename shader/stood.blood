@@ -56,7 +56,8 @@ fn undone(s: life.shader.Standing, door: bgpu.Door) -> simd<f32, 2> {
     let age = bgpu.select_f32(1000.0, (door.time - bgpu.x(s.when)).max(0.0), door.time > 0.0)
     if door.time - bgpu.x(s.when) < -1800.0 { age += 3600.0 }
     let t = (age / bgpu.y(s.when).max(0.01)).clamp(0.0, 1.0)
-    if is_ > 1.0 { return bgpu.v2(was.min(1.0), 1.0 - t) }
+    // From 1 to 2 is how far down it comes: at 2 nothing of it stands.
+    if is_ > 1.0 { return bgpu.v2(was.min(1.0), 1.0 - t * (is_ - 1.0).min(1.0)) }
     bgpu.v2(was + (is_ - was) * t, 1.0)
 }
 
