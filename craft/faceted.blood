@@ -1,0 +1,76 @@
+/// Figures of few flat faces, each of one colour. Nothing is painted: the picture is a palette, and how light a face is lies in its corners, so
+/// that a figure as tall as the screen needs no more than a few hundred colours.
+namespace life.craft
+
+/// One flat face: where its corners are and by which bones they are held, its colour as a screen shows it, how light each corner is (1 as the
+/// colour is), and how smooth it is: 1 gives its own light. Seen from outside its corners go against the clock.
+/// `way` out of it is told only of one whose corners lie on one another here, and are moved apart by the shader.
+@derive(Copy)
+pub struct Facet { pub at: [simd<f64, 4>; 3], pub held: [Held; 3], pub hue: simd<f64, 4>, pub light: [f64; 3] = [1.0f64, 1.0, 1.0], pub gloss: f64 = 0.0, pub way: simd<f64, 4> = v(0.0, 0.0, 0.0) }
+
+/// Points of the picture to a colour: so many that packing the picture mixes no colour with the next.
+priv const CELL: u64 = 8u64
+
+/// The figure of these faces, with a palette of `side` points, a multiple of 8. Colours that do not fit any more take the nearest there is.
+pub fn faceted(all: [Facet], side: u64 = 256u64) -> Made {
+    let out = Made { corners: [], tris: [], picture: Picture { w: side, h: side, points: Vec.filled(side * side * 4u64, 0u8) } }
+    let palette: Vec<[i64; 4]> = []
+    let known: Map<Joint, u64> = Map.new()
+    let same: Map<Same, u32> = Map.new()
+    let wide = side / CELL
+    for f in all {
+        let n = if norm(f.way) > 0.0 { f.way } else { cross(f.at[1] - f.at[0], f.at[2] - f.at[0]) }
+        if norm(n) < 0.0000000001 { continue }
+        let (hue, k) = told_apart(f.hue)
+        let key: [i64; 4] = [hue[0], hue[1], hue[2], (f.gloss.clamp(0.0, 1.0) * 20.0).round_ties_even().to_i64()]
+        let nth = if known.lookup(Joint { x: key[0], y: key[1], z: key[2], piece: key[3].to_u64() }) is .Some(i) { i } else {
+            let i = if palette.len() < wide * wide { palette.push(key); palette.len() - 1u64 } else { nearest(palette, key) }
+            known.insert(Joint { x: key[0], y: key[1], z: key[2], piece: key[3].to_u64() }, i)
+            i
+        }
+        let (u, w) = (((nth % wide) * CELL + CELL / 2u64).to_f64() / side.to_f64(), ((nth / wide) * CELL + CELL / 2u64).to_f64() / side.to_f64())
+        let way = joint(unit(n), 0u64)
+        let tri: [u32; 3] = [0u32, 0u32, 0u32]
+        for c in 0u64..3u64 {
+            let (h, shade) = (f.held[c], (0.5 * f.light[c] * k).clamp(0.0, 1.0))
+            // What light is in the last number of a corner is as fine as it is saved.
+            let one = Same { at: joint(f.at[c], (shade * 127.0).round_ties_even().to_u64()), out: way, u: nth.to_i64(), v: 0i64, a: fine5(h.a), b: fine5(h.b), share: fine5(h.share), also: fine5(h.also) }
+            tri[c] = if same.lookup(one) is .Some(old) { old } else {
+                let at = out.corners.len().to_u32()
+                same.insert(one, at)
+                out.corners.push(FigureCorner { at: f.at[c], out: way.place(), rest: f.at[c], u, v: w, held: [h.a, h.b, h.share, h.also.max(0.0)], piece: 0u64, shade })
+                at
+            }
+        }
+        out.tris.push(tri)
+    }
+    for i in 0u64..palette.len() {
+        let c = palette[i]
+        let bytes: [u8; 4] = [c[0].to_u8(), c[1].to_u8(), c[2].to_u8(), (255.0 * (0.2 + 0.8 * c[3].to_f64() / 20.0)).round_ties_even().to_u8()]
+        for y in 0u64..CELL { for x in 0u64..CELL {
+            let at = (((i / wide) * CELL + y) * side + (i % wide) * CELL + x) * 4u64
+            for b in 0u64..4u64 { out.picture.points[at + b] = bytes[b] }
+        } }
+    }
+    out
+}
+/// A colour as the palette has it, and how many times lighter it was: colours that differ only in light share one, as far as a corner's number
+/// is fine enough to tell their light.
+priv fn told_apart(hue: simd<f64, 4>) -> ([i64; 4], f64) {
+    let c = [x(hue).clamp(0.0, 1.0), y(hue).clamp(0.0, 1.0), z(hue).clamp(0.0, 1.0)]
+    let most = c[0].max(c[1]).max(c[2]).max(0.02)
+    // Steps of a sixth of itself.
+    let step = (most.ln() / (1.18f64).ln()).round_ties_even()
+    let to = (step * (1.18f64).ln()).exp().min(1.0)
+    let q: fn(f64) -> i64 = { a => ((a * 255.0 / 5.0).round_ties_even() * 5.0).clamp(0.0, 255.0).to_i64() }
+    ([q(c[0] / most * to), q(c[1] / most * to), q(c[2] / most * to), 0i64], (most / to).pow(2.2))
+}
+priv fn nearest(palette: [[i64; 4]], key: [i64; 4]) -> u64 {
+    let (best, off) = (0u64, 1000000000i64)
+    for i in 0u64..palette.len() {
+        let d = 0i64
+        for k in 0u64..4u64 { let e = palette[i][k] - key[k]; d += e * e }
+        if d < off { off = d; best = i }
+    }
+    best
+}

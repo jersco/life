@@ -117,3 +117,21 @@ priv fn tiny_shape(stuff: u8) -> Baked {
     b.tris.push([0u32, 1u32, 2u32])
     b
 }
+test "a figure of flat faces has a corner once for each face it is on, and one colour for one that is only lighter" {
+    let on: fn(f64) -> Held = { a => Held { a, b: a } }
+    let (a, b, c, d) = (v(0.0, 0.0, 0.0), v(1.0, 0.0, 0.0), v(1.0, 1.0, 0.0), v(0.0, 1.0, 0.0))
+    let held = [on(1.0), on(1.0), on(1.0)]
+    let red = v(0.8, 0.1, 0.1)
+    let m = faceted([
+        Facet { at: [a, b, c], held, hue: red }
+        Facet { at: [a, c, d], held, hue: red }
+        Facet { at: [a, d, v(0.0, 0.0, 1.0)], held, hue: v(0.1, 0.8, 0.1), gloss: 1.0 }
+        Facet { at: [a, a, d], held, hue: red }
+    ], 64u64)
+    assert m.tris.len() == 3u64
+    // Four of the square that its two faces share, and three of the other.
+    assert m.corners.len() == 7u64
+    assert dot(m.corners[0].out, v(0.0, 0.0, 1.0)) > 0.999
+    let lit = m.picture.at(m.corners[6].u, m.corners[6].v)
+    assert lit[3] > 0.99 && lit[1] > 0.7 && lit[0] < 0.2
+}
