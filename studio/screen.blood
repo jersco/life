@@ -81,13 +81,14 @@ priv fn Room.names(r: Room, mut v: ui.View<Msg>, e: vein.Env, camera: ui.Zoom, s
 
 /// Metres on the ground, and up behind the thing.
 priv fn Room.metres(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) {
+    let .Some(t) = r.thing() else { return }
     let k = camera.scale.x * r.metre
     let round = life.Round.of(camera.turn.x)
     let (cx, cy) = round.on(camera.x.x, camera.y.x / life.DEEP)
     let mid = (size.w / 2.0 + cx, size.h * LOW / 2.0 + cy)
     // As many as fit, one, two or five at a time.
     let step: f32 = if k > 14.0 { 1.0 } else if k > 5.0 { 2.0 } else { 5.0 }
-    let many = std.num.clamp<f32>(std.f32.ceil(r.things[std.num.min<u64>(r.shown.thing, r.things.len() - 1u64)].size * 0.75 / r.metre / step), 2.0, 8.0).to_i32()
+    let many = std.num.clamp<f32>(std.f32.ceil(t.size * 0.75 / r.metre / step), 2.0, 8.0).to_i32()
     v.canvas("metres", ui.Size { w: size.w, h: size.h * LOW }) { mut g, _t =>
         let on = Lies { round, x: mid.0, y: mid.1, k: k * step }
         let far = many.to_f32()
@@ -99,7 +100,7 @@ priv fn Room.metres(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size
         }
         // How high: at the corner that is left on the screen.
         let foot = on.at(0.0 - far * round.c, far * round.s)
-        if r.seen == .Both { foot.x -= r.things[r.shown.thing].size * 0.55 * camera.scale.x }
+        if r.seen == .Both { foot.x -= t.size * 0.55 * camera.scale.x }
         for i in 0..many * 2 {
             let ink = light(if i % 2 == 0 { BONE } else { WITCH }, 0.8)
             let (a, b) = (i.to_f32() * k * step * UP, (i + 1).to_f32() * k * step * UP)

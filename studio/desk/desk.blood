@@ -38,7 +38,7 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
             let answer = match a {
                 .Numbers => life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)) }
                 .Write { number, to } => {
-                    let note = if write_number(d.root, number, to) { "In ${number.file}" } else { "Not written: ${number.file} was changed meanwhile" }
+                    let note = if write_number(d.root, d.numbers, number, to) { "In ${number.file}" } else { "Not written: ${number.file} was changed meanwhile" }
                     life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)), note }
                 }
                 .Stand(name) => { stand = .Some((id, name.clone())); made = 0u64; continue }

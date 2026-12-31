@@ -88,3 +88,32 @@ test "a sculpted box has flat sides, sharp edges and no gaps" {
     for t in s.tris { held += dot(s.places[t[0].to_u64()], cross(s.places[t[1].to_u64()], s.places[t[2].to_u64()])) / 6.0 }
     assert held > 1.4 * 1.0 * 1.2 && held < 1.4 * 1.0 * 1.2 + 0.075
 }
+
+test "a short or empty font is not a font" {
+    assert Face.read([]) is .None
+    assert Face.read([0u8, 1u8]) is .None
+    assert Face.read([0u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]) is .None
+    assert Face.read([0u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 104u8, 101u8, 97u8, 100u8]) is .None
+    // Tables that point past the file are not trusted either.
+    let cut: Vec<u8> = [0u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    for tag in [104u8, 101u8, 97u8, 100u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8] { cut.push(tag) }
+    assert Face.read(cut) is .None
+}
+
+test "a shape whose stuff lies off its sheet is left out instead of trapping" {
+    let stuffs = Picture { w: 16u64, h: 16u64, points: Vec.filled(16u64 * 16u64 * 4u64, 128u8) }
+    let off = tiny_shape(5u8).photo(stuffs, PhotoOptions { side: 8u64, across: 2u64 })
+    assert off.w == 8u64 && off.h == 8u64 && off.points.len() == 8u64 * 8u64 * 4u64
+    assert (for a in off.points { if a != 0u8 { break false } } else { true })
+    let on = tiny_shape(1u8).photo(stuffs, PhotoOptions { side: 8u64, across: 2u64 })
+    assert on.points.any({ a => a != 0u8 })
+}
+
+priv fn tiny_shape(stuff: u8) -> Baked {
+    let b = Baked {}
+    for (px, py) in [(0i16, 0i16), (4096i16, 0i16), (0i16, 4096i16)] {
+        b.corners.push(Packed { p: [px, py, 0i16, 0i16], n: [0i8, 127i8, 0i8, 127i8], uv: [0i16, 0i16], b: [stuff, 0u8, 0u8, 0u8] })
+    }
+    b.tris.push([0u32, 1u32, 2u32])
+    b
+}

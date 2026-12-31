@@ -1,0 +1,18 @@
+/// Signs made from stills of any size.
+namespace life.draw
+
+test "a still of any size fills the leaf, and the first and last corners are its own" {
+    provide { std.sys.MemFs } {
+        let pixels: Vec<u8> = []
+        // A two by two picture: clear at the top left, white elsewhere.
+        for k in 0..4u64 {
+            let v = if k == 0u64 { 0u8 } else { 255u8 }
+            pixels.push(v); pixels.push(v); pixels.push(v); pixels.push(255u8)
+        }
+        let png = image.png_encode(image.Image { w: 2u32, h: 2u32, pixels: pixels.clone() })?
+        std.sys.Fs.write("tiny.png", png) ?? ()
+        let leaf = sign_leaf("tiny.png") ?? []
+        assert leaf.len() == LEAF * LEAF
+        assert leaf[0u64] == 0.0 && leaf[LEAF * LEAF - 1u64] > 0.999
+    }
+}

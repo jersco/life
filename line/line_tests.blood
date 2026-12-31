@@ -48,3 +48,20 @@ test "no path leads out of the folder" {
     assert life.line.file_of("/a/b.js?x=1") == .Some("/a/b.js")
     for bad in ["/../secret", "/a/../../b", "/%2e%2e/x", "/.git/config", "x", "//etc/passwd"] { assert life.line.file_of(bad) is .None }
 }
+
+priv fn greeting(extra: str) -> life.line.Asked {
+    let rx = std.bytes.Bytes.new()
+    rx.push_str("GET / HTTP/1.1\r\nHost: 127.0.0.1:8411\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${extra}\r\n")
+    life.line.read_request(mut rx)
+}
+
+test "only this server's own page may speak over a socket" {
+    match greeting("Origin: http://127.0.0.1:8411\r\n") {
+        .Socket { key, site } => assert key == "dGhlIHNhbXBsZSBub25jZQ==" && site == "http://127.0.0.1:8411/",
+        _ => assert false,
+    }
+    match greeting("") { .Socket { .. } => (), _ => assert false }
+    assert greeting("Origin: http://evil.example\r\n") is .Wrong
+    assert greeting("Origin: null\r\n") is .Wrong
+    assert greeting("Origin: https://127.0.0.1:8411\r\n") is .Wrong
+}

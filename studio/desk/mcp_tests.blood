@@ -40,6 +40,25 @@ test "source_state is the same while the files are, and another when one is" {
     }
 }
 
+test "a number is written only into a file read_numbers lists" {
+    provide { std.sys.MemFs } {
+        let root = "testroot"
+        makes_folder("$root/src")
+        tee("$root/src/a.blood", "/// 0..1 one\nconst A: f32 = 0.5\n")
+        tee("$root/secret.blood", "/// 0..1 secret\nconst S: f32 = 0.5\n")
+        let all = read_numbers(root, ["src"])
+        assert all.len() == 1u64 && all[0u64].file == "src/a.blood"
+        assert write_number(root, ["src"], all[0u64].clone(), 0.75)
+        assert read_numbers(root, ["src"])[0u64].value == 0.75
+        // A file outside the folders, or a path that climbs out of one, is not written.
+        let climbing = life.studio.Number { file: "../secret.blood", ..all[0u64].clone() }
+        let hidden = life.studio.Number { file: "secret.blood", ..all[0u64].clone() }
+        assert !write_number(root, ["src"], climbing, 0.9)
+        assert !write_number(root, ["src"], hidden, 0.9)
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("$root/secret.blood") ?? []).contains("0.5")
+    }
+}
+
 test "the command line and the help are read from the same table" {
     let w = fake_words()[0u64].clone()
     match toolbox.parse_words(toolbox_table(fake_words()), "judge", ["field".clone(), "faults".clone(), "since".clone(), "f.txt".clone()]) {

@@ -231,7 +231,8 @@ pub fn Ground.wants(mut g: life.Ground, view: life.MeshView) -> Vec<life.Area> {
             out.push(a)
         }
     }
-    if !g.whole { return out }
+    // What is left far behind, or is of another size, goes even while more are still to be made: otherwise a view
+    // that keeps moving keeps all it has passed.
     let kept = g.shown(view, level, 1.0)
     let held: Vec<life.Area> = []
     for h in g.held {

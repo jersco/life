@@ -43,8 +43,10 @@ priv fn state_in(so_far: u64, folder: str) -> u64 needs { std.sys.Fs } {
 /// Whether a file is there to be run.
 priv fn there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)).ok() is .Some(_) }
 
-/// Whether it was written. No further than the number may go, as who asks sits in a window.
-pub fn write_number(root: str, k: life.studio.Number, value: f32) -> bool needs { std.sys.Fs } {
+/// Whether it was written. Only a file `read_numbers` lists may be written, as who asks sits in a window.
+pub fn write_number(root: str, places: Vec<str>, k: life.studio.Number, value: f32) -> bool needs { std.sys.Fs } {
+    let listed = for n in read_numbers(root, places) { if n.file == k.file { break true } } else { false }
+    if !listed { return false }
     let Some(new) = life.studio.with_number(read_file("$root/${k.file}"), k, std.num.clamp<f32>(value, k.low, k.high)) else { return false }
-    try { std.sys.Fs.write_atomic("$root/${k.file}", new)?; true } catch { _ => false }
+    try { std.sys.Fs.write_atomic("$root/${k.file}", new)?; true } catch { std.sys.IoError { .. } => false }
 }

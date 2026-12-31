@@ -32,6 +32,7 @@ pub fn read_request(mut rx: std.bytes.Bytes) -> Asked {
     let upgrades = false
     let host = ""
     let scheme = "http"
+    let origin = ""
     let packs = false
     let has = ""
     for line in lines {
@@ -44,8 +45,11 @@ pub fn read_request(mut rx: std.bytes.Bytes) -> Asked {
         if name == "host" { host = pair.after.trim().clone() }
         if name == "x-forwarded-host" { host = pair.after.trim().clone() }
         if name == "x-forwarded-proto" && pair.after.trim() == "https" { scheme = "https" }
+        if name == "origin" { origin = pair.after.trim().clone() }
     }
     if first[0u64] != "GET" && first[0u64] != "HEAD" { return .Wrong }
+    // A page of another place may not speak to this server: its Origin must be this server's own.
+    if origin != "" && std.text.ascii_lower_str(origin) != std.text.ascii_lower_str("$scheme://$host") { return .Wrong }
     if upgrades { return if key == "" { .Wrong } else { .Socket { key, site: if host == "" { "" } else { "$scheme://$host/" } } } }
     .File { path: first[1u64].clone(), head: first[0u64] == "HEAD", packs, has }
 }

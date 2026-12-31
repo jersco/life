@@ -163,6 +163,39 @@ test "things are put in order by how far away they are, equal ones as they were 
     assert got[0u64] == 3u32 && got[1u64] == 1u32 && got[2u64] == 4u32 && got[3u64] == 0u32 && got[4u64] == 2u32
 }
 
+@budget(max_steps: 20000000)
+priv fn far_ordered(depths: Vec<f32>) -> Vec<u32> { life.by_depth(depths) }
+
+test "one depth far off is ordered in near linear time" {
+    let depths: Vec<f32> = []
+    for i in 0..4000u64 { depths.push((4000u64 - i).to_f32() / 4000.0) }
+    depths.push(1000000.0)
+    let got = far_ordered(depths)
+    assert got.len() == depths.len() && got[depths.len() - 1u64] == (depths.len() - 1u64).to_u32()
+    for k in 1..depths.len() { assert depths[got[k - 1u64].to_u64()] <= depths[got[k].to_u64()] }
+}
+
+test "one depth far off still orders all the rest, and equal ones keep their order" {
+    let depths: Vec<f32> = []
+    for i in 0..4000u64 { depths.push((i % 17u64).to_f32()) }
+    depths.push(1000000.0)
+    depths.push(0.0)
+    let got = life.by_depth(depths)
+    assert got.len() == depths.len() && got[depths.len() - 1u64] == (depths.len() - 2u64).to_u32()
+    let last: Vec<u64> = Vec.filled<u64>(17u64, 0u64)
+    let seen: Vec<bool> = Vec.filled<bool>(17u64, false)
+    for k in 0..depths.len() {
+        let at = got[k].to_u64()
+        if k > 0u64 { assert depths[got[k - 1u64].to_u64()] <= depths[at] }
+        if depths[at] < 17.0 {
+            let d = depths[at].to_u64()
+            if seen[d] { assert last[d] < at }
+            seen[d] = true
+            last[d] = at
+        }
+    }
+}
+
 test "a picture stands for a shape, for its cloth or for its windows" {
     let s = life.Shapes.new("asset:stuff.png", 64u32, 1u32, 1u32, 1u32)
     let (hall, cloth, lit) = (tree(), life.Cut { x: 30u16, ..tree() }, life.Cut { y: 9u16, ..tree() })

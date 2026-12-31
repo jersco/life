@@ -206,6 +206,15 @@ test "a cut kept small is drawn larger, and a mirrored one turned about its foot
     assert (app.tapped ?? life.Tap { x: 0.0, y: 0.0 }).sprite is .None
 }
 
+test "a person whose heading or step nearly fills a u16 is drawn without a trap" {
+    let sheet = life.Sheet { source: "asset:sheet.png", wide: 64u32, high: 64u32, px: 1.0 }
+    let w = life.World { wide: 2400.0, high: 1200.0 }
+    w.sprites.push(life.Sprite { cut: life.person(3u8, 0.9999, 0.9999), x: 1200.0, y: 600.0 })
+    w.sprites.push(life.Sprite { cut: life.person(3u8, 1.0 - 0.0001, 0.0), x: 1200.0, y: 620.0 })
+    let (_, standing, _, _) = life.records_of(sheet, w)
+    assert standing.len() == 96u64
+}
+
 test "a surface sends each piece's place, points and triangles" {
     let p = testing.phone<Msg>()
     let app = App { ground: true, pieces: 3u32 }

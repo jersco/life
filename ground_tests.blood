@@ -171,6 +171,19 @@ test "over the sheet beneath, pieces come a few at a time, and what is seen come
     }
 }
 
+test "what the view has left is let go while more is still to be made" {
+    let near = life.MeshView { x: 1000.0, y: 2000.0, wide: 390.0, high: 844.0, scale: 1.0 }
+    let far = life.MeshView { x: 6000.0, y: 1500.0, wide: 390.0, high: 844.0, scale: 1.0 }
+    let g = life.Ground.new(200u64, LIES, life.Mesh.new(9600.0, 4800.0))
+    for a in g.beneath() { g.put(a, piece(a)) }
+    while g.lacks(near) { for a in g.wants(near) { g.put(a, piece(a)) } }
+    let before = g.held().len()
+    assert before > 1u64 && !g.lacks(near)
+    // The eye goes far off, and what is there is not made yet: nothing left behind is kept while it waits.
+    let some = g.wants(far)
+    assert some.len() > 0u64 && g.lacks(far) && g.held().len() < before
+}
+
 test "a piece paints no layer where another hides it" {
     let a = life.Area { x: 0.0, y: 0.0, to_x: 1.0, to_y: 0.5, across: 2u64, down: 1u64, apart: 0.5, level: 0u64 }
     // Three points across and two down. The upper layer covers the right square whole, and the left one in part.

@@ -1,0 +1,18 @@
+/// An empty studio shelf draws its metres without reading an empty list.
+namespace life.studio
+
+struct Blank { system: vein.System = vein.System {}, room: Room = Room.new([], [], 2.0) }
+impl ui.App<Msg> for Blank {
+    fn draw(s: Self, mut v: ui.View<Msg>) {
+        let e = s.system.env(vein.Theme {})
+        s.room.screen(mut v, e, [], { mut _v, _all, _camera => () })
+    }
+    fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { let _ = s.room.on(msg) }
+}
+
+test "an empty room with metres draws without a trap" {
+    let p = testing.phone<Msg>()
+    let app = Blank { system: p.system }
+    p.show(mut app)
+    assert p.sees("Front")
+}

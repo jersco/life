@@ -29,7 +29,8 @@ pub fn Baked.photo(b: Baked, stuffs: Picture, o: PhotoOptions = PhotoOptions {})
     let eye = Look.from(toward, places, b.tris, 4.0 * (big - 8.0) / (std.num.max(rough.wide, rough.high) - 6).to_f64())
     let sun = unit(v(o.sun[0], o.sun[1], o.sun[2]))
     let above = Look.from(sun, places, b.tris, 90.0, 0.1)
-    let square = stuffs.w / o.across
+    let across = o.across
+    let square = if across > 0u64 { stuffs.w / across } else { 0u64 }
     let sums: Vec<[f32; 4]> = Vec.filled(o.side * o.side, [0.0f32, 0.0f32, 0.0f32, 0.0f32])
     let (left, top) = ((big.to_i64() - eye.wide) / 2, (big.to_i64() - eye.high) / 2)
     for row in 0..eye.high { for col in 0..eye.wide {
@@ -53,7 +54,10 @@ pub fn Baked.photo(b: Baked, stuffs: Picture, o: PhotoOptions = PhotoOptions {})
         let (s, down) = ((a.uv[0].to_f64() * f + c.uv[0].to_f64() * g + d.uv[0].to_f64() * h) / 2048.0, (a.uv[1].to_f64() * f + c.uv[1].to_f64() * g + d.uv[1].to_f64() * h) / 2048.0)
         let stuff = a.b[0].to_u64()
         let sort = a.b[2]
-        let at = 4u64 * ((stuff / o.across * square + part_of(down, square)) * stuffs.w + stuff % o.across * square + part_of(s, square))
+        let (column, row) = (if across > 0u64 { stuff % across } else { 0u64 }, if across > 0u64 { stuff / across } else { 0u64 })
+        let (sheet_x, sheet_y) = (std.u64.saturating_add(std.u64.saturating_mul(column, square), if square > 0u64 { part_of(s, square) } else { 0u64 }), std.u64.saturating_add(std.u64.saturating_mul(row, square), if square > 0u64 { part_of(down, square) } else { 0u64 }))
+        let at = std.u64.saturating_mul(4u64, std.u64.saturating_add(std.u64.saturating_mul(sheet_y, stuffs.w), sheet_x))
+        if !(across > 0u64 && square > 0u64 && at <= stuffs.points.len().saturating_sub(3u64) && stuffs.points.len() >= 3u64) { continue }
         let raw = hue(as_light(stuffs.points[at]), as_light(stuffs.points[at + 1u64]), as_light(stuffs.points[at + 2u64]))
         let own = raw
         if sort & 10u8 == 2u8 { own = o.owner.mul(0.35 + 0.65 * (raw.g * 1.5).clamp(0.0, 1.0)) }

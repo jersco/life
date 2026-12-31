@@ -18,13 +18,23 @@ fn sign_light(b: u8) -> f64 {
     let x = b.to_f64() / 255.0
     if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).pow(2.4) }
 }
-/// The light of every point of a leaf, from a picture twice as large each way.
+/// The light of every point of a leaf, from a picture of any size, as large as it comes.
 fn sign_leaf(file: str) -> Vec<f64> needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
     let p = image.decode(std.sys.Fs.read(file)?.view_of(), image.Caps.default())?
-    let row = p.w.to_u64() * 4u64
+    let (w, h) = (p.w.to_u64(), p.h.to_u64())
+    if w == 0u64 || h == 0u64 { return Vec.filled(LEAF * LEAF, 0.0) }
     Vec.from_fn(LEAF * LEAF, { i =>
-        let at = i / LEAF * 2u64 * row + i % LEAF * 8u64
-        (sign_light(p.pixels[at]) + sign_light(p.pixels[at + 4u64]) + sign_light(p.pixels[at + row]) + sign_light(p.pixels[at + row + 4u64])) / 4.0
+        let (sx, sy) = ((i % LEAF).to_f64(), (i / LEAF).to_f64())
+        let fx = ((sx + 0.5) * w.to_f64() / LEAF.to_f64() - 0.5).clamp(0.0, (w - 1u64).to_f64())
+        let fy = ((sy + 0.5) * h.to_f64() / LEAF.to_f64() - 0.5).clamp(0.0, (h - 1u64).to_f64())
+        let (x0, y0) = (fx.floor().to_u64(), fy.floor().to_u64())
+        let (x1, y1) = (std.num.min<u64>(x0 + 1u64, w - 1u64), std.num.min<u64>(y0 + 1u64, h - 1u64))
+        let (tx, ty) = (fx - x0.to_f64(), fy - y0.to_f64())
+        let (top, bottom) = (
+            sign_light(p.pixels[(y0 * w + x0) * 4u64]) * (1.0 - tx) + sign_light(p.pixels[(y0 * w + x1) * 4u64]) * tx,
+            sign_light(p.pixels[(y1 * w + x0) * 4u64]) * (1.0 - tx) + sign_light(p.pixels[(y1 * w + x1) * 4u64]) * tx
+        )
+        top * (1.0 - ty) + bottom * ty
     })
 }
 /// A leaf blurred over `far` points, along `step`: 1 for its rows, `LEAF` for its columns.

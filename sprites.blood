@@ -621,11 +621,13 @@ fn record(mut out: Vec<u8>, s: life.Sprite, px: f32) {
     let c = s.cut
     let (left, right, above, below) = life.sides(c)
     let (left, right, above, below) = (left * s.size, right * s.size, above * s.size, below * s.size)
-    let far = c.x + c.w
+    // A person's cut holds their heading and step near the top of a u16; its ends stop at the sheet's edge.
+    let far = std.num.min<u32>(c.x.to_u32() + c.w.to_u32(), 65535u32).to_u16()
+    let low = std.num.min<u32>(c.y.to_u32() + c.h.to_u32(), 65535u32).to_u16()
     // The upper half says how far it is turned; its last two numbers, what becomes of it from afar.
     let high = match s.afar { .Grows => 65535u32, .Goes => 65534u32, .Stays => std.num.min<u32>(life.share(s.turn).to_u32(), 65533u32) }
     // A mark has no picture: when it came is written in `uv` there.
-    life.Record.put(life.SpriteRec { place: life.four(s.x, s.y, s.lift, s.ahead), rect: life.four(0.0 - left * px, 0.0 - above * px, (left + right) * px, (above + below) * px), uv: [if s.mark != .Not { s.seed } else if c.mirrored { far } else { c.x }, c.y, if c.mirrored { c.x } else { far }, c.y + c.h], tint: life.color8(s.tint), flags: (if s.glows { GLOWS } else { 0u32 }) | (if s.sways { SWAYS } else { 0u32 }) | (if s.about_middle { MIDDLE } else { 0u32 }) | (if s.dusty { DUSTY } else { 0u32 })
+    life.Record.put(life.SpriteRec { place: life.four(s.x, s.y, s.lift, s.ahead), rect: life.four(0.0 - left * px, 0.0 - above * px, (left + right) * px, (above + below) * px), uv: [if s.mark != .Not { s.seed } else if c.mirrored { far } else { c.x }, c.y, if c.mirrored { c.x } else { far }, low], tint: life.color8(s.tint), flags: (if s.glows { GLOWS } else { 0u32 }) | (if s.sways { SWAYS } else { 0u32 }) | (if s.about_middle { MIDDLE } else { 0u32 }) | (if s.dusty { DUSTY } else { 0u32 })
         | (if s.late { LATE } else { 0u32 }) | (life.byte_of(s.dark / 2.5, 255.0) << 8u32) | (if s.flat { LIES } else { 0u32 }) | (if s.mark != .Not { MARK | (life.mark_number(s.mark) << 16u32) } else if s.shadow { SHADOW | (if s.afar == .Goes { 65534u32 << 16u32 } else { 0u32 }) } else { high << 16u32 }) }, mut out)
 }
 
@@ -666,13 +668,15 @@ pub fn by_depth(depths: Vec<f32>) -> Vec<u32> {
     let share = if most > least { (n - 1u64).to_f32() / (most - least) } else { 0.0 }
     let starts: Vec<u32> = Vec.filled<u32>(n + 1u64, 0u32)
     for y in depths { starts[std.num.min<u64>(((y - least) * share).to_u64(), n - 1u64) + 1u64] += 1u32 }
-    for i in 1..(n + 1u64) { starts[i] += starts[i - 1u64] }
+    let fullest = 0u32
+    for i in 1..(n + 1u64) { fullest = std.num.max<u32>(fullest, starts[i]); starts[i] += starts[i - 1u64] }
     let out: Vec<u32> = Vec.filled<u32>(n, 0u32)
     for i in 0..n {
         let drawer = std.num.min<u64>(((depths[i] - least) * share).to_u64(), n - 1u64)
         out[starts[drawer].to_u64()] = i.to_u32()
         starts[drawer] += 1u32
     }
+    if fullest > CROWDED { merged(mut out, depths); return out }
     for i in 1..n {
         let one = out[i]
         let y = depths[one.to_u64()]
@@ -681,6 +685,33 @@ pub fn by_depth(depths: Vec<f32>) -> Vec<u32> {
         out[at] = one
     }
     out
+}
+/// So many in one drawer are no longer moved on one by one.
+priv const CROWDED: u32 = 48u32
+
+/// One far outlier leaves most of them in one drawer: they are merged, equal ones keeping their order.
+priv fn merged(mut out: Vec<u32>, depths: Vec<f32>) {
+    let n = out.len()
+    let temp: Vec<u32> = Vec.filled<u32>(n, 0u32)
+    let width = 1u64
+    while width < n {
+        let start = 0u64
+        while start < n {
+            let mid = std.num.min<u64>(start + width, n)
+            let end = std.num.min<u64>(start + 2u64 * width, n)
+            let (left, right, put) = (start, mid, start)
+            while left < mid && right < end {
+                if depths[out[right].to_u64()] < depths[out[left].to_u64()] { temp[put] = out[right]; right += 1u64 }
+                else { temp[put] = out[left]; left += 1u64 }
+                put += 1u64
+            }
+            while left < mid { temp[put] = out[left]; left += 1u64; put += 1u64 }
+            while right < end { temp[put] = out[right]; right += 1u64; put += 1u64 }
+            start = end
+        }
+        for i in 0..n { out[i] = temp[i] }
+        width *= 2u64
+    }
 }
 
 /// Sorts only when what was given is not in order already.
