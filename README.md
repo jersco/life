@@ -199,7 +199,7 @@ if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
 ```
 
 `g.facets()` paints that ground low poly: every triangle of one colour, between a paint's `plain` and `plain_too`, with water whose
-triangles rise and sink. It reads almost no texture, so it is the quickest ground there is.
+triangles rise and sink. It needs no picture, and is the quickest ground there is.
 
 - **`life.Tiles`** says where the tiles lie in the world. A tile is a diamond, 48 points wide and 24 high if you say nothing.
 - **Heights** are in steps. Water lies at 1, open land at about 2, hills go to 6 or so. How high rock stands is found: the
@@ -404,6 +404,10 @@ files so that they look alike at that size: one between near and far for all tha
 
 The `.i` file is its triangles, three u16 each, anticlockwise from outside. The stuffs are squares of one picture, with how high
 each place is in the alpha.
+
+**Low poly, and without a picture:** `life.Shapes.hewn(stuffs, red)` instead of `Shapes.new` paints every triangle flat and in one colour. A stuff is
+then a `life.Made { laid, light }`: its colour as light, and how it is laid, a `life.Laid`: `.Plain`, `.Courses`, `.Stones`, `.Boards`, `.Beam`, `.Tiles`,
+`.Straw` or `.Daub`. Each stone, board or tile is a face with a tone, a lean and a bevel of its own, and its joints fade with distance.
 
 `Sprite.turn` turns what is built by whole quarters: 0.25 has it look to the right of where it looked.
 

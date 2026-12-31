@@ -1,0 +1,104 @@
+/// How what is built is painted in flat faces (`Shapes.laid`): of a stuff only its mean colour is left, and how it is laid, its blocks,
+/// boards, tiles or bundles, is told by whole faces that each have a tone of their own and lean their own way.
+namespace life.shader.faced
+
+/// One face of what is laid: how light it is, how far it leans along the two ways of its stuff, and how much of a joint is here.
+@derive(Copy)
+pub struct Faced {
+    pub tone: f32 = 1.0
+    pub lean: simd<f32, 2> = bgpu.v2s(0.0)
+    pub joint: f32 = 0.0
+}
+
+/// How a stuff is laid: pieces to a square of it along and down, how unlike in length they are, how far a course slips, how broad its
+/// slanted rim is in pieces, how far a face leans, how unlike their tones are, and how dark a joint is.
+@derive(Copy)
+struct Bond {
+    many: simd<f32, 2>
+    uneven: f32
+    slips: f32
+    rim: f32
+    leans: f32
+    tones: f32
+    dark: f32
+}
+
+/// By the numbers of `life.Laid`.
+fn bond_of(laid: u32) -> Bond {
+    // Blocks in courses.
+    if laid == 1 { return Bond { many: bgpu.v2(2.4, 5.0), uneven: 0.55, slips: 0.5, rim: 0.16, leans: 0.10, tones: 0.24, dark: 0.42 } }
+    // Field stones.
+    if laid == 2 { return Bond { many: bgpu.v2(3.4, 4.4), uneven: 0.75, slips: 1.0, rim: 0.30, leans: 0.26, tones: 0.34, dark: 0.50 } }
+    // Boards that stand.
+    if laid == 3 { return Bond { many: bgpu.v2(1.1, 5.0), uneven: 0.6, slips: 1.0, rim: 0.13, leans: 0.12, tones: 0.30, dark: 0.55 } }
+    // Beams, hewn along.
+    if laid == 4 { return Bond { many: bgpu.v2(1.2, 3.0), uneven: 0.8, slips: 1.0, rim: 0.0, leans: 0.30, tones: 0.20, dark: 0.0 } }
+    // Tiles, shingles and slate.
+    if laid == 5 { return Bond { many: bgpu.v2(5.0, 4.0), uneven: 0.36, slips: 0.5, rim: 0.07, leans: 0.12, tones: 0.44, dark: 0.45 } }
+    // Bundles of straw.
+    if laid == 6 { return Bond { many: bgpu.v2(5.0, 3.0), uneven: 0.6, slips: 1.0, rim: 0.34, leans: 0.20, tones: 0.24, dark: 0.34 } }
+    // Daubed and trodden: large slanted patches.
+    Bond { many: bgpu.v2(1.7, 1.7), uneven: 0.8, slips: 1.0, rim: 0.0, leans: 0.11, tones: 0.09, dark: 0.0 }
+}
+
+fn chance(at: simd<f32, 2>, k: i32) -> f32 { life.shader.dice_at(bgpu.px(at).to_i32(), bgpu.py(at).to_i32(), k) }
+
+/// The face at `uv` of a stuff laid so, of the piece `which` of a shape; `dx` and `dy` are how `uv` goes on by a pixel. What is too small to be seen as a face is left out.
+pub fn face(laid: u32, uv: simd<f32, 2>, dx: simd<f32, 2>, dy: simd<f32, 2>, which: i32) -> Faced {
+    let out = Faced {}
+    if laid == 0 { return out }
+    let b = bond_of(laid)
+    let p = uv
+    let ax = dx
+    let ay = dy
+    // Boards and what is hewn along stand on end: their length goes down the stuff.
+    if laid == 3 { p = bgpu.flip(p); ax = bgpu.flip(ax); ay = bgpu.flip(ay) }
+    let step = bgpu.abs2(ax * b.many) + bgpu.abs2(ay * b.many)
+    let seen = bgpu.smoothstep(0.62, 0.22, bgpu.py(step))
+    if seen <= 0.0 { return out }
+    p = p * b.many
+    let row = bgpu.py(p).floor()
+    let along = bgpu.px(p) + bgpu.select_f32(chance(bgpu.v2(row, 3.0), 11) * b.slips, 0.5 * (row - 2.0 * (row * 0.5).floor()), b.slips < 0.9)
+    let n = along.floor()
+    // Where this one ends and the one after it begins.
+    let ends = b.uneven * (chance(bgpu.v2(n, row), 5) - 0.5)
+    let before = -1.0 + b.uneven * (chance(bgpu.v2(n - 1.0, row), 5) - 0.5)
+    let f = along - n - 0.5
+    let from_ = before
+    let to = ends
+    if f > ends { from_ = ends; to = 1.0 + b.uneven * (chance(bgpu.v2(n + 1.0, row), 5) - 0.5); n += 1.0 }
+    let cell = bgpu.v2(n, row)
+    let u = (f - from_) / (to - from_)
+    let w = bgpu.py(p) - row
+    // How far to its sides, in the measure of a course.
+    let long = (to - from_) * bgpu.py(b.many) / bgpu.px(b.many)
+    let left = u * long
+    let right = (1.0 - u) * long
+    let tone = chance(cell, 7 + which) - 0.5
+    let lean = bgpu.v2(chance(cell, 23 + which) - 0.5, chance(cell, 41 + which) - 0.5) * 2.0 * b.leans
+    // Each is broken once across, so that it is two faces.
+    let over = bgpu.select_f32(u - w, u + w - 1.0, chance(cell, 61) > 0.5)
+    let half_ = bgpu.select_f32(-1.0, 1.0, over > 0.0)
+    if b.rim <= 0.0 || laid == 2 || laid == 6 { lean = lean + bgpu.v2(half_, half_ * 0.5) * b.leans * 0.7; tone += half_ * 0.12 }
+    if b.rim > 0.0 {
+        let near_ = left.min(right).min(w.min(1.0 - w))
+        // What lies like scales has its lower end lifted off the row under it, and shows its thickness there.
+        if laid == 5 {
+            near_ = left.min(right).min(1.0 - w)
+            lean = lean + bgpu.v2(0.0, -0.16)
+            if 1.0 - w < 0.16 { lean = bgpu.v2(bgpu.px(lean), 0.75) }
+            near_ = near_.min(w + 0.02)
+        } else if near_ < b.rim {
+            let out_ = bgpu.v2(0.0, 0.0)
+            if near_ == left { out_ = bgpu.v2(-1.0, 0.0) } else if near_ == right { out_ = bgpu.v2(1.0, 0.0) } else if near_ == w { out_ = bgpu.v2(0.0, -1.0) } else { out_ = bgpu.v2(0.0, 1.0) }
+            lean = lean + out_ * 0.42
+        }
+        // A joint is never thinner than a pixel, and fades before it would be.
+        let thick = (0.055f32).max(bgpu.py(step) * 0.5)
+        out.joint = b.dark * seen * (1.0 - bgpu.smoothstep(thick * 0.6, thick * 1.4, near_)) * (0.055 / thick).min(1.0).max(0.35)
+    }
+    out.tone = 1.0 + tone * b.tones * seen
+    if laid == 3 { lean = bgpu.flip(lean) }
+    out.lean = lean * seen
+    out
+}

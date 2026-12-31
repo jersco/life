@@ -164,7 +164,7 @@ pub fn Mesh.remove(mut m: life.Mesh, piece: u32) {
 /// has gone a quarter of the view on, or grown or shrunk it by a quarter.
 pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, camera: ui.Zoom,
     light: life.Sky = life.Sky {}, lamps: life.Lamps = life.Lamps {}) -> Option<life.MeshView> {
-    let textured = surface.textures.source.len() > 0u64
+    let textured = life.textured(surface)
     let draws: Vec<ui.Draw> = []
     life.ground_draws(mut draws, v, surface, light, lamps, 0u32, 0u32, false, life.no_cast())
     let drifts = false
@@ -177,11 +177,14 @@ pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, c
     .Some(life.MeshView { x: view.x, y: view.y, wide: view.wide, high: view.high, scale: view.zoom })
 }
 
+/// Whether it is painted as ground is: with pictures, or in facets, which need none.
+fn textured(m: life.Mesh) -> bool { m.textures.source.len() > 0u64 || m.facets is .Some(_) }
+
 /// The pieces of `surface` as a door draws them, where what is seen now is `coarse`, without those numbered from 1 to
 /// under `from`: what of them is `solid`, from the nearest to the farthest, so that what stands before them hides them; or
 /// the rest, in their order.
 fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32, solid: bool, cast: life.Cast) {
-    let textured = surface.textures.source.len() > 0u64
+    let textured = life.textured(surface)
     let numbers = life.numbers_of(surface, light, textured, lamps, coarse, cast)
     // Beside ground in facets the patches are its water.
     let facets = surface.facets is .Some(_) && textured && light.is_there()
@@ -230,7 +233,7 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
 
 /// The draws that make the ground's shaders ready (`life.ahead`).
 fn ground_ahead(surface: life.Mesh, show: life.Show) -> Vec<ui.Draw> {
-    if surface.textures.source.len() == 0u64 || !show.light.is_there() { return [] }
+    if !life.textured(surface) || !show.light.is_there() { return [] }
     let numbers = life.numbers_of(surface, show.light, true, show.lamps, show.coarse, life.no_cast())
     let out: Vec<ui.Draw> = []
     let flat = surface.facets is .Some(_)

@@ -402,9 +402,12 @@ fn cored(
     if to_side.x.min(to_side.y) < to_side.z { n = bgpu.select3(bgpu.v3(0.0, bgpu.sign(eye.y), 0.0), bgpu.v3(bgpu.sign(eye.x), 0.0, 0.0), to_side.x < to_side.y) }
     let cell = q.floor()
     let own_ = dice3(cell.lift(7.3))
-    let broad = lumps(hit.scale(9.0))
-    let fine = lumps(hit.scale(34.0))
-    let bent = bgpu.v3(broad, lumps(hit.yzx().scale(9.0).lift(5.0)), lumps(hit.zxy().scale(9.0).lift(9.0))).sub(bgpu.v3s(0.5)).add(bgpu.v3(fine, lumps(hit.yzx().scale(34.0)), lumps(hit.zxy().scale(34.0))).sub(bgpu.v3s(0.5)).scale(0.7))
+    // In flat faces each block has one tone and leans one way.
+    let flat_ = bgpu.x(numbers.faced) > 0.5
+    let broad = bgpu.select_f32(lumps(hit.scale(9.0)), 0.5, flat_)
+    let fine = bgpu.select_f32(lumps(hit.scale(34.0)), 0.5, flat_)
+    let bent = bgpu.select_f32(1.0, 0.0, flat_)
+    let bends = bgpu.v3(broad, lumps(hit.yzx().scale(9.0).lift(5.0)), lumps(hit.zxy().scale(9.0).lift(9.0))).sub(bgpu.v3s(0.5)).add(bgpu.v3(fine, lumps(hit.yzx().scale(34.0)), lumps(hit.zxy().scale(34.0))).sub(bgpu.v3s(0.5)).scale(0.7))
     // How far a place is from the nearest joint, on the two ways along the side.
     let off = bgpu.v3s(0.5).sub(f.sub(bgpu.v3s(0.5)).abs()).mul(size).add(n.abs().scale(9.0))
     let joint = bgpu.smoothstep(0.0, 0.016, off.x.min(off.y.min(off.z)))
@@ -416,15 +419,16 @@ fn cored(
         let red = bgpu.ux(v.what).to_f32() + 0.5 >= bgpu.x(numbers.sheet)
         // The colour its own pale stone has from afar, warmer and cooler from block to block; old mortar between.
         // A face broken by blows is fresh pale stone, brighter than the weathered outside.
-        c = life.shader.as_light(bgpu.rgb(bgpu.sample_level_layer(stuff, round, bgpu.v2s(0.5), bgpu.select_u32(0, (bgpu.x(numbers.sheet) + 0.5).to_u32(), red).to_i32(), 9.0))).mul(bgpu.rgb(v.tint))
+        let first = bgpu.select_u32(0, (bgpu.x(numbers.sheet) + 0.5).to_u32(), red)
+        c = bgpu.select3(life.shader.as_light(bgpu.rgb(bgpu.sample_level_layer(stuff, round, bgpu.v2s(0.5), first.to_i32(), 9.0))), life.shader.shape.light_of(first, numbers), bgpu.x(numbers.faced) > 0.5).mul(bgpu.rgb(v.tint))
         c = c.mul(bgpu.v3(1.02, 0.96, 0.88).mix(bgpu.v3(0.92, 0.97, 1.02), own_).scale(0.62 + 0.50 * bgpu.fract(own_ * 7.7)).scale(0.60 + 0.50 * broad + 0.40 * fine))
         c = c.scale(bgpu.mix(bgpu.select_f32(0.62, 0.42, burning), 1.0, joint))
         // A side is darkest at its foot, where it meets the next block.
         open = bgpu.select_f32(bgpu.mix(0.42, 0.78, bgpu.smoothstep(0.0, 0.8, f.z)), 0.92, n.z > 0.5)
         if !burning { open = open.max(0.85) }
-        n = n.add(bent.scale(0.85)).add(bgpu.v3(bgpu.fract(own_ * 13.0), bgpu.fract(own_ * 29.0), 0.5).sub(bgpu.v3s(0.5)).scale(0.30)).normalize()
+        n = n.add(bends.scale(0.85 * bent)).add(bgpu.v3(bgpu.fract(own_ * 13.0), bgpu.fract(own_ * 29.0), 0.5).sub(bgpu.v3s(0.5)).scale(0.30)).normalize()
     } else {
-        let fibre = lumps(hit.mul(bgpu.v3(60.0, 60.0, 6.0)))
+        let fibre = bgpu.select_f32(lumps(hit.mul(bgpu.v3(60.0, 60.0, 6.0))), dice3(bgpu.v3p(bgpu.floor2(hit.xy() * 22.0), 3.0)), flat_)
         // Raw timber inside a blow-break is pale; burnt timber is near black.
         c = bgpu.select3(bgpu.v3(0.52, 0.40, 0.26).scale(0.75 + 0.55 * fibre).scale(0.9 + 0.2 * own_), bgpu.v3(0.115, 0.078, 0.048).scale(0.45 + 1.1 * fibre).scale(0.9 + 0.2 * own_), burning)
         open = bgpu.select_f32(0.8, 0.55, burning)

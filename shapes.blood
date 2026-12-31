@@ -29,6 +29,8 @@ pub struct Shapes {
     /// How worn what is built is, 0 to 1: lighter and darker patches larger than a square of its stuff, so that one does not see
     /// it repeat, and damp that climbs its foot.
     pub worn: f32 = 0.0
+    /// What they are of when they are painted in flat faces, without any picture: `Shapes.hewn`.
+    faces: Vec<life.Made> = []
     /// Which of them are the leaves of crowns, three at most: where something breaks (`Answer.Breaks`) they are stripped to twigs.
     pub leaves: Vec<u32> = []
     /// Which of them are a deep liquid, shaded by depth, reflection and rings: see `life.Liquid`. Of the first 96.
@@ -43,6 +45,15 @@ pub struct Shapes {
     pub only: Option<u64> = .None
 }
 
+/// How a stuff is laid, as flat faces tell it: in blocks one course on another, of field stones, of boards that stand, as a beam hewn along,
+/// in tiles or shingles, in bundles of straw, daubed in patches; or it is one face.
+@derive(Copy, Eq)
+pub enum Laid { Plain, Courses, Stones, Boards, Beam, Tiles, Straw, Daub }
+
+/// What a shape is made of, where shapes are painted in flat faces: how it is laid, and its colour as an amount of light, each part 0 to 1.
+@derive(Copy)
+pub struct Made { pub laid: life.Laid = .Plain, pub light: [f32; 3] }
+
 const CLOTH: u32 = 0xFFFF_FFFEu32
 const WINDOWS: u32 = 0xFFFF_FFFDu32
 /// Added to a shape's number: the same in red stone.
@@ -50,6 +61,14 @@ const RED: u32 = 0x10000u32
 
 /// None yet, all of the stuffs in one picture: `across` by `down` squares of `side` pixels, `stuffs` of them in use.
 pub fn Shapes.new(source: str, side: u32, across: u32, down: u32, stuffs: u32) -> Shapes { Shapes { source: source.clone(), side, across, down, stuffs } }
+
+/// None yet, painted in flat faces: each triangle looks one way, and a stuff's blocks, boards and tiles are faces with a tone and a lean of
+/// their own. The first 96 of `stuffs` count; the last `red` of them are the first ones again, in the other stone (`Shapes.shape`).
+pub fn Shapes.hewn(stuffs: Vec<life.Made>, red: u32 = 0u32) -> Shapes {
+    let s = Shapes { stuffs: stuffs.len().to_u32() - red }
+    s.faces = stuffs.clone()
+    s
+}
 
 priv fn key_of(c: life.Cut) -> u32 { c.y.to_u32() * 65536u32 + c.x.to_u32() }
 
@@ -167,6 +186,30 @@ priv fn Shapes.block_bits(s: Shapes) -> simd<f32, 4> {
     for b in s.blocks { if b < 96u32 { let k = (b / 24u32).to_u64(); bits[k] = bits[k] | (1u32 << (b % 24u32)) } }
     life.four(bits[0u64].to_f32(), bits[1u64].to_f32(), bits[2u64].to_f32(), bits[3u64].to_f32())
 }
+
+/// Their colours, each in one number.
+priv fn Shapes.lights(s: Shapes) -> [simd<f32, 4>; 24] {
+    let told: [f32; 96] = [0.0f32; 96]
+    for i in 0..std.num.min<u64>(s.faces.len(), 96u64) {
+        let l = s.faces[i].light
+        let (r, g, b) = (eight(l[0u64]), eight(l[1u64]), eight(l[2u64]))
+        told[i] = r + g * 256.0 + b * 65536.0
+    }
+    let out: [simd<f32, 4>; 24] = [life.four(0.0, 0.0, 0.0, 0.0); 24]
+    for k in 0..24u64 { out[k] = life.four(told[4u64 * k], told[4u64 * k + 1u64], told[4u64 * k + 2u64], told[4u64 * k + 3u64]) }
+    out
+}
+priv fn eight(x: f32) -> f32 { std.f32.floor(std.f32.sqrt(std.num.clamp<f32>(x, 0.0, 1.0)) * 255.0 + 0.5) }
+/// How they are laid as the shader has it, six to a number: a number holds no more bits than 24.
+priv fn Shapes.laid_bits(s: Shapes) -> [simd<f32, 4>; 4] {
+    let bits: [u32; 16] = [0u32; 16]
+    for i in 0..std.num.min<u64>(s.faces.len(), 96u64) { bits[i / 6u64] = bits[i / 6u64] | (number_of(s.faces[i].laid) << ((i % 6u64).to_u32() * 4u32)) }
+    let out: [simd<f32, 4>; 4] = [life.four(0.0, 0.0, 0.0, 0.0); 4]
+    for k in 0..4u64 { out[k] = life.four(bits[4u64 * k].to_f32(), bits[4u64 * k + 1u64].to_f32(), bits[4u64 * k + 2u64].to_f32(), bits[4u64 * k + 3u64].to_f32()) }
+    out
+}
+/// As `shader/faced.blood` counts them.
+priv fn number_of(laid: life.Laid) -> u32 { match laid { .Plain => 0u32, .Courses => 1u32, .Stones => 2u32, .Boards => 3u32, .Beam => 4u32, .Tiles => 5u32, .Straw => 6u32, .Daub => 7u32 } }
 
 /// `Shapes.liquids` as the shader has them, 24 to a number.
 priv fn Shapes.liquid_bits(s: Shapes) -> simd<f32, 4> {
@@ -367,6 +410,9 @@ fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
     for i in 0..std.num.min<u64>(s.leaves.len(), 3u64) { leaf[i] = s.leaves[i].to_f32() + 1.0 }
     own.worn = life.four(s.worn, leaf[0], leaf[1], leaf[2])
     own.liquid.bits = s.liquid_bits()
+    own.laid = s.laid_bits()
+    own.stuffs = s.lights()
+    own.faced = life.four(if s.faces.len() > 0u64 { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0)
     life.told(own)
 }
 
@@ -376,7 +422,7 @@ fn shape_draw(s: Shapes, i: u64, level: u64, move records: ui.Kept, numbers: Vec
     let (vertices, indices) = s.file(i, level)
     ui.Draw {
         shader: if cut { if s.cut is .Some(own) { life.copied(own) } else { life.shapes_cut_shader() } } else if s.shader is .Some(own) { life.copied(own) } else { life.shapes_shader() }, records, vertices, indices
-        textures: [ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down }], numbers: own, cull_back: !open, blend: cut
+        textures: [if s.faces.len() > 0u64 { life.grain() } else { ui.Texture { source: s.source.clone(), wide: s.side * s.across, high: s.side * s.down, across: s.across, down: s.down } }], numbers: own, cull_back: !open, blend: cut
     }
 }
 

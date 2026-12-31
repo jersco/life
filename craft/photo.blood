@@ -12,6 +12,8 @@ pub struct PhotoOptions {
     /// What the owner's cloth is dyed in, and what leaves are.
     owner: Hue = Hue { r: 0.10, g: 0.26, b: 0.55 }
     leaf: Hue = Hue { r: 0.075, g: 0.115, b: 0.035 }
+    /// Each triangle looks one way, as the land shows shapes that are hewn.
+    flat: bool = false
     /// How much light there is.
     bright: f32 = 1.0
 }
@@ -48,7 +50,9 @@ pub fn Baked.photo(b: Baked, stuffs: Picture, o: PhotoOptions = PhotoOptions {})
         let h = 1.0 - f - g
         let (a, c, d) = (b.corners[i], b.corners[j], b.corners[k])
         let place = places[i] * f + places[j] * g + places[k] * h
-        let way = v(mixed(a.n[0], c.n[0], d.n[0], f, g, h), mixed(a.n[1], c.n[1], d.n[1], f, g, h), mixed(a.n[2], c.n[2], d.n[2], f, g, h))
+        let round = v(mixed(a.n[0], c.n[0], d.n[0], f, g, h), mixed(a.n[1], c.n[1], d.n[1], f, g, h), mixed(a.n[2], c.n[2], d.n[2], f, g, h))
+        let face = cross(places[j] - places[i], places[k] - places[i])
+        let way = if o.flat && norm(face) > 1.0e-9 { face * (if dot(face, round) < 0.0 { -1.0f64 } else { 1.0 }) } else { round }
         let n = way / norm(way).max(0.000001)
         let open = (mixed(a.n[3], c.n[3], d.n[3], f, g, h) / 127.0).clamp(0.0, 1.0).to_f32()
         let (s, down) = ((a.uv[0].to_f64() * f + c.uv[0].to_f64() * g + d.uv[0].to_f64() * h) / 2048.0, (a.uv[1].to_f64() * f + c.uv[1].to_f64() * g + d.uv[1].to_f64() * h) / 2048.0)
