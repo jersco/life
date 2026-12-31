@@ -1,0 +1,156 @@
+/// Bodies hewn out of few flat faces: tubes with four to ten sides, locks, spikes, and their other half in the mirror. What comes out are
+/// `Facet`s, each of one colour, for `faceted`.
+namespace life.craft
+
+/// What one face looks like: its colour as a screen shows it, how light it is, and how smooth (1 gives its own light).
+@derive(Copy)
+pub struct Tone { pub hue: simd<f64, 4>, pub light: f64 = 1.0, pub gloss: f64 = 0.0 }
+
+/// Faces being hewn. `uneven`: by how much one face may be lighter or darker than the next, so that they are told apart.
+pub struct Hewn { pub faces: Vec<Facet> = [], pub uneven: f64 = 0.07 }
+
+/// A closed body through rows of places, each row once round it, all of the same length; its ends are closed. `hold` tells what a place hangs
+/// on, `dye` what a face looks like: it is told the middle of the face and the way it looks. It does not matter which way round the rows go.
+pub fn Hewn.solid(
+    mut h: Hewn, rows: [Vec<simd<f64, 4>>],
+    hold: |simd<f64, 4>| -> Held from { hold },
+    dye: |simd<f64, 4>, simd<f64, 4>| -> Tone from { dye },
+) {
+    let (last, n) = (rows.len() - 1u64, rows[0].len())
+    let (first, end) = (middle(rows[0]), middle(rows[last]))
+    // Which way round it goes shows in the sign of what it holds.
+    let holds = 0.0f64
+    for i in 0u64..last { for j in 0u64..n {
+        let (a, b, c, d) = (rows[i][j] - first, rows[i][(j + 1u64) % n] - first, rows[i + 1u64][(j + 1u64) % n] - first, rows[i + 1u64][j] - first)
+        holds += dot(a, cross(b, c)) + dot(a, cross(c, d))
+    } }
+    for j in 0u64..n { holds += dot(end - first, cross(rows[last][j] - first, rows[last][(j + 1u64) % n] - first)) }
+    let turned = holds < 0.0
+    for i in 0u64..last { for j in 0u64..n {
+        let (a, b, c, d) = (rows[i][j], rows[i][(j + 1u64) % n], rows[i + 1u64][(j + 1u64) % n], rows[i + 1u64][j])
+        // Four corners are split where the body bulges.
+        let bulges = (dot(cross(b - a, c - a), d - a) <= 0.0) != turned
+        if bulges { h.face(a, b, c, turned, { p => hold(p) }, { p, w => dye(p, w) }); h.face(a, c, d, turned, { p => hold(p) }, { p, w => dye(p, w) }) }
+            else { h.face(a, b, d, turned, { p => hold(p) }, { p, w => dye(p, w) }); h.face(b, c, d, turned, { p => hold(p) }, { p, w => dye(p, w) }) }
+    } }
+    for j in 0u64..n {
+        let k = (j + 1u64) % n
+        h.face(first, rows[0][k], rows[0][j], turned, { p => hold(p) }, { p, w => dye(p, w) })
+        h.face(end, rows[last][j], rows[last][k], turned, { p => hold(p) }, { p, w => dye(p, w) })
+    }
+}
+/// One face, its corners against the clock seen from outside, or with it if `turned`.
+pub fn Hewn.face(
+    mut h: Hewn, a: simd<f64, 4>, b: simd<f64, 4>, c: simd<f64, 4>, turned: bool,
+    hold: |simd<f64, 4>| -> Held from { hold },
+    dye: |simd<f64, 4>, simd<f64, 4>| -> Tone from { dye },
+) {
+    let (b, c) = if turned { (c, b) } else { (b, c) }
+    let way = cross(b - a, c - a)
+    if norm(way) < 0.0000001 { return }
+    let t = dye((a + b + c) / 3.0, unit(way))
+    let k = (h.faces.len().to_f64() * 12.9898).sin() * 43758.5453
+    let light = t.light * (1.0 + h.uneven * (2.0 * (k - k.floor()) - 1.0))
+    h.faces.push(Facet { at: [a, b, c], held: [hold(a), hold(b), hold(c)], hue: t.hue, gloss: t.gloss, light: [light, light, light] })
+}
+
+/// A tube of `n` sides through hoops.
+pub fn Hewn.tube(
+    mut h: Hewn, path: [Hoop], n: i64, o: RingAs,
+    hold: |simd<f64, 4>| -> Held from { hold },
+    dye: |simd<f64, 4>, simd<f64, 4>| -> Tone from { dye },
+) {
+    let rows = hoop_rows(path, n, o)
+    h.solid(rows, { p => hold(p) }, { p, w => dye(p, w) })
+}
+/// The rows of a tube, to be carved further before they go to `solid`.
+pub fn hoop_rows(path: [Hoop], n: i64, o: RingAs = RingAs {}) -> Vec<Vec<simd<f64, 4>>> {
+    let last = path.len() - 1u64
+    Vec.from_fn(path.len(), { i =>
+        let q = path[i]
+        let to = if norm(q.to) > 0.0 { q.to } else { path[std.num.min<u64>(i + 1u64, last)].at - path[if i == 0u64 { 0u64 } else { i - 1u64 }].at }
+        let round = ring(q.at, to, q.wide, q.deep, n, o)
+        round[0u64..round.len() - 1u64].to_vec()
+    })
+}
+/// A bar of `n` sides from `a` to `b`, `ra` thick at one end and `rb` at the other; a spike if `rb` is next to nothing.
+pub fn Hewn.bar(mut h: Hewn, a: simd<f64, 4>, b: simd<f64, 4>, ra: f64, rb: f64, n: i64, held: Held, t: Tone) {
+    let d = unit(b - a)
+    let side = if x(d).abs() < 0.8 { v(1.0, 0.0, 0.0) } else { v(0.0, 0.0, 1.0) }
+    h.tube([hoop(a, ra, ra, d), hoop(b, rb, rb, d)], n, RingAs { side }, { _ => held }, { _, _ => t })
+}
+/// A box round `mid`, half as wide as `half` says along the three ways, its corners cut off by `cut` of a side (0 to 0.5).
+pub fn Hewn.block(mut h: Hewn, mid: simd<f64, 4>, a: simd<f64, 4>, b: simd<f64, 4>, c: simd<f64, 4>, cut: f64, held: Held, t: Tone) {
+    let k = 1.0 - 2.0 * cut
+    let rows: Vec<Vec<simd<f64, 4>>> = []
+    for (along, r) in [(-1.0f64, k), (0.0f64 - k, 1.0f64), (k, 1.0f64), (1.0f64, k)] {
+        rows.push([ mid + a * along + (b * u + c * w) * r for (u, w) in [(1.0f64, k), (k, 1.0f64), (0.0f64 - k, 1.0f64), (-1.0f64, k), (-1.0f64, 0.0f64 - k), (0.0f64 - k, -1.0f64), (k, -1.0f64), (1.0f64, 0.0f64 - k)] ])
+    }
+    h.solid(rows, { _ => held }, { _, _ => t })
+}
+
+/// How a lock of hair, a leaf or a shingle lies: how long, wide and thick it is, how far its middle stands off, how far its tip sags.
+@derive(Copy)
+pub struct Lock { pub long: f64, pub wide: f64, pub thick: f64 = 0.02, pub off: f64 = 0.10, pub sag: f64 = 0.0, pub tip: f64 = 1.18 }
+/// A lock with a ridge along its back, from `root` on what looks along `out`, laid along `way`. Its tip is `tip` times as light as its root.
+pub fn Hewn.lock(mut h: Hewn, root: simd<f64, 4>, out: simd<f64, 4>, way: simd<f64, 4>, o: Lock, held: Held, t: Tone) {
+    let d = unit(way)
+    let side = cross(d, unit(out))
+    let side = if norm(side) < 0.05 { across(d, v(1.0, 0.0, 0.0)).0 } else { unit(side) }
+    let up = cross(side, d)
+    let up = if dot(up, out) < 0.0 { up * -1.0 } else { up }
+    let foot = root - d * (0.10 * o.long) - up * (0.5 * o.thick)
+    let mid = root + d * (0.46 * o.long) + up * (o.off * o.long)
+    let end = root + d * o.long + up * (0.25 * o.off * o.long) - v(0.0, o.sag * o.long, 0.0)
+    h.solid([ridge(foot, side * (o.wide * 0.72), up * o.thick), ridge(mid, side * o.wide, up * o.thick), ridge(end, side * 0.0, up * 0.0)], { _ => held }, { p, _ =>
+        Tone { light: t.light * (if dot(p - mid, d) > 0.0 { o.tip } else { 1.0 }), ..t }
+    })
+}
+
+priv fn ridge(at: simd<f64, 4>, side: simd<f64, 4>, up: simd<f64, 4>) -> Vec<simd<f64, 4>> { let r: Vec<simd<f64, 4>> = [at - side, at + up, at + side]; r }
+
+/// A place on a tube through these hoops: `t` of the way along its hoops, `a` round it from the side that looks to `front`. The place, the way
+/// out of it there, and the way along the tube.
+pub fn on_tube(path: [Hoop], t: f64, a: f64, front: simd<f64, 4>) -> (simd<f64, 4>, simd<f64, 4>, simd<f64, 4>) {
+    let far = t.clamp(0.0, 1.0) * (path.len() - 1u64).to_f64()
+    let i = std.num.min(far.to_u64(), path.len() - 2u64)
+    let k = far - i.to_f64()
+    let (p, q) = (path[i], path[i + 1u64])
+    let along = unit(q.at - p.at)
+    let ahead = unit(front - along * dot(front, along))
+    let aside = cross(along, ahead)
+    let (s, c) = a.sin_cos()
+    let (wide, deep) = (p.wide + (q.wide - p.wide) * k, p.deep + (q.deep - p.deep) * k)
+    let out = ahead * (c * wide) + aside * (s * deep)
+    let out = if x(ahead).abs() > 0.7 { out } else { ahead * (c * deep) + aside * (s * wide) }
+    (p.at + (q.at - p.at) * k + out, unit(out), along)
+}
+
+/// All faces since the first `from` once more on the other side, `other` telling the bone there for each bone.
+pub fn Hewn.mirrored(mut h: Hewn, from: u64, other: [f64]) { for i in from..h.faces.len() { h.faces.push(flipped(h.faces[i], other)) } }
+/// All faces since the first `from` on the other side in place of here.
+pub fn Hewn.crossed(mut h: Hewn, from: u64, other: [f64]) { for i in from..h.faces.len() { h.faces[i] = flipped(h.faces[i], other) } }
+priv fn flipped(f: Facet, other: [f64]) -> Facet {
+    let flip = v(-1.0, 1.0, 1.0)
+    let there: fn([f64], Held) -> Held = { other, w => Held { a: other[w.a.to_u64()], b: other[w.b.to_u64()], ..w } }
+    Facet {
+        at: [f.at[0] * flip, f.at[2] * flip, f.at[1] * flip]
+        held: [there(other, f.held[0]), there(other, f.held[2]), there(other, f.held[1])]
+        light: [f.light[0], f.light[2], f.light[1]]
+        way: f.way * flip
+        ..f
+    }
+}
+/// Light laid on it: `falls` tells how much comes to a place that looks a way, and hollows keep `deep` of it out.
+pub fn Hewn.lit(mut h: Hewn, deep: f64, falls: |simd<f64, 4>, simd<f64, 4>| -> f64 from { falls }) needs { std.tasks.Tasks } {
+    let tris: Vec<[simd<f64, 4>; 3]> = [ f.at for f in h.faces ]
+    let sky = hollows(tris)
+    for f in mut h.faces {
+        if f.gloss >= 1.0 { continue }
+        let n = unit(cross(f.at[1] - f.at[0], f.at[2] - f.at[0]))
+        for c in 0u64..3u64 {
+            let inward = f.at[c] + ((f.at[0] + f.at[1] + f.at[2]) / 3.0 - f.at[c]) * 0.15
+            f.light[c] = f.light[c] * falls(f.at[c], n) * (1.0 - deep * (1.0 - sky.open(inward, n, 0.004)))
+        }
+    }
+}

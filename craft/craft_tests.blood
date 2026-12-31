@@ -135,3 +135,18 @@ test "a figure of flat faces has a corner once for each face it is on, and one c
     let lit = m.picture.at(m.corners[6].u, m.corners[6].v)
     assert lit[3] > 0.99 && lit[1] > 0.7 && lit[0] < 0.2
 }
+test "a hewn body is closed and looks outward whichever way round its rows go, and so does its other half" {
+    let ring: fn(f64, bool) -> Vec<simd<f64, 4>> = { y, back =>
+        let out = [v(-1.0, y, -1.0), v(-1.0, y, 1.0), v(1.0, y, 1.0), v(1.0, y, -1.0)].to_vec()
+        if back { out.reverse() }
+        out
+    }
+    for back in [false, true] {
+        let h = Hewn {}
+        h.solid([ring(0.0, back), ring(2.0, back)], { _p => Held { a: 1.0, b: 1.0 } }, { _p, _w => Tone { hue: v(0.5, 0.5, 0.5) } })
+        assert h.faces.len() == 16u64
+        h.mirrored(0u64, [0.0f64, 2.0, 1.0])
+        assert h.faces.len() == 32u64 && h.faces[16].held[0].a == 2.0
+        for f in h.faces { assert dot(cross(f.at[1] - f.at[0], f.at[2] - f.at[0]), f.at[0] - v(0.0, 1.0, 0.0)) > 0.0 }
+    }
+}
