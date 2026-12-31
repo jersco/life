@@ -212,8 +212,7 @@ priv fn place_in(all: Vec<u32>, i: u32) -> u64 {
 /// `h` and all of a sprite that its record is made of, or that says how it is sorted.
 priv fn sum_of(h: u64, s: life.Sprite) -> u64 {
     let c = s.cut
-    let bits: u64 = 0
-    for on in [s.rooms, s.flat, s.glows, s.sways, s.shadow, s.late, s.about_middle, s.dusty, c.mirrored] { bits = bits * 2u64 + (if on { 1u64 } else { 0u64 }) }
+    let bits = (if s.rooms { 256u64 } else { 0u64 }) | (if s.flat { 128u64 } else { 0u64 }) | (if s.glows { 64u64 } else { 0u64 }) | (if s.sways { 32u64 } else { 0u64 }) | (if s.shadow { 16u64 } else { 0u64 }) | (if s.late { 8u64 } else { 0u64 }) | (if s.about_middle { 4u64 } else { 0u64 }) | (if s.dusty { 2u64 } else { 0u64 }) | (if c.mirrored { 1u64 } else { 0u64 })
     let kinds = (match s.afar { .Stays => 0u64, .Goes => 1u64, _ => 2u64 }) * 1000u64 + (match s.moves { .Not => 0u64, .Together => 1u64, .Apart => 2u64, .Down => 3u64 }) * 100u64
     let (answer, ax, ay) = match s.answers { .Still => (0u64, 0.0f32, 0.0f32), .Gives => (1u64, 0.0f32, 0.0f32), .Pops => (2u64, 0.0f32, 0.0f32), .Shakes => (3u64, 0.0f32, 0.0f32), .Comes(x, y) => (4u64, x, y), .Falls(x, y) => (5u64, x, y), .Breaks(was, is, high) => (6u64, was * 8.0 + is, high) }
     let mark = match s.mark { .Not => 0u64, .Ring => 1u64, .Lot => 2u64, .Goal => 3u64, .Arrow => 4u64, .Over => 5u64, .Wave => 6u64, .Foot => 7u64, .Band => 8u64, .Veiled => 9u64, .Bar => 10u64, .BarHero => 11u64, .RingFlat => 12u64, .Eye => 13u64 }

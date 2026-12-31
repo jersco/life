@@ -28,6 +28,9 @@ It is young. Today it has these things:
 - `life.Roamer`: herds that graze and go on, birds that circle, moved by the graphics chip alone.
 - `life.ways`: the easiest way round water, cliffs and buildings, in few straight legs: a package of its own that needs
   neither Vein nor a screen, so that a server may have it too.
+- `life.Near`: who is near whom: places by the square of ground they lie on, gathered anew in one pass whenever they
+  have moved (`Near.gathers`) and asked as often as one likes (`Near.about`, which goes through those that may be
+  within reach of a point), with no list made for each question.
 - `life.sprites`: small pictures cut from one sheet, stood in a world. They lie flat or stand, cover each other by where
   they stand, take a tint and the world's light, walk along ways that bend, and can be tapped and picked by rectangle.
 - `life.mesh`: a textured surface of triangles under the same camera: ground, a relief, a floor plan. Layers meet with

@@ -77,8 +77,9 @@ pub fn Course.sees(mut c: Course, clock: f64, all: Vec<Being>) {
         }
         c.trails[i].seen = clock
         let n = c.trails[i].steps.len()
+        // Most pictures change nothing: the words are compared where they are, and copied only on a change.
+        if c.trails[i].steps[n - 1u64].is == b.is { continue }
         let was = c.trails[i].steps[n - 1u64].is.clone()
-        if was == b.is { continue }
         let since = c.trails[i].steps[n - 1u64].since
         c.goes(b.machine, was, b.is, clock)
         if n > 1u64 && c.trails[i].steps[n - 2u64].is == b.is && clock - since < c.twitch {

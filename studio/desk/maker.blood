@@ -21,20 +21,7 @@ priv fn is_picture(name: str) -> bool { name.ends_with(".webp") || name.ends_wit
 const OUT: str = "build/studio/made"
 
 /// Another number whenever a file of its source is another.
-pub fn Maker.state_of_source(m: Maker, root: str) -> u64 needs { std.sys.Fs } {
-    let state = 1u64
-    for folder in m.source { state = state_of(state, "$root/$folder") }
-    state
-}
-priv fn state_of(so_far: u64, folder: str) -> u64 needs { std.sys.Fs } {
-    let state = so_far
-    for f in std.sys.Fs.list(folder) ?? [] {
-        let path = "$folder/${f.name}"
-        if f.name.ends_with(".blood") { state = state.wrapping_add(std.hash.crc32c(std.bytes.of_str(path).view_of()).to_u64().wrapping_mul(0x9E3779B97F4A7C15u64) ^ (try { std.sys.Fs.stat(path)?.modified.ns.to_u64() } catch { std.sys.IoError { .. } => 0u64 })) }
-        else if !f.name.contains(".") { state = state_of(state, path) }
-    }
-    state
-}
+pub fn Maker.state_of_source(m: Maker, root: str) -> u64 needs { std.sys.Fs } { source_state(root, m.source.clone()) }
 
 /// Makes it, and says what came of it, with its files if they are others than the game has.
 pub fn Maker.makes_it(m: Maker, root: str, name: str) -> (life.studio.Made, Vec<life.studio.File>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {

@@ -11,8 +11,12 @@ pub struct Desk {
     pub maker: Option<Maker> = .None
     /// Where texts of the window's go.
     pub texts: Option<Texts> = .None
-    /// The desk program the MCP server builds afresh for each call, by its entry name, such as "realm.studio.desk.main".
+    /// The desk program the MCP server builds for each call, by its entry name, such as "realm.studio.desk.main".
     pub program: str = ""
+    /// Folders under `root` whose `.blood` files the program is built from: the server keeps the desk it built
+    /// for them, under their `source_state`, and a call whose source is unchanged runs it without building.
+    /// Empty means no such folders are said, so every call builds afresh, as before.
+    pub built_from: Vec<str> = []
 }
 
 /// How often the source is looked at, in thousandths of a second.

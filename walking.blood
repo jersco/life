@@ -36,9 +36,11 @@ fn note_of(world: life.World, px: f32, up: f32, down: f32, strides: Vec<f32>) ->
     for i in shown {
         let w = world.walks[i.to_u64()]
         let s = w.sprite
-        for x in life.box_wide(w, world, px, cut_wide) { out.push_u32_le(x.to_bits()) }
-        let far = life.lengths(w, world, along)
-        if life.timed(w, world) { for k in w.bend.to_u64()..(w.bend + w.bends).to_u64() { told[k] = world.bends[k].at * far[1u64] } }
+        let nb = life.bends_of(w, world)
+        for x in life.box_wide(w, world, px, cut_wide, nb) { out.push_u32_le(x.to_bits()) }
+        let timed = nb > 0u64 && world.bends[w.bend.to_u64()].at >= 0.0
+        let far = life.lengths(w, world, along, nb, timed)
+        if timed { for k in w.bend.to_u64()..(w.bend + w.bends).to_u64() { told[k] = world.bends[k].at * far[1u64] } }
         for x in far { out.push_u32_le(x.to_bits()) }
         for x in [s.x, s.y, s.lift, w.to_x, w.to_y, w.to_lift, w.secs, w.done, w.beat] { out.push_u32_le(x.to_bits()) }
         for x in [w.first, w.steps, w.back ?? NEVER, w.bend, w.bends, life.bytes_of_color(s.tint), (if s.glows { 1u32 } else { 0u32 }) | (if s.sways { 2u32 } else { 0u32 }) | (if s.dusty { 4u32 } else { 0u32 }) | (if s.flat { 8u32 } else { 0u32 }) | (if life.more(w) { MORE } else { 0u32 }) | (life.mark_number(s.mark) << 4u32) | (s.seed.to_u32() << 16u32)] { out.push_u32_le(x) }
@@ -85,11 +87,11 @@ priv fn wide_at(world: life.World, at: u32) -> u16 { if at.to_u64() < world.cuts
 /// What is out of view by it need not be worked out at all.
 fn box_of(w: life.Walk, world: life.World, px: f32) -> [f32; 4] {
     let cut_wide: Vec<f32> = [life.across(c) for c in world.cuts]
-    life.box_wide(w, world, px, cut_wide)
+    life.box_wide(w, world, px, cut_wide, life.bends_of(w, world))
 }
 
 /// The same, with how far each piece reaches already worked out.
-fn box_wide(w: life.Walk, world: life.World, px: f32, cut_wide: Vec<f32>) -> [f32; 4] {
+fn box_wide(w: life.Walk, world: life.World, px: f32, cut_wide: Vec<f32>, nb: u64) -> [f32; 4] {
     let s = w.sprite
     let (x0, x1) = (std.num.min<f32>(s.x, w.to_x), std.num.max<f32>(s.x, w.to_x))
     let (y0, y1) = (std.num.min<f32>(s.y, w.to_y), std.num.max<f32>(s.y, w.to_y))
@@ -97,7 +99,7 @@ fn box_wide(w: life.Walk, world: life.World, px: f32, cut_wide: Vec<f32>) -> [f3
     let back = w.back ?? w.first
     let size = life.widest(world, cut_wide, w.first, w.steps, std.num.max<f32>(life.across(s.cut), life.widest(world, cut_wide, back, w.steps, 0.0)))
     if w.stay + w.rest > 0.0 { size = life.widest(world, cut_wide, w.work, 1u32, life.widest(world, cut_wide, w.idle, 1u32, size)) }
-    for i in 0..life.bends_of(w, world) {
+    for i in 0..nb {
         let b = world.bends[w.bend.to_u64() + i]
         x0 = std.num.min<f32>(x0, b.x)
         x1 = std.num.max<f32>(x1, b.x)
@@ -129,15 +131,14 @@ priv fn widest(world: life.World, cut_wide: Vec<f32>, first: u32, steps: u32, le
 }
 
 /// How far it is over the ground from the start of a walk to its first bend, and all the way.
-priv fn lengths(w: life.Walk, world: life.World, along: Vec<f32>) -> [f32; 2] {
-    let n = life.bends_of(w, world)
+priv fn lengths(w: life.Walk, world: life.World, along: Vec<f32>, n: u64, timed: bool) -> [f32; 2] {
     if n == 0u64 { return [0.0, life.over_ground(w.to_x - w.sprite.x, w.to_y - w.sprite.y)] }
     let from = w.bend.to_u64()
     let (a, b) = (world.bends[from], world.bends[from + n - 1u64])
     let lead = life.over_ground(a.x - w.sprite.x, a.y - w.sprite.y)
     let long = lead + along[from + n - 1u64] - along[from] + life.over_ground(w.to_x - b.x, w.to_y - b.y)
-    if life.timed(w, world) { long = std.num.max<f32>(long, ON_THE_SPOT) }
-    [if life.timed(w, world) { a.at * long } else { lead }, long]
+    if timed { long = std.num.max<f32>(long, ON_THE_SPOT) }
+    [if timed { a.at * long } else { lead }, long]
 }
 
 /// Whether the bends of a walk say when they are passed.

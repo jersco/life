@@ -17,6 +17,32 @@ pub fn read_numbers(root: str, places: Vec<str>) -> Vec<life.studio.Number> need
 }
 priv fn read_file(path: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? []) }
 
+/// A number that is another whenever a `.blood` file under `folders` in `root` is another: each file's path, size
+/// and written time, mixed together, so the order files are listed in does not matter. A folder below the ones
+/// given whose name holds a `.` or is `build` is not walked into: what is hidden, named like a file, or built is
+/// not source. A folder given itself is walked whatever its name.
+pub fn source_state(root: str, folders: Vec<str>) -> u64 needs { std.sys.Fs } {
+    let state = 1u64
+    for folder in folders { state = state_in(state, "$root/$folder") }
+    state
+}
+
+priv fn state_in(so_far: u64, folder: str) -> u64 needs { std.sys.Fs } {
+    let state = so_far
+    for f in std.sys.Fs.list(folder) ?? [] {
+        let path = "$folder/${f.name}"
+        if f.name.ends_with(".blood") {
+            let (mtime, len) = (0u64, 0u64)
+            try { let st = std.sys.Fs.stat(path)?; mtime = st.modified.ns.to_u64(); len = st.len } catch { std.sys.IoError { .. } => () }
+            state = state.wrapping_add(std.hash.crc32c(std.bytes.of_str(path).view_of()).to_u64().wrapping_mul(0x9E3779B97F4A7C15u64) ^ mtime.wrapping_mul(0xC2B2AE3D27D4EB4Fu64) ^ len.wrapping_mul(0x165667B19E3779F9u64))
+        } else if !f.name.contains(".") && f.name != "build" { state = state_in(state, path) }
+    }
+    state
+}
+
+/// Whether a file is there to be run.
+priv fn there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)).ok() is .Some(_) }
+
 /// Whether it was written. No further than the number may go, as who asks sits in a window.
 pub fn write_number(root: str, k: life.studio.Number, value: f32) -> bool needs { std.sys.Fs } {
     let Some(new) = life.studio.with_number(read_file("$root/${k.file}"), k, std.num.clamp<f32>(value, k.low, k.high)) else { return false }

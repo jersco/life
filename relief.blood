@@ -235,8 +235,10 @@ priv fn lie(steps: Vec<f32>, wide: u64, x: f32, y: f32) -> f32 {
     if h <= 1.3 { return h }
     let hilly = std.num.clamp<f32>((h - 2.4) / 2.0, 0.0, 1.0)
     // Open country is not a table either: it swells and sinks a little.
-    let rolling = (life.wavy(x, y, 8.5, 19u64) * 0.8 + life.wavy(x, y, 4.1, 20u64) * 0.35) * std.num.clamp<f32>((h - 1.4) / 0.6, 0.0, 1.0)
-    h + rolling + (life.wavy(x, y, 3.4, 11u64) * 0.9 + life.wavy(x, y, 1.3, 12u64) * 0.35) * hilly
+    let swell = std.num.clamp<f32>((h - 1.4) / 0.6, 0.0, 1.0)
+    let rolling = if swell > 0.0 { (life.wavy(x, y, 8.5, 19u64) * 0.8 + life.wavy(x, y, 4.1, 20u64) * 0.35) * swell } else { 0.0 }
+    let bumps = if hilly > 0.0 { (life.wavy(x, y, 3.4, 11u64) * 0.9 + life.wavy(x, y, 1.3, 12u64) * 0.35) * hilly } else { 0.0 }
+    h + rolling + bumps
 }
 
 /// The cosine of `t` turns, near enough for a slope.
@@ -448,7 +450,7 @@ priv fn keep_open(mut h: Vec<f32>, rock: Vec<f32>, wide: u64) {
 priv fn blurred(c: Vec<f32>, wide: u64, reach: u64) -> Vec<f32> {
     let part = 1.0 / (2u64 * reach + 1u64).to_f32()
     let from: Vec<f32> = Vec.with_capacity<f32>(c.len())
-    for x in c { from.push(x) }
+    from.append_copy(c)
     for along in [true, false] {
         let out: Vec<f32> = Vec.with_capacity<f32>(c.len())
         out.append_copy(from)
@@ -474,6 +476,12 @@ priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> 
     let n = wide * wide
     let great = Peaks.of(m.great, 130u64, tiles, inside, m.great_high, m)
     let small = Peaks.of(m.small, 140u64, tiles, inside, m.small_high, m)
+    // Whether rock is on a tile or beside it, worked out once per tile instead of five times per point.
+    let near_any: Vec<bool> = Vec.with_capacity<bool>(tiles * tiles)
+    for t in 0..tiles * tiles {
+        let (x, y) = (t % tiles, t / tiles)
+        near_any.push(inside[t] > 0.0 || x > 0u64 && inside[t - 1u64] > 0.0 || x + 1u64 < tiles && inside[t + 1u64] > 0.0 || y > 0u64 && inside[t - tiles] > 0.0 || y + 1u64 < tiles && inside[t + tiles] > 0.0 || x + 1u64 < tiles && y + 1u64 < tiles && inside[t + tiles + 1u64] > 0.0)
+    }
     let high: Vec<f32> = Vec.with_capacity<f32>(n)
     let rock: Vec<f32> = Vec.with_capacity<f32>(n)
     for j in 0..wide {
@@ -482,7 +490,7 @@ priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> 
             let h = plain(x, y)
             // Most of the land is no rock at all: that is seen from its own tile.
             let k = (j / 2u64) * tiles + i / 2u64
-            let near = inside[k] > 0.0 || j > 6u64 && i > 6u64 && j + 8u64 < wide && i + 8u64 < wide && (inside[k + 1u64] + inside[k - 1u64] + inside[k + tiles] + inside[k - tiles] + inside[k + tiles + 1u64] > 0.0)
+            let near = inside[k] > 0.0 || j > 6u64 && i > 6u64 && j + 8u64 < wide && i + 8u64 < wide && near_any[k]
             let d = if near { let (wx, wy) = life.warped(x, y); life.curve(inside, tiles, wx + PAD.to_f32(), wy + PAD.to_f32()) } else { 0.0 }
             rock.push(d)
             high.push(if d > 0.05 { std.num.max<f32>(h, 2.0) + massif(m, great, small, x, y, d) } else { h })

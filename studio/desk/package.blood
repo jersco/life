@@ -3,5 +3,5 @@
 Package {
     name: "life.studio.desk"
     caps: [.Net, .Clock, .Fs, .Process, .Stdio]
-    deps: [Dep { name: "life.studio", allow_ffi: true }, Dep { name: "life.line", caps: [.Net, .Clock, .Fs] }, Dep { name: "life.craft" }]
+    deps: [Dep { name: "life.studio", allow_ffi: true }, Dep { name: "life.line", caps: [.Net, .Clock, .Fs] }, Dep { name: "life.craft" }, Dep { name: "toolbox" }]
 }

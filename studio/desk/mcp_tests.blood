@@ -1,4 +1,5 @@
-/// The protocol, with a fake line in and a line out: a table of two words stands in for a game's.
+/// A game's words in the shared table, and the state of its source: the protocol itself is tested with
+/// `toolbox`, whose table these words become.
 namespace life.studio.desk
 
 priv fn fake_words() -> Vec<Word> {
@@ -16,60 +17,41 @@ priv fn fake_words() -> Vec<Word> {
     ]
 }
 
-test "initialize answers with the client's version, and ping with nothing" {
-    let .Reply(said) = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-01-01\"}}", fake_words()) else { assert false; return }
-    assert said.contains("\"protocolVersion\":\"2025-01-01\"") && said.contains("\"name\":\"studio-desk\"") && said.contains("\"tools\":{}")
-    let .Reply(ping) = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"ping\"}", fake_words()) else { assert false; return }
-    assert ping.contains("\"id\":\"x\"") && ping.contains("\"result\":{}")
+/// Writes a small file for a test, or says nothing where it cannot.
+priv fn tee(path: str, words: str) needs { std.sys.Fs } {
+    let _ = (try std.sys.Fs.write_atomic(path, std.bytes.of_str(words))).ok()
 }
 
-test "tools/list tells the words and what they take, and not mcp itself" {
-    let .Reply(said) = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", fake_words()) else { assert false; return }
-    assert said.contains("\"name\":\"judge\"") && said.contains("\"trials\":{\"type\":\"array\"")
-    assert said.contains("\"faults\":{\"type\":\"boolean\"") && said.contains("\"since\":{\"type\":\"string\"")
-    assert said.contains("\"required\":[\"trial\",\"who\"]") && !said.contains("\"name\":\"mcp\"")
-}
-
-test "a call becomes the word's arguments as the command line takes them" {
-    let heard = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"judge\",\"arguments\":{\"trials\":[\"field\",\"ram\"],\"faults\":true,\"since\":\"f.txt\"}}}", fake_words())
-    let .Call { id, tool, argv, wrong } = heard else { assert false; return }
-    assert id == "7" && tool == "judge" && wrong == "" && argv == ["field", "ram", "faults", "--since", "f.txt"]
-    let nums = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"path\",\"arguments\":{\"trial\":\"field\",\"who\":3}}}", fake_words())
-    let .Call { argv: path_argv, wrong: path_wrong, .. } = nums else { assert false; return }
-    assert path_wrong == "" && path_argv == ["field", "3"]
-}
-
-test "a call that lacks a needed argument, or takes an unknown one, says so" {
-    let lacked = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"path\",\"arguments\":{\"trial\":\"field\"}}}", fake_words())
-    let .Call { wrong, .. } = lacked else { assert false; return }
-    assert wrong.contains("needs who")
-    let unknown = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"judge\",\"arguments\":{\"wings\":2}}}", fake_words())
-    let .Call { wrong: unknown_wrong, .. } = unknown else { assert false; return }
-    assert unknown_wrong.contains("takes no \"wings\"")
-}
-
-test "there is no such tool, a notification wants no answer, and a bad line is refused" {
-    let .Reply(said) = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"fly\"}}", fake_words()) else { assert false; return }
-    assert said.contains("-32602") && said.contains("There is no tool") && said.contains("fly")
-    assert mcp_heard("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", fake_words()) is .Nothing
-    let .Reply(bad) = mcp_heard("not json", fake_words()) else { assert false; return }
-    assert bad.contains("-32700") && bad.contains("\"id\":null")
-    let .Reply(other) = mcp_heard("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/list\"}", fake_words()) else { assert false; return }
-    assert other.contains("-32601")
-}
-
-test "a result carries its words, its picture as an image, and whether it failed" {
-    let said = mcp_result("5", "field: nothing wrong", [[137u8, 80u8, 78u8, 71u8]], true)
-    assert said.contains("\"text\":\"field: nothing wrong\"") && said.contains("\"type\":\"image\"")
-    assert said.contains("\"data\":\"iVBORw==\"") && said.contains("\"mimeType\":\"image/png\"") && said.contains("\"isError\":true")
+test "source_state is the same while the files are, and another when one is" {
+    provide { std.sys.MemFs } {
+        let root = "testroot"
+        makes_folder("$root/src/sub")
+        makes_folder("$root/src/build")
+        tee("$root/src/a.blood", "one")
+        tee("$root/src/sub/b.blood", "two")
+        let before = source_state(root.clone(), ["src"])
+        assert before == source_state(root.clone(), ["src"])
+        // What is built, and what is not source, does not count.
+        tee("$root/src/build/c.blood", "built")
+        tee("$root/src/notes.txt", "notes")
+        assert before == source_state(root.clone(), ["src"])
+        tee("$root/src/a.blood", "one, and more")
+        assert before != source_state(root.clone(), ["src"])
+    }
 }
 
 test "the command line and the help are read from the same table" {
     let w = fake_words()[0u64].clone()
-    let (given, wrong) = parse(w.clone(), ["field", "faults", "since", "f.txt"])
-    assert wrong == "" && given == ["field", "faults", "--since", "f.txt"]
-    let (bad, bad_wrong) = parse(fake_words()[1u64].clone(), ["field"])
-    assert bad.len() == 0u64 && bad_wrong.contains("needs who")
+    match toolbox.parse_words(toolbox_table(fake_words()), "judge", ["field".clone(), "faults".clone(), "since".clone(), "f.txt".clone()]) {
+        .Ok(c) => assert c.argv() == ["field", "faults", "--since", "f.txt"],
+        .Err(why) => std.test.assert_msg(false, why.clone()),
+    }
+    match toolbox.parse_words(toolbox_table(fake_words()), "path", ["field".clone()]) {
+        .Err(why) => assert why.contains("needs who"),
+        .Ok(_) => assert false,
+    }
     assert help_word(w.clone()).contains("judge [<trials...>] [faults] [--since <value>]")
     assert help(fake_words()).contains("serve the words")
+    // `mcp` serves the words, and is not one of them.
+    assert toolbox_table(fake_words()).len() == 2u64
 }

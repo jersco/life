@@ -1,0 +1,110 @@
+/// The newest source, run afresh for each call, as the MCP server asks: it builds the desk to the server's own
+/// file — or runs the kept desk of the same source — then runs it with the word and answers with what it said.
+/// Building and running are the desk's own; the protocol around them is `toolbox`'s.
+namespace life.studio.desk
+
+/// Runs a command, capturing what it said: its words, its errors, and whether it went well.
+priv fn capture(words: Vec<str>) -> (str, str, bool) needs { std.sys.Process } {
+    let c = std.sys.command(words[0u64].clone())
+    for i in 1..words.len() {
+        std.sys.arg(mut c, words[i].clone())
+    }
+    let ran: Option<std.sys.Output> = (try std.sys.Process.run_status(c)).ok()
+    let .Some(o) = ran else {
+        return ("", "${words[0u64]} could not be run", false)
+    }
+    (o.stdout.clone(), o.stderr.clone(), o.status is .Code(0))
+}
+
+/// The first of the compiler's errors, where a build failed.
+priv fn first_errors(said: str) -> str {
+    let end = std.num.min<u64>(said.len(), 1500u64)
+    said[0u64..said.floor_char_boundary(end)].clone()
+}
+
+/// Desks kept for older sources are of no use once another is: removed, best effort. A kept desk's name ends in its
+/// source's state, a number past a billion, which no server's own file (its pid) or the server itself (`desk-mcp`) is.
+priv fn tidy_desks(root: str, kept: str) needs { std.sys.Fs } {
+    for f in std.sys.Fs.list("$root/build/studio") ?? [] {
+        let path = "$root/build/studio/${f.name}"
+        if path == kept || !f.name.starts_with("desk-") {
+            continue
+        }
+        if ((try std.num.parse_u64(f.name[5u64..].clone())).ok() ?? 0u64) > 1000000000u64 {
+            std.sys.Fs.remove(path) ?? ()
+        }
+    }
+}
+
+/// Builds the desk to the server's own file — or runs the kept desk of the same source, building it first where there is
+/// none — then runs it with the word and says what it said, with its picture where the word took a file for one (`out`)
+/// and the caller named none: the picture is then read from a file of the server's own.
+priv fn run_fresh(w: Word, d: Desk, argv: Vec<str>) -> (str, Vec<Vec<u8>>, bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if d.program == "" {
+        return ("This desk does not say which program the MCP server is to build.", [], true)
+    }
+    let pid = std.sys.Process.pid()
+    let root = d.root.clone()
+    makes_folder("$root/build/studio")
+    let blood = std.sys.Env.var("BLOOD") ?? "blood"
+    let bin = "$root/build/studio/desk-$pid"
+    let pic = "$root/build/studio/look-$pid.png"
+    // The kept desk of this source, where the desk says what it is built from: its name holds that source's state and
+    // the compiler's, so another compiler, or another program, keeps another desk.
+    let kept = ""
+    if d.built_from.len() > 0u64 {
+        let seed = std.hash.crc32c(std.bytes.of_str("$blood ${d.program} --release").view_of()).to_u64()
+        let state = source_state(root.clone(), d.built_from.clone()).wrapping_add(seed.wrapping_mul(0x9E3779B97F4A7C15u64))
+        kept = "$root/build/studio/desk-$state"
+        if there(kept.clone()) {
+            bin = kept.clone()
+        }
+    }
+    if bin != kept {
+        let (b_out, b_err, built) = capture([blood.clone(), "build".clone(), d.program.clone(), "-o".clone(), bin.clone(), "--release".clone()])
+        if !built {
+            return ("The desk did not build:\n${first_errors("$b_err$b_out")}", [], true)
+        }
+        if kept != "" {
+            // Moved into its kept place at once: another server that built the same source moves its own over it, and
+            // neither is ever run half-written. Where the move fails, this call runs the file it built.
+            let (_, _, moved) = capture(["mv".clone(), bin.clone(), kept.clone()])
+            if moved {
+                bin = kept.clone()
+                tidy_desks(root.clone(), kept.clone())
+            }
+        }
+    }
+    let supplied = w.args.any({ a => a.name == "out" }) && !argv.contains("--out")
+    if supplied {
+        std.sys.Fs.remove(pic.clone()) ?? ()
+    }
+    let run_words: Vec<str> = [bin.clone(), w.name.clone()]
+    for a in argv {
+        run_words.push(a.clone())
+    }
+    if supplied {
+        run_words.push("--out")
+        run_words.push(pic.clone())
+    }
+    let (out, err, ok) = capture(run_words)
+    let pictures: Vec<Vec<u8>> = []
+    if supplied {
+        let read = (try std.sys.Fs.read(pic.clone())).ok()
+        if read is .Some(bytes) {
+            if bytes.len() > 0u64 {
+                pictures.push(bytes.clone())
+            }
+        }
+        std.sys.Fs.remove(pic.clone()) ?? ()
+    }
+    let text = if err == "" { out.clone() } else if out == "" { err.clone() } else { "$out\n$err" }
+    (text, pictures, !ok)
+}
+
+/// One call's doing for the MCP server: the word of the newest source, run afresh, as an answer.
+priv fn fresh_answer(d: Desk, move call: toolbox.Call) -> toolbox.Answer needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let w = from_toolbox(call.tool.clone())
+    let (words, pictures, failed) = run_fresh(w, d.clone(), call.argv())
+    toolbox.Answer { words, pictures, failed }
+}

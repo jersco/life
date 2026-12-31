@@ -146,9 +146,15 @@ pub fn Watch.sees(mut s: Watch, now: f64, all: Vec<Seen>) {
             s.secs += gone
             // By how much a picture may take: whoever looks seldom sees them farther on.
             let slow = std.num.max<f32>(gone.to_f32() * 60.0, 1.0)
-            let other = swapped(s.tracks, n, one, before, now)
-            if moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !other && !one.inside { s.tells(.Jumps, one, now, 0.0, moved) }
-            if was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow && !(other && moved > 0.0) && !one.inside { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(a, b))) }
+            // Whether two swapped places: looked for only where a jump or a snap is already in question, as it
+            // is only ever asked of those. On a crowded picture that asking of everybody, every picture, is dear.
+            let jumped = moved > (if one.gait == .Rides { s.limits.jump_ride } else { s.limits.jump }) * slow && !one.inside
+            let snapped = was.way is .Some(a) && one.way is .Some(b) && std.f32.abs(turn(a, b)) > s.limits.snap * slow && !one.inside
+            if jumped || snapped {
+                let other = swapped(s.tracks, n, one, before, now)
+                if jumped && !other { s.tells(.Jumps, one, now, 0.0, moved) }
+                if snapped && !(other && moved > 0.0) { s.tells(.Snaps, one, now, 0.0, std.f32.abs(turn(was.way ?? 0.0, one.way ?? 0.0))) }
+            }
         }
         s.tracks[n].was = was
         s.tracks[n].seen = one
@@ -256,9 +262,19 @@ pub fn touching(all: [Seen], near: f32 = 0.20) -> Vec<(u64, u64, f32)> {
 priv fn Watch.near(mut s: Watch, now: f64) {
     let least: Vec<f32> = Vec.filled<f32>(s.tracks.len(), 9.0f32)
     let here: Vec<u64> = [n for n in 0..s.tracks.len() if s.tracks[n].at == now && !s.tracks[n].seen.inside]
-    for (i, j, d) in touching([ s.tracks[n].seen for n in here ], s.limits.near) {
-        least[here[i]] = std.num.min<f32>(least[here[i]], d)
-        least[here[j]] = std.num.min<f32>(least[here[j]], d)
+    // The same pairs `touching` finds, over the tracks themselves: no copy of everybody for the asking.
+    for hi in 0..here.len() {
+        let a = s.tracks[here[hi]].seen
+        for hj in (hi + 1u64)..here.len() {
+            let b = s.tracks[here[hj]].seen
+            let (dx, dy) = (a.x - b.x, a.y - b.y)
+            if std.f32.abs(dx) >= s.limits.near || std.f32.abs(dy) >= s.limits.near || std.f32.abs(a.up - b.up) >= 5.0 { continue }
+            let d = far(dx, dy)
+            if d < s.limits.near {
+                if d < least[here[hi]] { least[here[hi]] = d }
+                if d < least[here[hj]] { least[here[hj]] = d }
+            }
+        }
     }
     for n in here { s.lasts(n, .Overlaps, now, least[n] < s.limits.near, s.limits.near - least[n]) }
 }
