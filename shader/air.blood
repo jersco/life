@@ -15,6 +15,13 @@ const LEAF_GOLD: bgpu.Vec3 = bgpu.v3(0.62, 0.36, 0.05)
 const LEAF_COPPER: bgpu.Vec3 = bgpu.v3(0.60, 0.17, 0.04)
 const LEAF_RED: bgpu.Vec3 = bgpu.v3(0.42, 0.05, 0.045)
 const SHAFT: bgpu.Vec3 = bgpu.v3(0.060, 0.092, 0.100)
+/// What a firefly gives, how large it is in points from near by, and the least it is on the screen.
+const FLY: bgpu.Vec3 = bgpu.v3(1.0, 0.80, 0.26)
+const FLY_WIDE: f32 = 4.8
+const FLY_LEAST: f32 = 4.2
+/// The cold light of what glows in the woods.
+const GLOW_TEAL: bgpu.Vec3 = bgpu.v3(0.05, 0.62, 0.58)
+const GLOW_VIOLET: bgpu.Vec3 = bgpu.v3(0.42, 0.20, 0.82)
 
 @derive(Copy)
 pub struct Varying {
@@ -76,6 +83,21 @@ pub fn vs(
             reach = turned * bgpu.v2(1.0, 0.45 + 0.55 * (t * 23.0 + own * 9.0).sin().abs()) * bgpu.x(plate.size) + bgpu.v2(sway * 7.0 + t * 16.0, -bgpu.y(plate.size) * (1.0 - t))
             nearer = 3.0
             out.light = bgpu.v3(bgpu.smoothstep(0.0, 0.08, t) * bgpu.smoothstep(1.0, 0.94, t), 0.0, 0.0)
+        } else if kind == 8 {
+            // It goes about its place in slow loops that never close, up and down as it goes, and is lit for a breath at a time.
+            let own = bgpu.w(plate.size) * 6.28 + bgpu.x(plate.at) * 0.61
+            let t = door.time
+            let far = bgpu.x(plate.size)
+            let goes = bgpu.v2((t * 0.31 + own).sin() + 0.45 * (t * 0.83 + own * 2.3).sin(), 0.5 * ((t * 0.27 + own * 1.7).cos() + 0.45 * (t * 0.71 + own * 3.1).sin())) * far * 0.69
+            let up = bgpu.y(plate.size) * (0.75 + 0.35 * (t * 0.53 + own * 1.3).sin())
+            reach = out.at * (FLY_LEAST / door.zoom.max(0.01)).max(FLY_WIDE) + life.shader.on_screen(at + goes, door) / door.zoom - life.shader.on_screen(at, door) / door.zoom - bgpu.v2(0.0, up)
+            nearer = up + 6.0
+            let beat = (t * (0.55 + 0.35 * bgpu.fract(own * 3.7)) + own * 5.0).sin()
+            out.light = bgpu.v3(bgpu.smoothstep(-0.25, 0.85, beat), 0.0, 0.0)
+        } else if kind == 9 {
+            reach = bgpu.with_py(reach, bgpu.py(reach) * 0.52)
+            nearer = 26.0
+            out.light = bgpu.v3(0.86 + 0.14 * (door.time * 0.6 + bgpu.w(plate.size) * 6.28).sin(), bgpu.y(plate.size), 0.0)
         } else if kind == 7 {
             reach = bgpu.v2(bgpu.px(reach) + (door.time * 0.05 + bgpu.w(plate.size) * 6.28).sin() * 14.0, bgpu.py(reach) * 0.36)
             nearer = 6.0
@@ -101,7 +123,7 @@ pub fn vs(
         out.world = at + reach
         // Mist lies along the ground: each corner as deep as what it lies on, or the water would cut it off in a line.
         let lies = at
-        if kind == 7 { lies = under_screen(on + bgpu.v2(0.0, bgpu.z(plate.at) * door.zoom), door) }
+        if kind == 7 || kind == 9 { lies = under_screen(on + bgpu.v2(0.0, bgpu.z(plate.at) * door.zoom), door) }
         deep = (life.shader.how_deep(lies, bgpu.z(plate.at), door) - nearer / life.shader.how_far(door)).clamp(0.001, 0.999)
     }
     out.position = bgpu.door_place(door, on)
@@ -127,6 +149,19 @@ pub fn fs(
         let a = bgpu.w(fog) * v.what.y * bgpu.door_cover(door, v.on)
         if a <= 0.0 { return bgpu.v4s(0.0) }
         return bgpu.rgb(fog).scale(a).to4(a)
+    }
+    if v.what.x > 7.5 {
+        let night = life.shader.lamps_lit(lamps_now(numbers)) * v.what.y * bgpu.door_cover(door, v.on) * v.light.x
+        let far = bgpu.len2(v.at)
+        if night <= 0.0 || far >= 1.0 { return bgpu.v4s(0.0) }
+        if v.what.x > 8.5 {
+            let f = 1.0 - far
+            return GLOW_TEAL.mix(GLOW_VIOLET, v.light.y).scale(f * f * (0.45 + 0.55 * f) * night).to4(0.0)
+        }
+        // A small hot heart and a soft ring of light about it.
+        let heart = bgpu.smoothstep(0.34, 0.10, far)
+        let ring = (1.0 - far) * (1.0 - far) * 0.42
+        return FLY.scale(ring).add(bgpu.v3(1.0, 0.95, 0.62).scale(heart)).scale(night).to4(0.0)
     }
     if v.what.x > 6.5 {
         let far = bgpu.len2(v.at)

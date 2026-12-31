@@ -186,6 +186,11 @@ fn light_of(stuff: u32, numbers: life.LandNumbers) -> bgpu.Vec3 {
     c.mul(c)
 }
 
+/// How much of its colour what glows cold gives by night.
+const COLD_GLOW: f32 = 3.4
+/// What red leaves keep of their colour under the moon, which has next to no red in it: without this they are black.
+const RED_BY_NIGHT: bgpu.Vec3 = bgpu.v3(0.210, 0.026, 0.050)
+
 /// How many shingles' stuffs of leaves there are to one of theirs.
 const LEAVES: f32 = 2.6
 
@@ -323,6 +328,10 @@ fn shone(v: Varying, own: bgpu.Vec3, raw: bgpu.Vec3, n: bgpu.Vec3, open: f32, su
     let around = bgpu.rgb(numbers.hour.sky).scale(0.50 + 0.50 * n.z).scale(ambient).scale(1.15).add(bgpu.rgb(numbers.hour.ground).scale(0.35 + 0.65 * (1.0 - n.z)).scale(0.25 + 0.75 * open))
     // In a mood little of the sky is left for roofs, which are seen the most.
     let light = own.mul(bright.add(around.scale(bgpu.mix(1.0, bgpu.mix(0.90, 0.42, n.z.clamp(0.0, 1.0)), bgpu.x(numbers.hour.mood)))))
+    if leaf {
+        let red = bgpu.smoothstep(0.02, 0.16, own.x - own.y.max(own.z)) * bgpu.w(numbers.hour.sky)
+        light = light.add(RED_BY_NIGHT.scale(red).scale(0.25 + 0.75 * open).scale(0.42 + 0.38 * n.z + 0.35 * face * sun_))
+    }
     if v.lamp.x.max(v.lamp.y.max(v.lamp.z)) > 0.0 {
         let from_corners = own.mul(v.lamp).scale(0.40 + 0.60 * open).scale((-bgpu.z(v.at).max(0.0) * 0.55).exp())
         if bgpu.x(numbers.hour.mood) > 0.0 && bgpu.w(numbers.hour.mood) > 0.5 {
@@ -344,14 +353,17 @@ fn shone(v: Varying, own: bgpu.Vec3, raw: bgpu.Vec3, n: bgpu.Vec3, open: f32, su
         let half_ = eye.add(sun_dir).normalize()
         light = light.add(bgpu.rgb(numbers.hour.sun).scale(sun_).scale(n.dot(half_).max(0.0).pow(bgpu.mix(24.0, 60.0, metal))).scale(bgpu.mix(0.035, 0.7, metal)))
     }
+    // What is window and fire at once glows by itself, the more the darker it is: the caps of mushrooms.
+    let cold = (bgpu.uy(v.what) & 5) == 5
+    if cold { light = light.add(raw.scale(COLD_GLOW * bgpu.smoothstep(0.42, 0.95, bgpu.w(numbers.hour.ground)) * (0.88 + 0.12 * (door.time * 0.9 + bgpu.x(v.own) * 9.0 + bgpu.px(v.foot) * 0.13).sin()))) }
     // Lamps are lit behind most windows when it gets dark.
-    if (bgpu.uy(v.what) & 1) != 0 {
+    if (bgpu.uy(v.what) & 1) != 0 && !cold {
         let some = bgpu.fract(bgpu.uz(v.what).to_f32() * 0.6180339 + bgpu.x(v.own) * 7.0)
         let burns = bgpu.smoothstep(0.42, 0.95, bgpu.w(numbers.hour.ground)) * bgpu.step(0.22, some)
         let through = bgpu.v3(1.0, 0.50, 0.15).scale(1.5 + 0.8 * some).mix(bgpu.v3(1.0, 0.43, 0.12).scale(0.35 + 0.75 * some * some).scale(leaded(v.world, px)), bgpu.x(numbers.hour.mood))
         light = light.mix(light.scale(0.4), burns * bgpu.x(numbers.hour.mood)).add(through.scale(burns).scale(0.93 + 0.07 * (door.time * (3.0 + some * 4.0) + some * 40.0).sin()))
     }
-    if (bgpu.uy(v.what) & 4) != 0 {
+    if (bgpu.uy(v.what) & 4) != 0 && !cold {
         light = raw.scale(2.2 + 0.5 * (door.time * 9.0 + v.world.z * 30.0).sin())
         // Pale and violet fire stays behind its panes; what is warm burns on.
         if bgpu.x(numbers.hour.mood) > 0.0 {
