@@ -92,7 +92,7 @@ fn water(
     let out_w = (out + wander).clamp(0.0, 9.0)
     let deep = (bgpu.smoothstep(0.42, 0.95, bgpu.w(v.color)) * 0.55 + out_w * WATER_DEEP + (patch - 0.5) * 0.50 * out.min(1.0) + swell * swell_amp * 0.45 * out.min(1.5)).clamp(0.0, 6.0)
     let through = bgpu.v3(-2.30, -0.92, -0.72).scale(deep).exp()
-    let body = bgpu.v3(0.024, 0.135, 0.125).mix(bgpu.v3(0.007, 0.046, 0.060), bgpu.smoothstep(0.6, 5.0, out_w))
+    let body = bgpu.v3(0.020, 0.152, 0.145).mix(bgpu.v3(0.006, 0.043, 0.066), bgpu.smoothstep(0.6, 5.0, out_w))
     // Sand under a fingertip of water is dark and wet, so the sand passes into the water without a line.
     let wetness = (1.0 - bgpu.smoothstep(0.0, WATER_WET_OUT, out_w))
     let bed_wet = bed.mul(bgpu.v3s(1.0).mix(bgpu.v3(0.40, 0.43, 0.47), wetness * WATER_WET))
@@ -111,11 +111,15 @@ fn water(
     }
     let path_ = (low * low * 1.30 + night).clamp(0.0, 1.30)
     let glint_far = (1.0 - close) * bgpu.smoothstep(0.52, 0.95, 0.30 + bgpu.py(slope_far) * swell_amp * 2.4 - bgpu.px(slope_far) * swell_amp * 2.8 + swell * swell_amp * 0.7) * (0.30 + 0.70 * wind) * path_
-    let glint = (glint_near + glint_far * 0.85)
+    // Long quiet strokes of sky lie across it, as on a lake; the glitter is only a breath on them.
+    let strokes = bgpu.x(drawn_out(q + bgpu.v2(17.0, 53.0), qx, qy, level_way(door), 5.0, 1.55, t * 2.6, chance, round)) * 0.55 + bgpu.x(drawn_out(q, qx, qy, level_way(door), 4.0, 0.95, -t * 1.9, chance, round)) * 0.45
+    let stroke = bgpu.smoothstep(0.585, 0.715, strokes + (patch - 0.5) * 0.42) * bgpu.smoothstep(0.4, 2.2, out)
+    c = c.add(bgpu.rgb(numbers.hour.sky).scale(1.15).mul(bgpu.v3(0.78, 0.98, 1.16)).scale(stroke * SEA_STROKE))
+    let glint = (glint_near * 0.10 + glint_far * 0.20) * (0.20 + 0.80 * stroke)
     let face_sh = (0.42 + swell * swell_amp * 0.95 + (patch - 0.5) * 0.45 + (h - 0.5) * close).clamp(0.0, 1.0)
     let face_sh2 = face_sh * face_sh
     let sheen = face_sh2 * face_sh2 * (0.30 + 0.70 * low)
-    c = c.add(bgpu.rgb(numbers.hour.sun).scale(lit_ * glint * (WATER_GLINT + 1.5 * low + 0.2 * night) + (0.35 + 0.65 * lit_) * glint * night * WATER_MOON + sheen * (0.03 + 0.09 * low) * lit_).scale(bgpu.smoothstep(0.3, 1.2, out + 0.25)))
+    c = c.add(bgpu.rgb(numbers.hour.sun).scale(lit_ * glint * (WATER_GLINT + 0.8 * low + 0.2 * night) + (0.35 + 0.65 * lit_) * glint * night * WATER_MOON + sheen * (0.02 + 0.03 * low) * lit_).scale(bgpu.smoothstep(0.3, 1.2, out + 0.25)))
     // Lamps by the water lie on it as long broken lights.
     c = c.add(v.lamp.scale(0.05 + face * 1.3 + glint * 1.5))
     // Foam: thin torn lines that run up the shore and draw back, a fainter one behind them, with gaps where the torn
@@ -131,6 +135,12 @@ fn water(
     let run = bgpu.fract(out * 0.55 + t * 0.085 + v.wide.y * 1.3 + edge_f * 0.7)
     foam += bgpu.y(v.color) * bgpu.smoothstep(0.0, 0.10, run) * bgpu.smoothstep(0.42, 0.10, run) * bgpu.smoothstep(0.40, 0.72, torn + bgpu.y(v.color) * 0.12 + spark * 0.15 * close) * bgpu.smoothstep(2.3, 0.4, out) * 0.95 * (0.35 + 0.65 * close)
     c.mix(bgpu.v3(0.80, 0.86, 0.88).mul(day), foam.clamp(0.0, 0.9))
+}
+
+/// Which way over the land lies level before the eye, however the land is turned.
+fn level_way(door: bgpu.Door) -> simd<f32, 2> {
+    let way = bgpu.v2(bgpu.x(door.orbit), bgpu.z(door.orbit) * -2.0)
+    way / bgpu.len2(way).max(0.001)
 }
 
 /// Long low waves at `q`, drawn out `long` times along `way` and moved that way by `gone`.
@@ -154,10 +164,13 @@ fn fresh(
     bed: bgpu.Vec3,
     lies: simd<f32, 4>,
     px: f32,
+    sunned: f32,
     numbers: life.GroundNumbers,
     chance: bgpu.Tex2DArray,
     round: bgpu.Sampler,
     door: bgpu.Door,
+    cast: bgpu.DepthTex2D,
+    nearest: bgpu.DepthSampler,
 ) -> bgpu.Vec3 {
     let t = door.time
     let out = bgpu.x(v.color) * 9.0
@@ -166,7 +179,7 @@ fn fresh(
     let close = bgpu.smoothstep(0.7, 2.2, px)
     let edge = bgpu.w(v.color)
     // Still water: two sheets of long strokes that lie across the picture and slide past each other.
-    let across = bgpu.v2(1.0, 0.0)
+    let across = level_way(door)
     let a = drawn_out(q, qx, qy, across, 5.0, 2.7, t * 3.1, chance, round)
     let b = drawn_out(q + bgpu.v2(91.0, 37.0), qx, qy, across, 3.6, 1.7, -t * 2.2, chance, round)
     let h1 = bgpu.x(a)
@@ -187,32 +200,35 @@ fn fresh(
         torn = bgpu.mix(torn, bgpu.w(r1), runs)
     }
     let h = h1 * 0.5 + h2 * 0.5
-    let lit_ = life.shader.over_ridge(v.lie.z, numbers.hour)
+    let lit_ = life.shader.over_ridge(v.lie.z, numbers.hour) * sunned
     let day = bgpu.rgb(numbers.hour.sun).scale(lit_).scale(0.62).add(bgpu.rgb(numbers.hour.sky))
     let night = bgpu.w(numbers.hour.sky)
     // How deep it looks: quickly at the rim, then slowly; a brook never gets deep.
     let shelf = bgpu.smoothstep(0.50, 1.0, edge)
     let deep = (shelf * 0.12 + (out - 0.35 + (bgpu.y(lies) - 0.5) * 0.9).max(0.0) * FRESH_DEEP) * (1.0 - 0.10 * runs) + 0.42 * shelf * runs
-    let through = bgpu.v3(-2.10, -0.95, -0.66).scale(deep).exp()
-    let body = bgpu.v3(0.018, 0.118, 0.132).mix(bgpu.v3(0.006, 0.040, 0.078), bgpu.smoothstep(0.7, 4.2, out + (bgpu.z(lies) - 0.5) * 1.4))
+    let through = bgpu.v3(-1.75, -0.62, -0.50).scale(deep).exp()
+    let body = bgpu.v3(0.016, 0.150, 0.150).mix(bgpu.v3(0.005, 0.040, 0.074), bgpu.smoothstep(0.6, 4.8, out + (bgpu.z(lies) - 0.5) * 1.4))
     // Light bent by the waves lies on the bed in thin bright threads.
     let net = 1.0 - (h1 - h2).abs() * 4.5
     let threads = bgpu.smoothstep(0.30, 1.0, net) * close * FRESH_THREADS * lit_ * (1.0 - 0.6 * runs)
     let wet_bed = bed.mul(bgpu.v3s(1.0).mix(bgpu.v3(0.42, 0.44, 0.46), 0.80))
     let c = wet_bed.scale(1.0 + threads).mul(through).add(body.scale(0.85 + 0.30 * h).mul(bgpu.v3s(1.0).sub(through))).mul(day)
     // The sky on it, in strokes with a firm edge, as if laid on with a brush; fewer at the rim.
-    let stroke = bgpu.smoothstep(0.590, 0.690, h + (bgpu.y(lies) - 0.5) * 0.36 - 0.035 * (1.0 - runs))
+    let stroke = bgpu.smoothstep(0.605, 0.735, h + (bgpu.y(lies) - 0.5) * 0.52 - 0.035 * (1.0 - runs))
     let faint = bgpu.smoothstep(0.48, 0.60, h)
     let sky = bgpu.rgb(numbers.hour.sky).scale(1.15).add(bgpu.rgb(numbers.hour.haze).scale(bgpu.w(numbers.hour.haze)).scale(0.35))
     let far_out = bgpu.smoothstep(0.55, 1.0, edge)
     c = c.add(sky.mul(bgpu.v3(0.78, 0.98, 1.16)).scale((0.040 + faint * 0.035 + stroke * FRESH_STROKE) * (0.25 + 0.75 * far_out)))
-    let glint = bgpu.smoothstep(0.67, 0.75, h) * far_out
+    // What stands beyond it lies in it upside down, dark, and broken by the strokes. Quick water shows nothing.
+    let seen_ = life.shader.mirrored(v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high, bgpu.v2((h1 - 0.5) * 2.0, (h2 - 0.5) * 2.0), numbers.cast, cast, nearest, door) * (1.0 - 0.85 * runs) * far_out
+    c = c.mix(bgpu.v3(0.026, 0.036, 0.026).mul(day).add(c.scale(0.12)), seen_ * FRESH_MIRROR * (1.0 - 0.75 * stroke))
+    let glint = bgpu.smoothstep(0.67, 0.75, h) * far_out * (1.0 - seen_)
     c = c.add(bgpu.rgb(numbers.hour.sun).scale(glint * lit_ * (0.035 + 0.06 * runs + 0.25 * night)))
     c = c.add(v.lamp.scale(0.06 + stroke * 0.8 + glint * 1.2))
     // A thin line of foam at the rim that breathes, broken here and there; and in quick water white threads along the way.
     let lap = 0.56 + 0.018 * (t * 0.7 + bgpu.w(lies) * 9.0).sin()
-    let thin = (0.012 + 0.024 * (1.0 - close)) * (0.6 + 0.9 * torn)
-    let rim = bgpu.smoothstep(thin, 0.0, (edge - lap).abs()) * bgpu.smoothstep(0.44, 0.58, bgpu.x(lies) * 0.6 + torn * 0.4) * (0.42 + 0.10 * runs)
+    let thin = (0.026 + 0.024 * (1.0 - close)) * (0.6 + 0.9 * torn)
+    let rim = bgpu.smoothstep(thin, 0.0, (edge - lap).abs()) * bgpu.smoothstep(0.36, 0.66, bgpu.x(lies) * 0.6 + torn * 0.4) * (0.34 + 0.10 * runs)
     let white = bgpu.smoothstep(0.62, 0.72, h1 * 0.6 + torn * 0.4) * runs * far_out * 0.50
     c.mix(bgpu.v3(0.78, 0.86, 0.90).mul(day), (rim + white).clamp(0.0, 0.85))
 }
@@ -224,8 +240,12 @@ const FRESH_DEEP: f32 = 0.42
 /// 0..1.5 lakes and rivers: the threads of light on the bed
 const FRESH_THREADS: f32 = 0.45
 /// 0..0.5 lakes and rivers: how light the strokes of sky on them are
-const FRESH_STROKE: f32 = 0.075
+const FRESH_STROKE: f32 = 0.070
+/// 0..1 lakes and rivers: how much of what stands beyond them they show
+const FRESH_MIRROR: f32 = 0.86
 
+/// 0..0.5 the sea: how light the strokes of sky on it are
+const SEA_STROKE: f32 = 0.075
 /// 0..0.5 water: sky lying on it
 const WATER_FACE: f32 = 0.050
 /// 0.1..2 water: how fast the bed is lost, per tile out
@@ -421,8 +441,12 @@ pub fn fs(
         }
         let fresh_ = bgpu.smoothstep(0.05, 0.95, bgpu.z(v.color))
         let seen = bgpu.v3s(0.0)
+        // Shadows reach out over the water, but lighter than over land.
+        let sunned: f32 = 1.0
+        if bgpu.x(v.color) * 9.0 < 3.5 || fresh_ > 0.001 { sunned = 1.0 - 0.62 * (1.0 - life.shader.past_softly(v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high, bgpu.v3(0.0, 0.0, 1.0), numbers.cast, cast, nearest)) }
         if fresh_ < 0.999 { seen = water(q, qx, qy, v, bed, lies, px, numbers, chance, round, door) }
-        if fresh_ > 0.001 { seen = seen.mix(fresh(q, qx, qy, v, lean, bed, lies, px, numbers, chance, round, door), fresh_) }
+        if fresh_ < 0.999 { seen = seen.scale(0.45 + 0.55 * sunned) }
+        if fresh_ > 0.001 { seen = seen.mix(fresh(q, qx, qy, v, lean, bed, lies, px, sunned, numbers, chance, round, door, cast, nearest), fresh_) }
         return life.shader.as_seen(seen, numbers.hour).to4(1.0) * a * bgpu.w(v.tint) * bgpu.door_cover(door, v.at)
     }
 

@@ -58,6 +58,32 @@ pub fn past_softly(p: simd<f32, 2>, lift: f32, n: bgpu.Vec3, c: life.Cast, cast:
     1.0 - (1.0 - share) * bgpu.w(c.how) * (1.0 - bgpu.smoothstep(0.46, 0.5, far))
 }
 
+/// What stands behind level water and is seen in it from here, 0 to 1. The way the eye looks is turned up where it meets the water and
+/// followed: whatever the sun's picture has close over a place on it, that is what the water shows. `bent` is how the waves lean there,
+/// before the eye; the farther away a thing, the more they break it.
+pub fn mirrored(p: simd<f32, 2>, lift: f32, bent: simd<f32, 2>, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler, door: bgpu.Door) -> f32 {
+    if bgpu.w(c.how) <= 0.0 { return 0.0 }
+    let eye = life.shader.to_eye(door)
+    let level = bgpu.v2(eye.y - eye.x, (eye.x + eye.y) * -0.5)
+    let across_ = bgpu.v2(-bgpu.py(level) * 2.0, bgpu.px(level) * 0.5)
+    let best: f32 = 0.0
+    let far: f32 = 6.0
+    for i in 0..12 {
+        let on = p + level * far * (1.0 + bgpu.py(bent) * 0.10) + across_ * bgpu.px(bent) * far * 0.16
+        let up = eye.z * 1.2247 * far
+        let at = cast_at(on, lift + up, c)
+        let out = bgpu.abs2(at.xy() - 0.5)
+        if bgpu.px(out).max(bgpu.py(out)) < 0.48 {
+            // Something is over it, and not far over it.
+            let under = 1.0 - bgpu.sample_depth_compare_level(cast, nearest, at.xy(), at.z, 0.0)
+            let clear = bgpu.sample_depth_compare_level(cast, nearest, at.xy(), at.z - (38.0 + far * 0.55) * bgpu.y(c.how), 0.0)
+            best = best.max(under * clear * (1.0 - i.to_f32() * 0.035))
+        }
+        far *= 1.32
+    }
+    best
+}
+
 /// The same with one look, for a corner of somebody who walks through it.
 pub fn past_corner(p: simd<f32, 2>, lift: f32, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> f32 {
     if bgpu.w(c.how) <= 0.0 { return 1.0 }
