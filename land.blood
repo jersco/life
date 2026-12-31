@@ -442,7 +442,7 @@ pub struct Show {
     pub next: Option<life.Sky> = .None
     pub shine: Option<life.Shine> = .None
     pub lamps: life.Lamps = life.Lamps {}
-    /// Shafts of light, seen under a `Sky.mood`.
+    /// Shafts of light: pale ones are seen under a `Sky.mood`, those of the sun by day.
     pub shafts: Vec<life.Shaft> = []
     /// Whom nothing that stands may hide.
     pub spots: Vec<life.Spot> = []
@@ -550,7 +550,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let sight = Sight.of(mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x)
     let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
     let casts = if show.light.is_there() && packed.shapes.names.len() > 0u64 { show.casts } else { 0u32 }
-    let cast = if casts == 0u32 { life.no_cast() } else { life.Cast.of(mid, sight.side, sight.up, camera.turn.x, life.lift_about(world, packed, near, mid), show.light.sun[3u64], casts, 1.0, packed.shapes.tile) }
+    let cast = if casts == 0u32 { life.no_cast() } else { life.Cast.of(mid, sight.side, sight.up, camera.turn.x, life.lift_about(world, packed, near, mid), show.light.sun[3u64], casts, life.SHADE_DEEP, packed.shapes.tile) }
     let land = life.land_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
     land.cast = cast
     life.dented(mut land, show.dents)
@@ -719,7 +719,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let cast: Vec<u8> = []
     for over in [false, true] {
         // Before figures, under what is shown over heads.
-        if over && show.light.mood[0u64] > 0.0 { draws.push(life.air_draw(show.light, show.lamps, show.shafts, plain)) }
+        if over && (show.light.mood[0u64] > 0.0 || show.shafts.len() > 0u64) { draws.push(life.air_draw(show.light, show.lamps, show.shafts, plain)) }
         if over && show.flames.len() > 0u64 { draws.push(life.flames_draw(show.flames, show.light)) }
         if over && show.flares.len() > 0u64 { draws.push(life.flares_draw(show.flares, numbers)) }
         if over { for o in show.others {

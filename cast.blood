@@ -19,6 +19,12 @@ priv const BELOW: f32 = 0.35
 /// the shadow of its own pixels.
 priv const OFF_IT: f32 = 0.035
 priv const PIXELS_OFF: f32 = 2.2
+/// How far the edge of a shadow on the ground runs out to either side: in tiles, and in pixels of the picture at the least and the most. Wider
+/// than that its few looks would show as steps.
+priv const SOFT: f32 = 0.24
+priv const SOFT_PIXELS: (f32, f32) = (1.6, 9.0)
+/// How dark a shadow is: some light always finds its way round what stands there.
+const SHADE_DEEP: f32 = 0.88
 /// Its middle is moved in steps of so much of its size, whole pixels of any picture: a hand that drags the land has it painted anew
 /// only now and then, and no edge crawls.
 priv const STEPS: f32 = 32.0
@@ -48,12 +54,16 @@ fn Cast.of(mid: (f32, f32), side: f32, up: f32, turn: f32, lift: f32, sun: f32, 
     let (ay, by) = r.on(0.0, 1.0)
     let (dx_, dy_) = (bx * life.DEEP, by * life.DEEP)
     let point = 1.0 / (RANGE * LIFTS * tile)
+    let px = side_px.to_f32()
     life.Cast {
         across: life.four(ax / wide, ay / wide, (ax * sx + ay * sy) / wide, 0.5 - cx / wide)
         down: life.four(dx_ / high, dy_ / high, (dx_ * sx + dy_ * sy) / high, 0.5 - cy / high)
-        how: life.four(1.0 - BELOW + level * point, point, std.num.max<f32>(OFF_IT * tile, PIXELS_OFF * std.num.max<f32>(wide, high) / side_px.to_f32()), much), size: life.four(0.0012, 0.0, 0.0, side_px.to_f32())
+        how: life.four(1.0 - BELOW + level * point, point, std.num.max<f32>(OFF_IT * tile, PIXELS_OFF * std.num.max<f32>(wide, high) / side_px.to_f32()), much), size: life.four(0.0012, edge_share(tile, wide, px), edge_share(tile, high, px), px)
     }
 }
+
+/// How soft an edge is along a side that is `size` points long and `px` pixels, as a share of it.
+priv fn edge_share(tile: f32, size: f32, px: f32) -> f32 { std.num.clamp<f32>(SOFT * tile * px / size, SOFT_PIXELS.0, SOFT_PIXELS.1) / px }
 
 /// All of it, from side to side, in steps of a fifth: so a zoom leaves it be until it has gone some way.
 priv fn extent(half: f32) -> f32 {

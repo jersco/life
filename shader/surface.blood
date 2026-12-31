@@ -462,7 +462,7 @@ pub fn fs(
     let open = bgpu.x(v.color)
     // In a texture's place the land is as high as it is seen: `world` in `vs`.
     let stands_at = v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29)
-    let sun_ = life.shader.over_ridge(v.lie.z, numbers.hour) * life.shader.past(stands_at, v.high, n, numbers.cast, cast, nearest)
+    let sun_ = life.shader.over_ridge(v.lie.z, numbers.hour) * life.shader.past_softly(stands_at, v.high, n, numbers.cast, cast, nearest)
     // Under a low sun level ground would be all but dark; grass stands up into its light, and glows.
     let low = 1.0 - bgpu.smoothstep(0.12, 0.90, bgpu.w(numbers.hour.sun))
     let stands = bgpu.select_f32(0.40, 0.10, rock) * low

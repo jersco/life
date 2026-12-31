@@ -1,9 +1,15 @@
 /// The air of a land in a mood (`Sky.mood`): fog on the ground, the bloom about its lamps and shafts of light. All of it is one draw over what stands there, tested against its depth.
 namespace life
 
-/// Pale light that comes down on a place from the upper left, as through a window or a gap in the clouds.
+/// What hangs or comes down in the air at a place. `Pale`: light from the upper left, as through a window or a gap in the clouds, seen in a
+/// mood. `Sun`: a ray of the sun's own colour, from where it stands whichever way the land is turned, by day. `Leaf`: one leaf that sails
+/// down from `tall` again and again, `strong` being 0 for gold, 1 for copper, 2 for red. `Mist`: a flat drifting bank `wide` to each side,.
+@derive(Copy, Eq)
+pub enum Air { Pale, Sun, Leaf, Mist }
+
+/// One such thing.
 @derive(Copy)
-pub struct Shaft { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub wide: f32 = 26.0, pub tall: f32 = 170.0, pub strong: f32 = 1.0 }
+pub struct Shaft { pub x: f32, pub y: f32, pub lift: f32 = 0.0, pub wide: f32 = 26.0, pub tall: f32 = 170.0, pub strong: f32 = 1.0, pub is: life.Air = .Pale }
 
 /// Into how many plates the fog of a screen is cut: lamps are asked at their corners.
 priv const FOG_ACROSS: u64 = 16u64
@@ -20,8 +26,11 @@ fn air_records(light: life.Sky, lamps: life.Lamps, shafts: Vec<life.Shaft>) -> V
         for j in 0..FOG_DOWN { for i in 0..FOG_ACROSS { plate(mut out, life.four(i.to_f32() * wide, j.to_f32() * high, FOG_LIES, 0.0), life.four(wide, high, 1.0, 0.0)) } }
     }
     for s in shafts {
-        plate(mut out, life.four(s.x, s.y, s.lift, 3.0), life.four(s.wide * 1.25, 0.0, s.strong, 0.0))
-        plate(mut out, life.four(s.x, s.y, s.lift, 2.0), life.four(s.wide, s.tall, s.strong, std.f32.abs(s.x * 0.013) % 1.0))
+        let own = std.f32.abs(s.x * 0.0137 + s.y * 0.0071) % 1.0
+        if s.is == .Leaf { plate(mut out, life.four(s.x, s.y, s.lift, 6.0), life.four(s.wide, s.tall, s.strong, own)); continue }
+        if s.is == .Mist { plate(mut out, life.four(s.x, s.y, s.lift, 7.0), life.four(s.wide, 0.0, s.strong, own)); continue }
+        plate(mut out, life.four(s.x, s.y, s.lift, if s.is == .Sun { 5.0 } else { 3.0 }), life.four(s.wide * 1.25, 0.0, s.strong, 0.0))
+        plate(mut out, life.four(s.x, s.y, s.lift, if s.is == .Sun { 4.0 } else { 2.0 }), life.four(s.wide, s.tall, s.strong, std.f32.abs(s.x * 0.013) % 1.0))
     }
     if lamps.night > 0.0 { for k in 0..lamps.all.len() { let l = lamps.all[k]; plate(mut out, life.four(l.x, l.y, l.lift + 20.0, 1.0), life.four(l.reach * 0.50, 0.0, l.strong, k.to_f32())) } }
     out
@@ -39,4 +48,6 @@ test "a land in no fog has only the bloom of its lamps and its shafts" {
     let lamps = life.Lamps { night: 1.0, all: [life.Lamp { x: 1.0, y: 2.0, reach: 90.0 }] }
     assert life.air_records(clear, lamps, [life.Shaft { x: 0.0, y: 0.0 }]).len() == 3u64 * 32u64
     assert life.air_records(clear, life.Lamps {}, []).len() == 0u64
+    // A leaf and a bank of mist have no bright place where they end.
+    assert life.air_records(clear, life.Lamps {}, [life.Shaft { x: 0.0, y: 0.0, is: .Leaf }, life.Shaft { x: 0.0, y: 0.0, is: .Mist }]).len() == 2u64 * 32u64
 }

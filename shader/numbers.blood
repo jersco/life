@@ -16,7 +16,7 @@ struct Cast {
     /// How near the sun the land's own level is and by how much a point of lift is nearer; how far before a face it is asked for, in
     /// points; how dark shadows are, 0 for none.
     how: simd<f32, 4>
-    /// By how much a corner is asked for nearer than it is; two spare; and how many pixels a side it has.
+    /// By how much a corner is asked for nearer than it is; how soft an edge is across and down the picture; and how many pixels a side it has.
     size: simd<f32, 4>
 }
 

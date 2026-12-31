@@ -318,7 +318,7 @@ pub fn fs(
     let open = v.color.x
     // In a texture's place the land is as high as it is seen: `world` in `vs`.
     let stands_at = v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29)
-    let sun_ = life.shader.over_ridge(v.lie.z, numbers.hour) * life.shader.past(stands_at, v.high, n, numbers.cast, cast, nearest)
+    let sun_ = life.shader.over_ridge(v.lie.z, numbers.hour) * life.shader.past_softly(stands_at, v.high, n, numbers.cast, cast, nearest)
     let low = 1.0 - bgpu.smoothstep(0.12, 0.90, bgpu.w(numbers.hour.sun))
     let stands = bgpu.mix(0.40, 0.10, stony) * low
     let face = ((n.dot(life.shader.to_sun(numbers.hour)) + stands) / (1.0 + stands * 0.4) + bump * (1.0 - snow)).clamp(0.0, 1.0)

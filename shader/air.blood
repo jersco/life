@@ -9,6 +9,11 @@ fn lamps_now(numbers: life.LandNumbers) -> simd<f32, 2> { bgpu.zw(numbers.sheet)
 const BLOOM: f32 = 0.20
 /// how small its hot middle is
 const LAMP_NARROW: f32 = 0.16
+/// How much of the sun a ray of it adds to what is seen through it
+const SUNBEAM: f32 = 0.20
+const LEAF_GOLD: bgpu.Vec3 = bgpu.v3(0.62, 0.36, 0.05)
+const LEAF_COPPER: bgpu.Vec3 = bgpu.v3(0.60, 0.17, 0.04)
+const LEAF_RED: bgpu.Vec3 = bgpu.v3(0.42, 0.05, 0.045)
 const SHAFT: bgpu.Vec3 = bgpu.v3(0.060, 0.092, 0.100)
 
 @derive(Copy)
@@ -61,12 +66,34 @@ pub fn vs(
         let foot = life.shader.on_screen(at, door) - bgpu.v2(0.0, bgpu.z(plate.at) * door.zoom)
         let reach = bgpu.v2(bgpu.x(plate.size), bgpu.x(plate.size)) * out.at
         let nearer = bgpu.x(plate.size) * 1.2
-        if kind == 2 {
+        if kind == 6 {
+            // It sails from side to side as it falls, turns over, and begins again.
+            let own = bgpu.w(plate.size)
+            let t = bgpu.fract(door.time * (0.045 + 0.03 * own) + own * 7.0)
+            let sway = (t * 19.0 + own * 40.0).sin()
+            let spin = own * 6.0 + t * 9.0
+            let turned = bgpu.v2(bgpu.px(out.at) * spin.cos() - bgpu.py(out.at) * spin.sin(), bgpu.px(out.at) * spin.sin() + bgpu.py(out.at) * spin.cos())
+            reach = turned * bgpu.v2(1.0, 0.35 + 0.65 * (t * 23.0 + own * 9.0).sin().abs()) * bgpu.x(plate.size) + bgpu.v2(sway * 7.0 + t * 16.0, -bgpu.y(plate.size) * (1.0 - t))
+            nearer = 3.0
+            out.light = bgpu.v3(bgpu.smoothstep(0.0, 0.08, t) * bgpu.smoothstep(1.0, 0.94, t), 0.0, 0.0)
+        } else if kind == 7 {
+            reach = bgpu.v2(bgpu.px(reach) + (door.time * 0.05 + bgpu.w(plate.size) * 6.28).sin() * 14.0, bgpu.py(reach) * 0.36)
+            nearer = 6.0
+        } else if kind == 4 {
+            // Along the sun's own ray: aside by as much as it stands low, and up by as much as it stands high, and more: a ray that lies flat is lost on the ground.
+            let from = life.shader.sun_side(door)
+            let steep = (bgpu.w(numbers.hour.sun) * 1.9).clamp(0.7, 2.0)
+            let ray_ = bgpu.v2(bgpu.px(from), bgpu.py(from) * 0.5 - steep)
+            let ray = ray_ / bgpu.len2(ray_).max(0.01)
+            let up = 1.0 - bgpu.py(corner)
+            reach = ray * (up * bgpu.y(plate.size)) + bgpu.v2(-bgpu.py(ray), bgpu.px(ray)) * (bgpu.x(plate.size) * bgpu.px(out.at) * bgpu.mix(1.0, 0.62, up))
+            nearer = 10.0
+        } else if kind == 2 {
             // It comes down from the left, as the moon does.
             let up = 1.0 - bgpu.py(corner)
             reach = bgpu.v2(bgpu.x(plate.size) * bgpu.px(out.at) * bgpu.mix(1.0, 0.72, up) - up * bgpu.y(plate.size) * 0.42, -up * bgpu.y(plate.size))
             nearer = 4.0
-        } else if kind == 3 {
+        } else if kind == 3 || kind == 5 {
             reach = bgpu.with_py(reach, bgpu.py(reach) * 0.42)
             nearer = bgpu.x(plate.size) * 0.5
         }
@@ -97,6 +124,37 @@ pub fn fs(
         let a = bgpu.w(fog) * v.what.y * bgpu.door_cover(door, v.on)
         if a <= 0.0 { return bgpu.v4s(0.0) }
         return bgpu.rgb(fog).scale(a).to4(a)
+    }
+    if v.what.x > 6.5 {
+        let far = bgpu.len2(v.at)
+        let much = v.what.y * bgpu.smoothstep(1.0, 0.25, far) * bgpu.door_cover(door, v.on)
+        if much <= 0.0 { return bgpu.v4s(0.0) }
+        let wisps = bgpu.smoothstep(0.25, 0.80, some(v.world * bgpu.v2(1.0, 2.2) + bgpu.v2(door.time * 3.0, 0.0), chance, round))
+        let a = much * (0.35 + 0.65 * wisps) * 0.55
+        return life.shader.as_seen(bgpu.rgb(numbers.hour.haze).scale(0.8), numbers.hour).scale(a).to4(a)
+    }
+    if v.what.x > 5.5 {
+        // Pointed at both ends, with a fold along its middle.
+        let a = bgpu.smoothstep(1.0, 0.8, bgpu.px(v.at).abs() + bgpu.py(v.at).abs() * bgpu.py(v.at).abs() * 1.6 + bgpu.py(v.at).abs() * 0.4) * v.light.x * bgpu.door_cover(door, v.on)
+        if a <= 0.0 { return bgpu.v4s(0.0) }
+        let own = LEAF_GOLD.mix(LEAF_COPPER, v.what.y.clamp(0.0, 1.0)).mix(LEAF_RED, (v.what.y - 1.0).clamp(0.0, 1.0))
+        let lit = bgpu.rgb(numbers.hour.sun).scale(bgpu.select_f32(0.55, 0.80, bgpu.py(v.at) < 0.0)).add(bgpu.rgb(numbers.hour.sky))
+        return life.shader.as_seen(own.mul(lit), numbers.hour).scale(a).to4(a)
+    }
+    if v.what.x > 3.5 {
+        // Of the sun: soft on all sides, with a few finer rays in it and slow dust. It goes as the sun does.
+        let by_day = (1.0 - bgpu.x(numbers.hour.mood)) * (1.0 - bgpu.w(numbers.hour.sky)) * v.what.y * bgpu.door_cover(door, v.on)
+        if by_day <= 0.0 { return bgpu.v4s(0.0) }
+        let sun = bgpu.rgb(numbers.hour.sun)
+        // From high up a wood has many of them, and they are fainter.
+        by_day *= bgpu.mix(0.45, 1.0, bgpu.smoothstep(0.7, 1.6, door.zoom))
+        let gold = sun.mix(bgpu.v3s(sun.dot(bgpu.v3s(0.33))), 0.45).scale(SUNBEAM * by_day)
+        if v.what.x > 4.5 { return gold.scale(0.28 * bgpu.smoothstep(1.0, 0.0, bgpu.len2(v.at))).to4(0.0) }
+        let up = 0.5 - 0.5 * bgpu.py(v.at)
+        let across = bgpu.px(v.at)
+        let rays = 0.55 + 0.45 * (across * 7.0 + v.what.z * 20.0 + (across * 3.1 + door.time * 0.13).sin()).sin()
+        let dust = 0.75 + 0.5 * some(bgpu.v2(across * 7.0 + v.what.z * 40.0, up * 12.0 + door.time * 0.10), chance, round)
+        return gold.scale(bgpu.smoothstep(1.0, 0.15, across.abs())).scale(bgpu.smoothstep(0.0, 0.22, up) * bgpu.smoothstep(1.0, 0.30, up)).scale(rays * dust).to4(0.0)
     }
     let cover = bgpu.door_cover(door, v.on) * bgpu.x(numbers.hour.mood)
     if v.what.x < 1.5 {

@@ -29,6 +29,35 @@ pub fn past(p: simd<f32, 2>, lift: f32, n: bgpu.Vec3, c: life.Cast, cast: bgpu.D
     1.0 - (1.0 - lit * 0.25) * bgpu.w(c.how) * (1.0 - bgpu.smoothstep(0.46, 0.5, far))
 }
 
+/// `past` for the ground, on which the edges of shadows run out softly. Most places lie wholly in the sun or wholly in shadow: four looks
+/// round about say so, and only an edge is looked at closely.
+pub fn past_softly(p: simd<f32, 2>, lift: f32, n: bgpu.Vec3, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> f32 {
+    if bgpu.w(c.how) <= 0.0 { return 1.0 }
+    let off = bgpu.z(c.how)
+    let at = cast_at(p + bgpu.v2(n.x - n.y, (n.x + n.y) * 0.5) * off, lift + n.z * off, c)
+    let out = bgpu.abs2(at.xy() - 0.5)
+    let far = bgpu.px(out).max(bgpu.py(out))
+    if far >= 0.5 { return 1.0 }
+    let wide = bgpu.yz(c.size)
+    let lit: f32 = bgpu.sample_depth_compare_level(cast, nearest, at.xy(), at.z, 0.0)
+    let d = bgpu.v2(0.38, 0.88)
+    for i in 0..4 {
+        lit += bgpu.sample_depth_compare_level(cast, nearest, at.xy() + d * wide, at.z, 0.0)
+        d = bgpu.v2(-bgpu.py(d), bgpu.px(d))
+    }
+    let share = lit / 5.0
+    if lit > 0.01 && lit < 4.99 {
+        // Twelve more, each the golden angle on from the last and a little farther out.
+        let way = bgpu.v2(1.0, 0.0)
+        for i in 0..12 {
+            lit += bgpu.sample_depth_compare_level(cast, nearest, at.xy() + way * wide * ((i.to_f32() + 0.6) / 12.0).sqrt() * 0.92, at.z, 0.0)
+            way = bgpu.v2(bgpu.px(way) * -0.73737 - bgpu.py(way) * 0.67549, bgpu.px(way) * 0.67549 - bgpu.py(way) * 0.73737)
+        }
+        share = bgpu.smoothstep(0.0, 1.0, lit / 17.0)
+    }
+    1.0 - (1.0 - share) * bgpu.w(c.how) * (1.0 - bgpu.smoothstep(0.46, 0.5, far))
+}
+
 /// The same with one look, for a corner of somebody who walks through it.
 pub fn past_corner(p: simd<f32, 2>, lift: f32, c: life.Cast, cast: bgpu.DepthTex2D, nearest: bgpu.DepthSampler) -> f32 {
     if bgpu.w(c.how) <= 0.0 { return 1.0 }
