@@ -1,0 +1,150 @@
+/// An uneven net over a piece of ground, low poly: large triangles where the land is even, small ones where it bends or where one kind
+/// of ground ends at another. The points of the finest grid are ranked by how far apart those of their rank lie; one stands where that is as
+/// much as is asked for there, a little aside of its place, and the net between them is Delaunay's, so no triangle is a splinter.
+///
+///     let net = a.net([ wide_at(a.place(i)) for i in 0..a.points() ])
+///     for t in net.triangles { … net.places[t[0u64]] … }
+///
+/// Whether a point stands and where depends on its place in the land alone, so pieces side by side share the points on their edge and
+/// meet without a gap, and the same land always has the same net.
+namespace life
+
+/// Points in tiles, and the triangles between them, each going the same way round as a piece's squares do.
+pub struct Net { pub places: Vec<(f32, f32)> = [], pub triangles: Vec<[u64; 3]> = [] }
+
+/// Parts of a square that places are counted in while the net is made: whole numbers, so that whether a point lies in a circle is never in doubt.
+priv const NET_PARTS: i64 = 64i64
+/// How far a point stands aside of its place at most, as a share of how far off the next of its rank is.
+priv const NET_ASIDE: f32 = 0.34
+priv const NO_ONE: u64 = 0xFFFFFFFFu64
+
+/// How many squares of the finest grid lie between a point and its like: 1, 1.4 for one in the middle of four of the next rank, 2, 2.8…
+priv fn rank(i: u64, j: u64) -> f32 {
+    if i | j == 0u64 { return 1024.0 }
+    let step = 1u64
+    while (i | j) & step == 0u64 { step *= 2u64 }
+    if i & step != 0u64 && j & step != 0u64 { step.to_f32() * 1.4142 } else { step.to_f32() }
+}
+
+@overflow(wrap)
+priv fn chance_at(i: u64, j: u64) -> u64 {
+    let h = (i * 0x9E3779B97F4A7C15u64) ^ (j * 0xC2B2AE3D27D4EB4Fu64 + 0x165667B19E3779F9u64)
+    h = (h ^ (h >> 31u64)) * 0xBF58476D1CE4E5B9u64
+    h ^ (h >> 29u64)
+}
+
+/// The net of a piece: `wide` says for each of its points (`Area.place`) how wide triangles are to be there, in tiles.
+pub fn Area.net(a: life.Area, wide: Vec<f32>) -> life.Net {
+    let row = a.across + 1u64
+    let half = a.apart * 2.0
+    let m = Making { x: [], y: [], corners: [], beside: [], open: [], edges: [], starts: [] }
+    let (w, h) = (a.across.to_i64() * NET_PARTS, a.down.to_i64() * NET_PARTS)
+    m.x = [0i64, w, 0i64, w].to_vec()
+    m.y = [0i64, 0i64, h, h].to_vec()
+    m.corners = [[0u64, 1u64, 2u64], [2u64, 1u64, 3u64]].to_vec()
+    m.beside = [[1u64, NO_ONE, NO_ONE], [NO_ONE, NO_ONE, 0u64]].to_vec()
+    m.starts = Vec.filled<u64>(a.points(), NO_ONE)
+    let last = 0u64
+    for j in 0..=a.down {
+        for i in 0..=a.across {
+            let (edge_x, edge_y) = (i == 0u64 || i == a.across, j == 0u64 || j == a.down)
+            if edge_x && edge_y { continue }
+            let (gi, gj) = ((a.column + i) << a.level, (a.line + j) << a.level)
+            let far = rank(gi, gj)
+            let want = wide[j * row + i] * 2.0
+            if far < want { continue }
+            // One that stands among smaller ones stays nearer to its place.
+            let aside = std.num.min<f32>(far, std.num.max<f32>(want, (1u64 << a.level).to_f32())) / (1u64 << a.level).to_f32() * NET_ASIDE * NET_PARTS.to_f32()
+            let r = chance_at(gi, gj)
+            let dx = (((r & 0xFFFFu64).to_f32() / 32768.0 - 1.0) * aside).to_i64()
+            let dy = ((((r >> 16u64) & 0xFFFFu64).to_f32() / 32768.0 - 1.0) * aside).to_i64()
+            last = m.stand(i.to_i64() * NET_PARTS + (if edge_x { 0i64 } else { dx }), j.to_i64() * NET_PARTS + (if edge_y { 0i64 } else { dy }), last)
+        }
+    }
+    let out = life.Net { places: Vec.with_capacity<(f32, f32)>(m.x.len()), triangles: [] }
+    for k in 0..m.x.len() { out.places.push((a.x + m.x[k].to_f32() * a.apart / NET_PARTS.to_f32(), a.y + m.y[k].to_f32() * a.apart / NET_PARTS.to_f32())) }
+    out.triangles = m.corners
+    out
+}
+
+/// The net while it is made: its points, and for every triangle its corners and who lies beyond the side across from each of them.
+priv struct Making {
+    x: Vec<i64>, y: Vec<i64>
+    corners: Vec<[u64; 3]>
+    beside: Vec<[u64; 3]>
+    /// For one point: the triangles it breaks up, the sides round them with who lies beyond, and which new triangle begins at a point.
+    open: Vec<u64>
+    edges: Vec<(u64, u64, u64)>
+    starts: Vec<u64>
+}
+
+/// Twice the size of the triangle `a`, `b` and the place: above nought on the inner side of a triangle's edge.
+@inline priv fn Making.side(m: Making, a: u64, b: u64, x: i64, y: i64) -> i64 { (m.x[b] - m.x[a]) * (y - m.y[a]) - (m.y[b] - m.y[a]) * (x - m.x[a]) }
+
+/// Whether a place lies in the circle through the corners of triangle `t`.
+priv fn Making.within(m: Making, t: u64, x: i64, y: i64) -> bool {
+    let c = m.corners[t]
+    let (ax, ay) = (m.x[c[0u64]] - x, m.y[c[0u64]] - y)
+    let (bx, by) = (m.x[c[1u64]] - x, m.y[c[1u64]] - y)
+    let (cx, cy) = (m.x[c[2u64]] - x, m.y[c[2u64]] - y)
+    let (a, b, d) = (ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy)
+    ax * (by * d - b * cy) - ay * (bx * d - b * cx) + a * (bx * cy - by * cx) > 0i64
+}
+
+/// Puts a point into the net, looking for its triangle from `from` on, and says one of its own: all triangles in whose circle it lies are
+/// broken up, and it is joined to what stood round them (Bowyer and Watson).
+priv fn Making.stand(mut m: Making, x: i64, y: i64, from: u64) -> u64 {
+    let t = from
+    for _ in 0..4096u64 {
+        let c = m.corners[t]
+        let next = NO_ONE
+        for k in 0..3u64 {
+            if m.beside[t][k] != NO_ONE && m.side(c[(k + 1u64) % 3u64], c[(k + 2u64) % 3u64], x, y) < 0i64 { next = m.beside[t][k]; break }
+        }
+        if next == NO_ONE { break }
+        t = next
+    }
+    m.open.clear()
+    m.edges.clear()
+    m.open.push(t)
+    let at = 0u64
+    while at < m.open.len() {
+        let t = m.open[at]
+        at += 1u64
+        for k in 0..3u64 {
+            let n = m.beside[t][k]
+            if n != NO_ONE && m.open.contains(n) { continue }
+            if n != NO_ONE && m.within(n, x, y) { m.open.push(n); continue }
+            m.edges.push((m.corners[t][(k + 1u64) % 3u64], m.corners[t][(k + 2u64) % 3u64], n))
+        }
+    }
+    let p = m.x.len()
+    m.x.push(x)
+    m.y.push(y)
+    if m.starts.len() <= p { m.starts.push(NO_ONE) }
+    // The new triangles take the places of the old ones, and go on behind them. One flat on the net's own edge is none.
+    let made = 0u64
+    let first = NO_ONE
+    let used: Vec<u64> = []
+    for e in 0..m.edges.len() {
+        let (a, b, n) = m.edges[e]
+        if m.side(a, b, x, y) <= 0i64 { m.starts[a] = NO_ONE; continue }
+        let own = if made < m.open.len() { m.open[made] } else { m.corners.len() }
+        made += 1u64
+        if own == m.corners.len() { m.corners.push([a, b, p]); m.beside.push([NO_ONE, NO_ONE, n]) }
+        else { m.corners[own] = [a, b, p]; m.beside[own] = [NO_ONE, NO_ONE, n] }
+        if n != NO_ONE {
+            for k in 0..3u64 { if m.corners[n][k] != a && m.corners[n][k] != b { m.beside[n][k] = own } }
+        }
+        m.starts[a] = own
+        used.push(own)
+        first = own
+    }
+    for own in used {
+        let next = m.starts[m.corners[own][1u64]]
+        // Beyond the side from `b` to the point lies the one that begins at `b`.
+        if next != NO_ONE { m.beside[own][0u64] = next; m.beside[next][1u64] = own }
+    }
+    for own in used { m.starts[m.corners[own][0u64]] = NO_ONE }
+    first
+}

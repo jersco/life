@@ -179,6 +179,9 @@ fn light_of(stuff: u32, numbers: life.LandNumbers) -> bgpu.Vec3 {
     c.mul(c)
 }
 
+/// How many shingles' stuffs of leaves there are to one of theirs.
+const LEAVES: f32 = 2.6
+
 /// The same place in flat faces: each triangle looks one way, and what it is laid of are faces on it (`faced.blood`).
 fn in_faces(
     v: Varying,
@@ -202,7 +205,11 @@ fn in_faces(
         own = life.shader.crop_tone(bgpu.uy(v.what), v.uv, v.world, bgpu.uz(v.what).to_f32(), smooth, door)
         n = smooth
     } else if leaf {
+        // Leaves are dabs of paint laid over each other like shingles, cool and dark below, warm and light where they look up.
+        let f = life.shader.faced.face(5, v.uv * LEAVES, dx * LEAVES, dy * LEAVES, (bgpu.uz(v.what) & 15).to_i32())
+        let up = (n.z * 0.62 + 0.38).clamp(0.0, 1.0)
         own = life.shader.leaf_tone(bgpu.rgb(v.tint), bgpu.py(v.dark), 1.0).scale(0.42 + 0.66 * open)
+        own = own.scale(f.tone * (1.0 - f.joint * 0.7)).mul(bgpu.v3(0.52, 0.66, 0.78).mix(bgpu.v3(1.36, 1.24, 0.84), up))
     } else {
         if (bgpu.uy(v.what) & 10) == 2 { own = bgpu.rgb(v.own).scale(0.35 + 0.65 * (own.y * 1.5).clamp(0.0, 1.0)) }
         own = own.mul(bgpu.rgb(v.tint)).scale(1.12)

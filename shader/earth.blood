@@ -8,9 +8,9 @@ namespace life.shader.earth
 const MEADOW_ZOOM: f32 = 0.45
 /// and from this one its patches are all there: they come in little by little
 const MEADOW_FULL: f32 = 0.9
-/// 0..1 how much of grass's own colour stays: a quarter less than painted
-const MEADOW_SAT: f32 = 0.80
-const MEADOW_DIM: f32 = 0.86
+/// how much of grass's own colour stays: and more than painted
+const MEADOW_SAT: f32 = 1.12
+const MEADOW_DIM: f32 = 0.98
 /// How broad its patches are stands in draw/soil.blood (`field`).
 /// 0.25..0.45 patch value below which all is dark moss
 const MOSS_TO: f32 = 0.26
@@ -21,9 +21,9 @@ const STRAW_FROM: f32 = 0.50
 /// 0.56..0.85 patch value where all is dry straw
 const STRAW_TO: f32 = 0.82
 /// grass turned to dark moss, times the graded colour
-const MOSS_TINT: bgpu.Vec3 = bgpu.v3(0.62, 0.74, 0.74)
+const MOSS_TINT: bgpu.Vec3 = bgpu.v3(0.50, 0.68, 0.62)
 /// grass turned to dry straw, times the graded colour
-const STRAW_TINT: bgpu.Vec3 = bgpu.v3(1.42, 1.14, 0.96)
+const STRAW_TINT: bgpu.Vec3 = bgpu.v3(1.50, 1.24, 0.82)
 /// 0..0.2 how far a slope must face away from the sun before it turns mossy
 const SLOPE_FROM: f32 = 0.04
 /// 0.2..0.6 where a slope facing away is all mossy
@@ -180,6 +180,9 @@ const ROCK_MEAN: bgpu.Vec3 = bgpu.v3(0.105, 0.098, 0.100)
 
 /// 0.1..0.8 how white snow is
 const SNOW: f32 = 0.40
+/// Where light falls through the clouds: how much stronger the sun is there, and how much weaker beside it.
+const SHAFTS: f32 = 0.60
+const BESIDE: f32 = 0.16
 /// 0..1.2 land: broad light and dark patches
 const PATCHES: f32 = 0.44
 /// 0..1 land: how light deep hollows stay
@@ -328,7 +331,7 @@ fn wall(
     all / (bgpu.select_f32(1.0, w_, w_ >= 0.97) * bgpu.select_f32(1.0, 1.0 - w_, w_ <= 0.03))
 }
 
-/// Rock of the colour `own`: each range has its stone, blue slate, brown and warm sandstone, and it lies in beds that show in the
+/// Rock of the colour `own`: each range has its stone, blue slate, grey and warm ash, and it lies in beds that show in the
 /// walls. Moss and dry grass hold where it is not steep, up to where nothing does.
 fn stone_of(
     own: bgpu.Vec3,
@@ -342,7 +345,7 @@ fn stone_of(
     chance: bgpu.Tex2DArray,
     round: bgpu.Sampler,
 ) -> bgpu.Vec3 {
-    let stone = bgpu.v3(0.74, 0.86, 1.10).mix(bgpu.v3(1.42, 1.02, 0.70), bgpu.smoothstep(0.38, 0.66, wide.z))
+    let stone = bgpu.v3(0.76, 0.88, 1.12).mix(bgpu.v3(1.16, 1.00, 0.84), bgpu.smoothstep(0.38, 0.66, wide.z))
     let beds: f32 = 0.0
     if steep > 0.0 {
         let bend = high + grain(q * 0.016, chance, round) * 5.0
@@ -352,8 +355,8 @@ fn stone_of(
         if oct > 0.0 { beds += grain(bgpu.v2(bend * 3.1, 9.0), chance, round) * 0.4 * oct; beds_w += 0.4 * oct }
         beds = beds / beds_w - 0.5
     }
-    let grown = bgpu.smoothstep(0.70, 0.86, n.z + (bgpu.w(c) - 0.5) * 0.25) * bgpu.smoothstep(17.0, 9.0, high + wide.x * 8.0)
-    own.mul(stone).scale(1.0 + beds * 0.95 * steep).scale(bgpu.mix(1.0, 0.82, steep)).mix(bgpu.v3(0.105, 0.115, 0.045).scale(0.7 + bgpu.w(c) * 0.6), grown * 0.75)
+    let grown = bgpu.smoothstep(0.62, 0.82, n.z + (bgpu.w(c) - 0.5) * 0.25) * bgpu.smoothstep(17.0, 9.0, high + wide.x * 8.0)
+    own.mul(stone).scale(1.0 + beds * 0.16 * steep).scale(bgpu.mix(1.0, 0.82, steep)).mix(bgpu.v3(0.075, 0.115, 0.040).scale(0.7 + bgpu.w(c) * 0.6), grown * 0.88)
 }
 
 /// From near by the painting runs out of grain, so it is given some of its own: grit, and where it is green blades of grass,
@@ -381,6 +384,12 @@ fn tuft_field(q: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> 
     let clump = bgpu.smoothstep(TUFT_LO, TUFT_HI, broad * 0.72 + fine * 0.28)
     let bare = (1.0 - clump) * bgpu.smoothstep(0.40, 0.18, fine) * bgpu.smoothstep(0.62, 0.42, broad)
     bgpu.v4(broad, fine, clump, bare)
+}
+
+/// How strong the sun is at `p` of the land, beside what it is on the whole: it falls through the clouds in broad pools with ragged edges.
+fn shafts(p: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> f32 {
+    let open = grain(bgpu.mul_vec2(R2, p) * 0.0068, chance, round) + (grain(bgpu.mul_vec2(R3, p) * 0.031, chance, round) - 0.5) * 0.30
+    1.0 - BESIDE + (SHAFTS + BESIDE) * bgpu.smoothstep(0.50, 0.68, open)
 }
 
 /// The meadow: grass of the colour `own` turned toward a cool olive, in broad patches of straw and moss, mossier where a slope faces

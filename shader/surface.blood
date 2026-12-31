@@ -94,7 +94,7 @@ fn water(
     let out_w = (out + wander).clamp(0.0, 9.0)
     let deep = (bgpu.smoothstep(0.42, 0.95, bgpu.w(v.color)) * 0.55 + out_w * WATER_DEEP + (patch - 0.5) * 0.50 * out.min(1.0) + swell * swell_amp * 0.45 * out.min(1.5) + river * 0.30).clamp(0.0, 6.0)
     let through = bgpu.v3(-2.30, -0.92, -0.72).scale(deep).exp()
-    let body = bgpu.v3(0.020, 0.110, 0.105).mix(bgpu.v3(0.005, 0.021, 0.034), bgpu.smoothstep(0.6, 5.0, out_w))
+    let body = bgpu.v3(0.024, 0.135, 0.125).mix(bgpu.v3(0.007, 0.046, 0.060), bgpu.smoothstep(0.6, 5.0, out_w))
     body = body.mix(bgpu.v3(0.028, 0.041, 0.017), river * 0.85)
     // Sand under a fingertip of water is dark and wet, so the sand passes into the water without a line.
     let wetness = (1.0 - bgpu.smoothstep(0.0, WATER_WET_OUT, out_w)) * (1.0 - 0.30 * river)
@@ -103,7 +103,7 @@ fn water(
     let ripple = 1.0 + ((h - 0.5) * WATER_RIPPLE * close + swell * swell_amp * 0.55 * (1.0 - close)) * through.y + (bgpu.py(slope) * 0.95 - bgpu.px(slope) * 0.60) * 0.38 * close * through.y
     let c = bed_wet.mul(through).scale(ripple).add(body.mul(bgpu.v3s(1.0).sub(through))).mul(day)
     // The sky on it: more of it on the far side of each swell; in calm patches far out it lies steadier and glassier.
-    let face = (WATER_FACE + bgpu.py(slope) * 0.62 - bgpu.px(slope) * 0.36 + swell * swell_amp * 0.07 + (wind - 0.45) * 0.050).clamp(0.012, 0.60)
+    let face = (WATER_FACE + bgpu.py(slope) * 0.34 - bgpu.px(slope) * 0.20 + swell * swell_amp * 0.07 + (wind - 0.45) * 0.050).clamp(0.012, 0.60)
     c = c.add(bgpu.rgb(numbers.hour.sky).scale(1.15).add(bgpu.rgb(numbers.hour.haze).scale(bgpu.w(numbers.hour.haze)).scale(0.35)).scale(face))
     // The path of light: a sun behind the land, as painters set it, breaks on whatever wave leans toward it. Near by the
     // small waves break it up; far out only the swells are there, broken by the wind patches, and long under a low sun.
@@ -125,11 +125,11 @@ fn water(
     // channel and the shore's own wandering agree; rows of breakers only where the colour says waves break.
     let edge = bgpu.w(v.color)
     let torn = bgpu.w(long)
-    let lap_phase = t * 0.55 + bgpu.w(lies) * 11.0 + edge_f * 5.0
-    let lap = 0.555 + 0.045 * lap_phase.sin() + 0.018 * (t * 0.21 + edge_f * 23.0).sin()
+    let lap_phase = t * 0.55 + bgpu.w(lies) * 6.0 + edge_f * 2.0
+    let lap = 0.555 + 0.045 * lap_phase.sin() + 0.018 * (t * 0.21 + edge_f * 7.0).sin()
     let gaps = bgpu.smoothstep(0.30, 0.62, edge_f * 0.55 + torn * 0.55)
-    let fw = 0.045 + 0.045 * far_f
-    let foam = bgpu.smoothstep(fw, 0.0, (edge - lap).abs()) * gaps * bgpu.smoothstep(0.35, 0.68, torn + swell * 0.22 + spark * 0.18 * close) * WATER_FOAM
+    let fw = 0.075 + 0.045 * far_f
+    let foam = bgpu.smoothstep(fw, 0.0, (edge - lap).abs()) * gaps * bgpu.smoothstep(0.20, 0.85, torn + swell * 0.22) * WATER_FOAM
     foam += bgpu.smoothstep(fw * 0.8, 0.0, (edge - (lap + 0.16)).abs()) * gaps * 0.45 * WATER_FOAM
     let run = bgpu.fract(out * 0.55 + t * 0.085 + v.wide.y * 1.3 + edge_f * 0.7)
     foam += bgpu.y(v.color) * bgpu.smoothstep(0.0, 0.10, run) * bgpu.smoothstep(0.42, 0.10, run) * bgpu.smoothstep(0.40, 0.72, torn + bgpu.y(v.color) * 0.12 + spark * 0.15 * close) * bgpu.smoothstep(2.3, 0.4, out) * 0.95 * (0.35 + 0.65 * close)
@@ -144,7 +144,7 @@ const WATER_DEEP: f32 = 0.62
 /// 0..1 water: glitter under a high sun
 const WATER_GLINT: f32 = 0.09
 /// 0..1.5 water: foam on the shore
-const WATER_FOAM: f32 = 0.55
+const WATER_FOAM: f32 = 0.42
 /// 0..3 tiles water: how widely the depth's edge wanders from patch to patch, so one rim is never one width
 const WATER_WANDER: f32 = 1.6
 /// 0.4..0.95 water: how dark sand under a fingertip of water is made, wet, at the shore itself
@@ -154,7 +154,7 @@ const WATER_WET_OUT: f32 = 0.65
 /// 0.1..0.6 water: how much swell a calm patch far out keeps, of a windy patch's
 const WATER_CALM: f32 = 0.35
 /// 0.1..0.4 water: how much of its roughness near by is small waves
-const WATER_CHOP: f32 = 0.20
+const WATER_CHOP: f32 = 0.12
 /// 0..2 water: how much the waves lift and sink the bed that shows through them
 const WATER_RIPPLE: f32 = 1.05
 /// 0..1.5 water: the moon's path at night, on top of the glitter a low light makes

@@ -75,17 +75,7 @@ pub struct Paint {
     pub wets: Option<u32> = .None
     /// How it gleams when it is wet (`Sky.mood`), 0 to 1: paving does, grass does not.
     pub gleams: f32 = 0.0
-    /// Where the ground is painted in facets (`Mesh.facets`): its colour, going over into `plain_too` from place to place. `tint` is
-    /// multiplied into both.
-    pub plain: ui.Color = GREY
-    pub plain_too: ui.Color = GREY
 }
-priv const GREY: ui.Color = ui.Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }
-
-/// The grid of a `life.Ground`: where in the world its first corner lies and how long a tile is; and how much lighter or darker one
-/// facet may be than the next, 0 to 1.
-@derive(Copy)
-pub struct Facets { pub x: f32, pub y: f32, pub wide: f32, pub uneven: f32 = 0.10 }
 
 /// Ground whose layers are painted at once, each pixel lit a single time however many layers there are: for all that lies still
 /// under a sky. Paint 0 covers it all; `covers` has eight numbers for each point, how far paints 1 to 8 cover there, 0 to 1, a
@@ -107,9 +97,6 @@ pub struct Mesh {
     pub textures: life.Textures = life.Textures {}
     /// At most 16.
     pub paints: Vec<life.Paint> = []
-    /// Its still ground (`life.Mixed`) in flat triangles of one colour each, `Paint.plain`, instead of its textures, and its water as well:
-    /// `Ground.facets`. It has no patches of other paints then.
-    pub facets: Option<life.Facets> = .None
     /// By their numbers.
     pieces: Vec<life.Piece> = []
 }
@@ -177,8 +164,8 @@ pub fn mesh<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, surface: life.Mesh, c
     .Some(life.MeshView { x: view.x, y: view.y, wide: view.wide, high: view.high, scale: view.zoom })
 }
 
-/// Whether it is painted as ground is: with pictures, or in facets, which need none.
-fn textured(m: life.Mesh) -> bool { m.textures.source.len() > 0u64 || m.facets is .Some(_) }
+/// Whether it is painted with pictures, as ground is.
+fn textured(m: life.Mesh) -> bool { m.textures.source.len() > 0u64 }
 
 /// The pieces of `surface` as a door draws them, where what is seen now is `coarse`, without those numbered from 1 to
 /// under `from`: what of them is `solid`, from the nearest to the farthest, so that what stands before them hides them; or
@@ -186,9 +173,7 @@ fn textured(m: life.Mesh) -> bool { m.textures.source.len() > 0u64 || m.facets i
 fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mesh, light: life.Sky, lamps: life.Lamps, from: u32, coarse: u32, solid: bool, cast: life.Cast) {
     let textured = life.textured(surface)
     let numbers = life.numbers_of(surface, light, textured, lamps, coarse, cast)
-    // Beside ground in facets the patches are its water.
-    let facets = surface.facets is .Some(_) && textured && light.is_there()
-    let shader = if facets { life.facets_water_shader() } else { life.surface_shader() }
+    let shader = life.surface_shader()
     let across = std.num.max<u32>(surface.textures.across, 1u32)
     let down = std.num.max<u32>(surface.textures.down, 1u32)
     // The paints that hide what is under them now: they may have changed since a piece was put.
@@ -200,13 +185,10 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
         if surface.pieces[i].id > 0u32 && surface.pieces[i].id < from { continue }
         if solid && textured && light.is_there() && ui.Kept.len(surface.pieces[i].all) > 0u64 {
             let side = surface.textures.side
-            let flat = surface.facets is .Some(_)
-            let textures: Vec<ui.Texture> = if flat { [] } else { [ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down }] }
-            textures.push(life.soil())
             draws.push(ui.Draw {
-                shader: if flat { life.facets_shader() } else { life.mixed_shader() }
+                shader: life.mixed_shader()
                 records: ui.View.held(v, surface.pieces[i].all_place), vertices: ui.View.held(v, surface.pieces[i].all_points), indices: ui.View.held(v, surface.pieces[i].all)
-                textures
+                textures: [ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down }, life.soil()]
                 numbers: numbers.clone(), blend: false
             })
         }
@@ -217,7 +199,7 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
             if run != solid && (solid || still) { continue }
             if ui.Kept.len(if run { surface.pieces[i].solid } else { surface.pieces[i].rest }) == 0u64 { continue }
             let textures: Vec<ui.Texture> = []
-            if textured && !facets {
+            if textured {
                 let side = surface.textures.side
                 textures.push(ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down })
                 if light.is_there() { textures.push(life.soil()) }
@@ -236,12 +218,6 @@ fn ground_ahead(surface: life.Mesh, show: life.Show) -> Vec<ui.Draw> {
     if !life.textured(surface) || !show.light.is_there() { return [] }
     let numbers = life.numbers_of(surface, show.light, true, show.lamps, show.coarse, life.no_cast())
     let out: Vec<ui.Draw> = []
-    let flat = surface.facets is .Some(_)
-    if flat {
-        out.push(life.unseen(life.facets_shader(), [life.soil()], numbers, false, false, false, 1u64))
-        out.push(life.unseen(life.facets_water_shader(), [], numbers, true, false, false, 1u64))
-        return out
-    }
     for (shader, blend) in [(life.mixed_shader(), false), (life.surface_shader(), false), (life.surface_shader(), true)] {
         let (side, across, down) = (surface.textures.side, std.num.max<u32>(surface.textures.across, 1u32), std.num.max<u32>(surface.textures.down, 1u32))
         out.push(life.unseen(shader, [ui.Texture { source: surface.textures.source.clone(), wide: side * across, high: side * down, across, down }, life.soil()], numbers, blend, false, false, 1u64))
@@ -279,12 +255,6 @@ priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.La
     let out = life.GroundNumbers {
         hour: light.hour(), art: life.four(if textured { 1.0f32 } else { 0.0f32 }, coarse.to_f32(), lamps.night, lamps.many())
         looks: [life.Look { tint: none, how: none, more: none }; 16], mixes: [none; 16], lit: lamps.lit(), cast
-        facets: if m.facets is .Some(f) { life.four(f.x, f.y, f.wide, f.uneven) } else { none }
-        plains: [life.Plain { one: none, two: none }; 9]
-    }
-    for i in 0..std.num.min<u64>(m.paints.len(), 9u64) {
-        let (a, b) = (m.paints[i].plain, m.paints[i].plain_too)
-        out.plains[i] = life.Plain { one: life.four(a.r, a.g, a.b, 1.0), two: life.four(b.r, b.g, b.b, 1.0) }
     }
     for i in 0..PAINTS {
         let p = if i < m.paints.len() { m.paints[i] } else { life.Paint {} }

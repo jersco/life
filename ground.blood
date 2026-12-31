@@ -27,6 +27,9 @@ pub struct Area {
     /// What was given to `Ground.put` with it.
     pub made: u64 = 0
     number: u32 = 0
+    /// Which of the land's squares of this level its first one is.
+    column: u64 = 0
+    line: u64 = 0
 }
 
 /// How many points it has: the corners of its squares, row by row.
@@ -142,13 +145,6 @@ priv fn span(level: u64) -> u64 { 16u64 << level }
 /// what stands higher paints over what is behind it.
 priv fn numbered(level: u64, across: u64, down: u64) -> u32 { (((7u64 - level) << 21u64) + ((across + down) << 10u64) + across).to_u32() }
 
-/// Has its still ground painted in flat triangles, each of one colour (`Paint.plain`): low poly. `uneven` is how much lighter or darker
-/// one may be than the next.
-pub fn Ground.facets(mut g: life.Ground, uneven: f32 = 0.10) {
-    let low = 0.0 - g.margin.to_f32() - 0.5
-    g.mesh.facets = .Some(life.Facets { x: 0.0 - g.tiles.left, y: low * g.tiles.wide / 2.0 - g.tiles.top, wide: g.tiles.wide, uneven })
-}
-
 /// How coarse pieces may be where a point of the world takes `scale` points of the screen: a square keeps some 6
 /// to 12 of them.
 priv fn level_for(scale: f32) -> u64 {
@@ -182,7 +178,7 @@ priv fn Ground.area(g: life.Ground, level: u64, across: u64, down: u64, number: 
     let (x, y) = (low + across.to_f32() * side, low + down.to_f32() * side)
     let (to_x, to_y) = (std.num.min<f32>(x + side, end), std.num.min<f32>(y + side, end))
     let apart = 0.5 * (1u64 << level).to_f32()
-    life.Area { x, y, to_x, to_y, apart, level, number
+    life.Area { x, y, to_x, to_y, apart, level, number, column: across * CELLS, line: down * CELLS
         across: std.num.min<u64>(std.f32.ceil((to_x - x) / apart).to_u64(), CELLS), down: std.num.min<u64>(std.f32.ceil((to_y - y) / apart).to_u64(), CELLS) }
 }
 

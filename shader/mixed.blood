@@ -93,8 +93,9 @@ pub fn fs(
     @bgpu.group(0) @bgpu.binding(11) cast: bgpu.DepthTex2D,
     @bgpu.group(0) @bgpu.binding(12) nearest: bgpu.DepthSampler,
 ) -> simd<f32, 4> {
-    let dx = bgpu.dpdx(v.uv)
-    let dy = bgpu.dpdy(v.uv)
+    let uv = v.uv
+    let dx = bgpu.dpdx(uv)
+    let dy = bgpu.dpdy(uv)
     let wx = bgpu.dpdx(v.world)
     let wy = bgpu.dpdy(v.world)
     let hx = bgpu.dpdx_f32(v.high)
@@ -115,7 +116,7 @@ pub fn fs(
     let lies = life.shader.earth.soil(q, qx, qy, v.wide.xy() * 40.0, chance, round)
     // The lowest layer, and how high its blades stand here: they reach into what lies over it.
     let floor_ = (bgpu.x(numbers.looks[0].how) + 0.5).to_u32()
-    let base = bgpu.sample_level_layer(art, round, v.uv * bgpu.x(numbers.mixes[0]), floor_.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0])))
+    let base = bgpu.sample_level_layer(art, round, uv * bgpu.x(numbers.mixes[0]), floor_.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0])))
     let h = bgpu.rgb(base).sub(v.mean).dot(bgpu.v3(0.30, 0.55, 0.15))
     let hx_ = bgpu.dpdx_f32(h)
     let hy_ = bgpu.dpdy_f32(h)
@@ -175,7 +176,7 @@ pub fn fs(
         let layer = (bgpu.x(look.how) + 0.5).to_u32()
         let copies = bgpu.x(numbers.mixes[i.to_u64()])
         let rock = kind_ == 2.0
-        let c = life.shader.earth.painted(v.uv * copies, dx * copies, dy * copies, layer, vary, art, round, door)
+        let c = life.shader.earth.painted(uv * copies, dx * copies, dy * copies, layer, vary, art, round, door)
         if rock && steep > 0.0 { c = bgpu.mix4(c, life.shader.earth.wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary, art, round, door), steep) }
         let lum: f32 = 0.0
         if rock {
@@ -206,8 +207,9 @@ pub fn fs(
             let g = life.shader.crag.along(v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), n)
             let runs = bgpu.v2(life.shader.earth.grain(bgpu.v2(g * 0.045, v.high * 0.006 + 4.0), chance, round), life.shader.earth.grain(bgpu.v2(g * 0.016 + 7.0, v.high * 0.022), chance, round))
             let k = life.shader.crag.crag(n, v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high, (hx * hx + hy * hy).sqrt(), steep, px, bent, runs)
-            face_ = k.n
-            one = life.shader.earth.stone_of(one, c, q, high, k.n, steep, v.wide, oct, chance, round).scale(k.shade)
+            // The faces are the mesh's; the beds only roughen them.
+            face_ = n.mix(k.n, 0.30).normalize()
+            one = life.shader.earth.stone_of(one, c, q, high, n, steep, v.wide, oct, chance, round).scale(bgpu.mix(1.0, k.shade, 0.22))
         }
         // Darker where it is wet.
         let water_ = (bgpu.y(numbers.mixes[i.to_u64()]) + 0.5).to_u32()
@@ -250,7 +252,7 @@ pub fn fs(
     }
     if left >= 0.01 {
         let look = numbers.looks[0]
-        let c = life.shader.earth.varied(v.uv * bgpu.x(numbers.mixes[0]), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0]), floor_, bgpu.w(look.more) - (bgpu.w(look.more) * 0.5).floor() * 2.0, base, art, round, door)
+        let c = life.shader.earth.varied(uv * bgpu.x(numbers.mixes[0]), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0]), floor_, bgpu.w(look.more) - (bgpu.w(look.more) * 0.5).floor() * 2.0, base, art, round, door)
         let one = life.shader.as_light(bgpu.rgb(c).mul(bgpu.rgb(look.tint)))
         if (bgpu.w(look.more) * 0.5).floor() == 3.0 {
             // Moss and straw patches end by single tufts, not by a gradient: their field is pushed to and fro
@@ -321,7 +323,7 @@ pub fn fs(
     let stands = bgpu.mix(0.40, 0.10, stony) * low
     let face = ((n.dot(life.shader.to_sun(numbers.hour)) + stands) / (1.0 + stands * 0.4) + bump * (1.0 - snow)).clamp(0.0, 1.0)
     // Broken ground is lit a little even where it leans away.
-    let bright = bgpu.rgb(numbers.hour.sun).scale(sun_).scale(face * 0.94 + 0.06)
+    let bright = bgpu.rgb(numbers.hour.sun).scale(sun_).scale(face * 0.94 + 0.06).scale(life.shader.earth.shafts(stands_at * bgpu.v2(1.0, 2.0), chance, round))
     let round_ = bgpu.rgb(numbers.hour.sky).scale(0.42 + 0.58 * n.z).scale(life.shader.earth.HOLLOWS + (1.0 - life.shader.earth.HOLLOWS) * open).add(bgpu.rgb(numbers.hour.ground).scale(0.30 + 0.70 * (1.0 - n.z)).scale(0.4 + 0.6 * open))
     let light = own.mul(bright.add(round_).add(life.shader.earth.lamp_on_snow(v.lamp, snow)))
     if bgpu.x(numbers.hour.mood) > 0.0 {
@@ -333,7 +335,7 @@ pub fn fs(
         // Relief follows the tufts too: stronger in them, weaker in short grass, and smooth in a trodden path.
         if top_kind == 3.0 { deep = deep * bgpu.mix(life.shader.earth.SHORT_RELIEF, life.shader.earth.TUFT_RELIEF, tuft_clump) }
         if top_kind == 4.0 { deep = deep * bgpu.mix(1.0, life.shader.earth.PATH_RELIEF, worn_mid) }
-        let m = life.shader.earth.relief(n, v.uv * copies, dx * copies, dy * copies, (bgpu.x(numbers.looks[which.to_u64()].how) + 0.5).to_u32(), qx, qy, deep, art, round, door)
+        let m = life.shader.earth.relief(n, uv * copies, dx * copies, dy * copies, (bgpu.x(numbers.looks[which.to_u64()].how) + 0.5).to_u32(), qx, qy, deep, art, round, door)
         let soaked = wet * bgpu.y(numbers.hour.mood) * (1.0 - snow)
         let pool = soaked * bgpu.smoothstep(0.54, 0.66, bgpu.x(lies) + v.wide.y * 0.35) * bgpu.smoothstep(0.9, 0.98, n.z)
         let flat_ = v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29)

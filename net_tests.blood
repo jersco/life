@@ -1,0 +1,41 @@
+namespace life
+
+priv fn a_piece(across: u64, down: u64, level: u64 = 0u64) -> life.Area {
+    let side = 16.0 * (1u64 << level).to_f32()
+    let (x, y) = (across.to_f32() * side - 4.5, down.to_f32() * side - 4.5)
+    life.Area { x, y, to_x: x + side, to_y: y + side, across: 32u64, down: 32u64, apart: side / 32.0, level, column: across * 32u64, line: down * 32u64 }
+}
+
+/// Large triangles, but small ones about a line across the land.
+priv fn asked(a: life.Area) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..a.points() { let (x, y) = a.place(i); out.push(std.num.clamp<f32>((x * 0.6 - y + 9.0).abs() * 0.7, 0.5, 4.0)) }
+    out
+}
+
+test "a net covers its piece once, and no corner lies in another triangle's circle" {
+    let a = a_piece(1u64, 0u64)
+    let net = a.net(asked(a))
+    let area = 0.0f32
+    for t in net.triangles {
+        let (p, q, r) = (net.places[t[0u64]], net.places[t[1u64]], net.places[t[2u64]])
+        let twice = (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+        assert twice > 0.0
+        area += twice / 2.0
+    }
+    assert (area - 256.0).abs() < 0.05
+    // Euler: what a net of so many points must have.
+    let rim = 0u64
+    for p in net.places { if p.0 == a.x || p.0 == a.to_x || p.1 == a.y || p.1 == a.to_y { rim += 1u64 } }
+    assert net.triangles.len() == 2u64 * net.places.len() - 2u64 - rim
+    assert net.places.len() > 20u64 && net.places.len() < 800u64
+}
+
+test "pieces side by side share the points on their edge" {
+    let (a, b) = (a_piece(0u64, 1u64), a_piece(1u64, 1u64))
+    let (one, two): (Vec<f32>, Vec<f32>) = ([], [])
+    for p in a.net(asked(a)).places { if p.0 == a.to_x { one.push(p.1) } }
+    for p in b.net(asked(b)).places { if p.0 == b.x { two.push(p.1) } }
+    assert one.len() > 4u64 && one.len() == two.len()
+    for y in one { assert two.any({ o => o == y }) }
+}

@@ -198,8 +198,9 @@ if seen.view is .Some(view) && g.lacks(view) { v.answer(.Viewed(view)) }
 .Viewed(view) => for a in g.wants(view) { g.put(a, piece(a)) }
 ```
 
-`g.facets()` paints that ground low poly: every triangle of one colour, between a paint's `plain` and `plain_too`, with water whose
-triangles rise and sink. It needs no picture, and is the quickest ground there is.
+`a.net(wide)` lays an uneven net of triangles over an area: `wide` says for every point of the finest grid how many tiles wide
+the triangles may be there, so a meadow has few large ones and a cliff many small ones. Areas side by side share the points of
+their borders. `life.Mixed` takes such a net as it is.
 
 - **`life.Tiles`** says where the tiles lie in the world. A tile is a diamond, 48 points wide and 24 high if you say nothing.
 - **Heights** are in steps. Water lies at 1, open land at about 2, hills go to 6 or so. How high rock stands is found: the
