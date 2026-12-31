@@ -178,6 +178,9 @@ fn waves(q: simd<f32, 2>, qx: simd<f32, 2>, qy: simd<f32, 2>, chance: bgpu.Tex2D
 /// what stone is like where its painting is not looked at closely, as light
 const ROCK_MEAN: bgpu.Vec3 = bgpu.v3(0.105, 0.098, 0.100)
 
+/// What a steep face of rock is tinted with: warm and pale, as stone the sun has bleached.
+const CLIFF: bgpu.Vec3 = bgpu.v3(1.0, 0.89, 0.74)
+
 /// 0.1..0.8 how white snow is
 const SNOW: f32 = 0.40
 /// Where light falls through the clouds: how much stronger the sun is there, and how much weaker beside it.
@@ -355,8 +358,9 @@ fn stone_of(
         if oct > 0.0 { beds += grain(bgpu.v2(bend * 3.1, 9.0), chance, round) * 0.4 * oct; beds_w += 0.4 * oct }
         beds = beds / beds_w - 0.5
     }
-    let grown = bgpu.smoothstep(0.62, 0.82, n.z + (bgpu.w(c) - 0.5) * 0.25) * bgpu.smoothstep(17.0, 9.0, high + wide.x * 8.0)
-    own.mul(stone).scale(1.0 + beds * 0.16 * steep).scale(bgpu.mix(1.0, 0.82, steep)).mix(bgpu.v3(0.075, 0.115, 0.040).scale(0.7 + bgpu.w(c) * 0.6), grown * 0.88)
+    // Nothing grows on a face.
+    let grown = bgpu.smoothstep(0.62, 0.82, n.z + (bgpu.w(c) - 0.5) * 0.25) * bgpu.smoothstep(17.0, 9.0, high + wide.x * 8.0) * bgpu.smoothstep(0.2, 0.0, steep)
+    own.mul(stone).scale(1.0 + beds * 0.16 * steep).mul(bgpu.v3s(1.0).mix(CLIFF, bgpu.smoothstep(0.0, 0.12, steep))).mix(bgpu.v3(0.075, 0.115, 0.040).scale(0.7 + bgpu.w(c) * 0.6), grown * 0.88)
 }
 
 /// From near by the painting runs out of grain, so it is given some of its own: grit, and where it is green blades of grass,
