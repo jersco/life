@@ -22,6 +22,15 @@ pub struct Sky {
     /// lit and houses throw shadows, and the picture runs from teal darks to orange lights. How wet the ground is, 0 to 1;
     /// how much fog lies on it, 0 to 1; and 1 for lamps that are worked out in every pixel, 0 for a weaker machine.
     pub mood: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    /// From where over the land the sun or the moon comes: x and y along the tiles, 1 long together (`life.sun_from`). The last is 1 where the
+    /// shade that was worked out beforehand, for a sun on the left and on this side, is believed.
+    pub from: [f32; 4] = [-0.28, 0.96, 0.0, 1.0]
+}
+
+/// `Sky.from` for a sun that stands `round` degrees from this side of the land: 0 before whoever looks, 90 on the left, -90 on the right.
+pub fn sun_from(round: f32) -> [f32; 4] {
+    let (x, y) = (0.0 - std.f32.sin(round * 0.017453293), std.f32.cos(round * 0.017453293))
+    [(x + y) * 0.70710678, (y - x) * 0.70710678, 0.0, 1.0]
 }
 
 /// Whether there is a sky. Without one everything is shown as it was painted.
@@ -30,7 +39,8 @@ fn Sky.is_there(s: life.Sky) -> bool { s.how[3u64] > 0.5 }
 /// As every shader takes it, first of all.
 fn Sky.hour(s: life.Sky) -> life.Hour {
     life.Hour { sun: std.simd.f32x4.from_array(s.sun), sky: std.simd.f32x4.from_array(s.sky), ground: std.simd.f32x4.from_array(s.ground)
-        haze: std.simd.f32x4.from_array(s.haze), how: std.simd.f32x4.from_array(s.how), mood: std.simd.f32x4.from_array(s.mood) }
+        haze: std.simd.f32x4.from_array(s.haze), how: std.simd.f32x4.from_array(s.how), mood: std.simd.f32x4.from_array(s.mood)
+        from: std.simd.f32x4.from_array(s.from) }
 }
 
 /// The light a share `t` of the way from `s` to `to`.
@@ -43,8 +53,39 @@ pub fn Sky.toward(s: life.Sky, to: life.Sky, t: f32) -> life.Sky {
         out.haze[k] += (to.haze[k] - s.haze[k]) * t
         out.how[k] += (to.how[k] - s.how[k]) * t
         out.mood[k] += (to.mood[k] - s.mood[k]) * t
+        out.from[k] += (to.from[k] - s.from[k]) * t
     }
     out
+}
+
+/// Has the shadows go on within a second as the sun does, from how their picture lies now, `cast`, to how it lies `then`: in every draw that has
+/// those numbers, those that paint the picture and those that read it alike, or it would not fit. Before `goes_on`, which adds the light.
+fn casts_on(mut draws: Vec<ui.Draw>, cast: life.Cast, then: life.Cast) {
+    let (was, by) = (life.told(cast), life.told(then))
+    let n = was.len()
+    for i in 0..n { by[i] -= was[i] }
+    // Where they are in the numbers of a draw goes by how many it has.
+    let found: Vec<(u64, u64)> = []
+    for d in mut draws {
+        let long = d.numbers.len()
+        if long < n { continue }
+        let at = long
+        for one in found { if one.0 == long { at = one.1 } }
+        if at == long || !same_at(d.numbers, was, at) {
+            at = long
+            for k in 0..long - n + 1u64 { if same_at(d.numbers, was, k) { at = k; break } }
+            if at == long { continue }
+            found.push((long, at))
+        }
+        d.drift = Vec.filled<f32>(at + n, 0.0)
+        for i in 0..n { d.drift[at + i] = by[i] }
+    }
+}
+
+priv fn same_at(all: Vec<f32>, part: Vec<f32>, at: u64) -> bool {
+    if at + part.len() > all.len() { return false }
+    for i in 0..part.len() { if all[at + i] != part[i] { return false } }
+    true
 }
 
 /// Has every draw that is lit by `light` go on to `next` within a second (`ui.Draw.drift`).
@@ -55,11 +96,34 @@ fn goes_on(mut draws: Vec<ui.Draw>, light: life.Sky, next: life.Sky) {
     if for x in by { if x != 0.0 { break false } } else { true } { return }
     for d in mut draws {
         if d.numbers.len() < n { continue }
-        if for i in 0..n { if d.numbers[i] != now[i] { break false } } else { true } { d.drift = by.clone() }
+        if for i in 0..n { if d.numbers[i] != now[i] { break false } } else { true } {
+            if d.drift.len() < n { d.drift = by.clone() } else { for i in 0..n { d.drift[i] += by[i] } }
+        }
     }
 }
 
-/// The same light for figures: they are lit from the left and from this side.
+priv fn cast_at(round: f32) -> life.Cast { life.Cast.of((900.0f32, 700.0f32), 400.0, 300.0, 30.0, 100.0, 0.5, life.sun_from(round), 2048u32, 0.9, 34.0) }
+
+/// Where across the picture a place is that is `lift` points up.
+priv fn seen(c: life.Cast, lift: f32) -> f32 { let a = c.across.to_array(); a[0u64] * 900.0 + a[1u64] * 700.0 + a[2u64] * lift + a[3u64] }
+
+test "shadows go on with the sun in who throws them and in who shows them alike" {
+    let (now, then) = (cast_at(10.0), cast_at(10.25))
+    let numbers = life.LandNumbers { cast: now, ..life.land_numbers(life.Sheet { source: "", wide: 1u32, high: 1u32, px: 1.0 }, life.Sky {}, life.Lamps {}, [], 1.0) }
+    let draws: Vec<ui.Draw> = [ui.Draw { shader: life.shapes_cast_shader(), numbers: now.told(34.0, 1.0) }, ui.Draw { shader: life.shapes_shader(), numbers: life.told(numbers) }, ui.Draw { shader: life.shapes_shader(), numbers: [1.0f32, 2.0] }]
+    life.casts_on(mut draws, now, then)
+    let by = life.told(then)
+    assert draws[0u64].drift.len() == by.len() && draws[2u64].drift.len() == 0u64
+    let from = draws[1u64].drift.len() - by.len()
+    for i in 0..by.len() {
+        assert std.f32.abs(draws[0u64].numbers[i] + draws[0u64].drift[i] - by[i]) < 0.00001
+        assert std.f32.abs(draws[1u64].numbers[from + i] + draws[1u64].drift[from + i] - by[i]) < 0.00001
+    }
+    // The ground as high as its middle stays where it is in the picture, whatever the sun does: its edges do not crawl.
+    assert std.f32.abs(seen(now, 96.0) - seen(then, 96.0)) < 0.00001 && std.f32.abs(seen(now, 300.0) - seen(then, 300.0)) > 0.00001
+}
+
+/// The same light for figures: they are lit from where the sun stands.
 pub fn Sky.shine(s: life.Sky) -> life.Shine {
     let night = s.sky[3u64]
     let t = std.num.max<f32>(s.sun[3u64], 0.25)
@@ -68,6 +132,6 @@ pub fn Sky.shine(s: life.Sky) -> life.Shine {
     life.Shine {
         light: [1.9 * s.sky[0u64] + 0.20 * night, 1.9 * s.sky[1u64] + 0.24 * night, 1.9 * s.sky[2u64] + 0.28 * night, night]
         key: [1.75 * s.sun[0u64] + 0.20 * night, 1.75 * s.sun[1u64] + 0.52 * night, 1.75 * s.sun[2u64] + 0.70 * night, 0.9 + 0.25 * night]
-        toward: [-0.707 / long, t / long, (0.60 - 0.95 * night) / long, 0.0]
+        toward: [(s.from[0u64] - s.from[1u64]) * 0.57 / long, t / long, ((s.from[0u64] + s.from[1u64]) * 0.88 - 0.95 * night) / long, 0.0]
     }
 }

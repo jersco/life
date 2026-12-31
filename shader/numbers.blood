@@ -5,7 +5,7 @@ namespace life
 
 /// The light of an hour as shaders have it: `life.Sky` says what each is.
 @repr(C, nopad) @derive(life.Told, Copy)
-struct Hour { sun: simd<f32, 4>, sky: simd<f32, 4>, ground: simd<f32, 4>, haze: simd<f32, 4>, how: simd<f32, 4>, mood: simd<f32, 4> }
+struct Hour { sun: simd<f32, 4>, sky: simd<f32, 4>, ground: simd<f32, 4>, haze: simd<f32, 4>, how: simd<f32, 4>, mood: simd<f32, 4>, from: simd<f32, 4> }
 
 /// How the picture of what stands in the sun's way lies on the land (shader/cast.blood): `life.Show.casts`.
 @repr(C, nopad) @derive(life.Told, Copy)

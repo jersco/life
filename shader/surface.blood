@@ -462,7 +462,7 @@ pub fn fs(
         own = life.shader.earth.stone_of(own, c, q, high, n, steep, v.wide, oct, chance, round)
         // The painting has its own hollows: they catch the light too.
         let lum = bgpu.rgb(c).dot(bgpu.v3s(0.33))
-        let from_ = life.shader.sun_side(door)
+        let from_ = life.shader.sun_side(numbers.hour, door)
         bump = ((-bgpu.dpdx_f32(lum) * bgpu.px(from_) - bgpu.dpdy_f32(lum) * bgpu.py(from_)) * 5.6).clamp(-0.5, 0.5)
     }
     // From near by the painting runs out of grain, so it is given some of its own: fine, and lit as if it were a relief.

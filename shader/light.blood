@@ -20,13 +20,17 @@ pub const MOOD_BLUE: bgpu.Vec3 = bgpu.v3(0.66, 1.02, 1.12)
 pub const MOOD_CURVE: f32 = 0.42
 /// 0..3 how much more is seen of what no lamp reaches, so that it can be read on a small screen
 pub const MOOD_LIFT: f32 = 0.9
-/// Toward the sun. x and y run along the tiles, both toward whoever looks; z is up. It comes from the left and from this side.
-pub fn to_sun(hour: life.Hour) -> bgpu.Vec3 { bgpu.v3(-0.28, 0.96, bgpu.w(hour.sun).max(0.02)).normalize() }
+/// Toward the sun. x and y run along the tiles, both toward whoever looks; z is up. Over the day it goes round (`life.Sky.from`).
+pub fn to_sun(hour: life.Hour) -> bgpu.Vec3 { bgpu.v3p(bgpu.xy(hour.from), bgpu.w(hour.sun).max(0.02)).normalize() }
 
-/// How much of the sun is over the horizon that a place has: `dark` is how high it must stand, over 2.5.
+/// Where over the land the shadow of a point goes for a point that it is up, when the sun stands as high as it is far, in points of a picture.
+pub fn falls(hour: life.Hour) -> simd<f32, 2> { bgpu.v2((bgpu.y(hour.from) - bgpu.x(hour.from)) * 0.5, (bgpu.x(hour.from) + bgpu.y(hour.from)) * -0.25) }
+
+/// How much of the sun is over the horizon that a place has: `dark` is how high it must stand, over 2.5, as was
+/// worked out for a sun on the left and on this side. Where the sun's picture says who stands in the light, that is not asked (`hour.from`).
 pub fn over_ridge(dark: f32, hour: life.Hour) -> f32 {
     let soft = 0.05 + 0.10 * bgpu.w(hour.sun).min(1.0)
-    bgpu.smoothstep(-soft, soft * 0.6, bgpu.w(hour.sun) - dark * 2.5)
+    bgpu.mix(1.0, bgpu.smoothstep(-soft, soft * 0.6, bgpu.w(hour.sun) - dark * 2.5), bgpu.w(hour.from))
 }
 
 /// A bleak land (`life.Sky.bleak`): moss and sea turn to ash and lead and shadows sink, while blood, fire and candlelight keep
@@ -93,7 +97,7 @@ pub fn beside(at: simd<f32, 2>, far: f32, door: bgpu.Door) -> bool {
 pub fn nowhere() -> simd<f32, 4> { bgpu.v4(2.0, 2.0, 2.0, 1.0) }
 
 /// From where on the screen the sun comes: x to the right, y toward the eye.
-pub fn sun_side(door: bgpu.Door) -> simd<f32, 2> { seen_way(bgpu.v2(-0.877, 0.481), door) }
+pub fn sun_side(hour: life.Hour, door: bgpu.Door) -> simd<f32, 2> { seen_way(bgpu.v2(bgpu.x(hour.from) - bgpu.y(hour.from), bgpu.x(hour.from) + bgpu.y(hour.from)) * 0.70710678, door) }
 
 /// How many points of ground, away from the eye, a door with `depth` tells apart: all that shows, and what is hidden by it.
 pub fn how_far(door: bgpu.Door) -> f32 { bgpu.w(door.box_rect) / door.zoom.max(0.0001) * 1.3 + 1800.0 }

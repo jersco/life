@@ -81,7 +81,7 @@ pub fn vs(
             nearer = 6.0
         } else if kind == 4 {
             // Along the sun's own ray: aside by as much as it stands low, and up by as much as it stands high, and more: a ray that lies flat is lost on the ground.
-            let from = life.shader.sun_side(door)
+            let from = life.shader.sun_side(numbers.hour, door)
             let steep = (bgpu.w(numbers.hour.sun) * 1.9).clamp(0.7, 2.0)
             let ray_ = bgpu.v2(bgpu.px(from), bgpu.py(from) * 0.5 - steep)
             let ray = ray_ / bgpu.len2(ray_).max(0.01)

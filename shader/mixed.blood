@@ -139,7 +139,7 @@ pub fn fs(
         tuft_f2 = bgpu.y(tuft_near)
         tuft_clump = bgpu.z(tuft_near)
         tuft_bare = bgpu.w(tuft_near)
-        let tuft_from = life.shader.sun_side(door)
+        let tuft_from = life.shader.sun_side(numbers.hour, door)
         tuft_sun = (-bgpu.dpdx_f32(tuft_f1) * bgpu.px(tuft_from) - bgpu.dpdy_f32(tuft_f1) * bgpu.py(tuft_from)) * px * life.shader.earth.TUFT_HEIGHT
         tuft_sun = tuft_sun.clamp(-0.85, 0.85)
     }
@@ -188,7 +188,7 @@ pub fn fs(
         if rock {
             // The painting has its own hollows: they catch the light too.
             lum = bgpu.rgb(c).dot(bgpu.v3s(0.33))
-            let from_ = life.shader.sun_side(door)
+            let from_ = life.shader.sun_side(numbers.hour, door)
             lum = ((-bgpu.dpdx_f32(lum) * bgpu.px(from_) - bgpu.dpdy_f32(lum) * bgpu.py(from_)) * 1.6).clamp(-0.5, 0.5)
         }
         // An edge where the coverage passes a half, pushed to and fro by the texture's alpha, the blades of what is under it, and

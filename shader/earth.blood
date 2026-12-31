@@ -431,7 +431,7 @@ fn meadow_tint(own: bgpu.Vec3, h: f32, hx: f32, hy: f32, n: bgpu.Vec3, field: f3
     // Blades near by: the texture's bright tips catch the sun along its direction and its dark roots fall away.
     let blade = bgpu.smoothstep(BLADE_ZOOM, BLADE_FULL, door.zoom)
     if blade > 0.0 {
-        let from_ = life.shader.sun_side(door)
+        let from_ = life.shader.sun_side(numbers.hour, door)
         let slope = h * BLADE_LEVEL - (hx * bgpu.px(from_) + hy * bgpu.py(from_)) * door.zoom * door.scale * BLADE_GAIN
         tint = tint.scale(1.0 + blade * slope.clamp(-BLADE_LIMIT, BLADE_LIMIT))
     }

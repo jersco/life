@@ -126,6 +126,9 @@ pub fn Mesh.put_still(mut m: life.Mesh, piece: u32, still: life.Mixed, patches: 
     over.all_place = place
     over.all_points = points
     over.all = all
+    let (low, top) = (std.f32.MAX, 0.0 - std.f32.MAX)
+    for p in still.points { low = std.num.min<f32>(low, p.lift); top = std.num.max<f32>(top, p.lift) }
+    over.rises = top - low > RISES
     m.lay(piece, .Some(over))
     true
 }
@@ -216,6 +219,20 @@ fn ground_draws<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mes
     }
 }
 
+/// Over so many points a piece of ground rises from its lowest place to its highest before it throws a shadow.
+priv const RISES: f32 = 34.0
+
+/// The ground in the sun's way, for the shadows of hills and mountains (cast.blood). A gentle meadow throws none.
+fn ground_casts<Msg>(mut draws: Vec<ui.Draw>, v: ui.View<Msg>, surface: life.Mesh, from: u32, numbers: Vec<f32>, side: u32) {
+    for i in 0..surface.pieces.len() {
+        if surface.pieces[i].id > 0u32 && surface.pieces[i].id < from || !surface.pieces[i].rises { continue }
+        draws.push(ui.Draw {
+            shader: life.ground_cast_shader(), records: ui.View.held(v, surface.pieces[i].all_place), vertices: ui.View.held(v, surface.pieces[i].all_points)
+            indices: ui.View.held(v, surface.pieces[i].all), numbers: numbers.clone(), casts: side
+        })
+    }
+}
+
 /// The draws that make the ground's shaders ready (`life.ahead`).
 fn ground_ahead(surface: life.Mesh, show: life.Show) -> Vec<ui.Draw> {
     if !life.textured(surface) || !show.light.is_there() { return [] }
@@ -242,6 +259,8 @@ struct Piece {
     id: u32, place: ui.Kept, points: ui.Kept, solid: ui.Kept, rest: ui.Kept, by: u32
     /// Its ground of which all layers are painted at once.
     all_place: ui.Kept = ui.Kept {}, all_points: ui.Kept = ui.Kept {}, all: ui.Kept = ui.Kept {}
+    /// Whether it rises enough to throw a shadow that anybody sees.
+    rises: bool = false
 }
 
 /// The texture that is seen under a paint, or how wide its band is.

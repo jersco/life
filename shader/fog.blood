@@ -63,7 +63,7 @@ fn fog_from(
     let bank = bgpu.z(broad) * bgpu.mix(1.0 - FOG_LANE, 1.0, bgpu.w(broad))
     // Which way the bank's edge faces the sun, for the warm glow in a low sun: there the mist thins toward the sun.
     let grad = bgpu.v2(bgpu.dpdx_f32(bank), bgpu.dpdy_f32(bank))
-    let sunward = (-bgpu.dot2(grad, life.shader.sun_side(door)) * 140.0 / px.max(0.35)).clamp(0.0, 1.0)
+    let sunward = (-bgpu.dot2(grad, life.shader.sun_side(hour, door)) * 140.0 / px.max(0.35)).clamp(0.0, 1.0)
     let fine = bgpu.smoothstep(0.50, 1.10, px)
     let small_z: f32 = 0.5
     if bank > 0.20 && fine > 0.0 {

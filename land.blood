@@ -550,7 +550,12 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let sight = Sight.of(mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x)
     let near = if packed.plots.len() == 0u64 { [] } else { life.in_view(world, mid, ui.View.width(mut v), ui.View.height(mut v), k, camera.turn.x) }
     let casts = if show.light.is_there() && packed.shapes.names.len() > 0u64 { show.casts } else { 0u32 }
-    let cast = if casts == 0u32 { life.no_cast() } else { life.Cast.of(mid, sight.side, sight.up, camera.turn.x, life.lift_about(world, packed, near, mid), show.light.sun[3u64], casts, life.SHADE_DEEP, packed.shapes.tile) }
+    // What stands in the sun's way is in its picture then; else what was worked out beforehand has to do, as far as the sun stands near there.
+    let beside = std.num.clamp<f32>((show.light.from[0u64] * -0.28 + show.light.from[1u64] * 0.96 - 0.6) / 0.3, 0.0, 1.0)
+    show.light.from[3u64] = if casts > 0u32 { 0.0 } else { beside }
+    if show.next is .Some(next) { let soon = next; soon.from[3u64] = show.light.from[3u64]; show.next = .Some(soon) }
+    let lift = if casts == 0u32 { 0.0f32 } else { life.lift_about(world, packed, near, mid) }
+    let cast = if casts == 0u32 { life.no_cast() } else { life.Cast.of(mid, sight.side, sight.up, camera.turn.x, lift, show.light.sun[3u64], show.light.from, casts, life.SHADE_DEEP, packed.shapes.tile) }
     let land = life.land_numbers(sheet, show.light, show.lamps, show.spots, show.shade, show.chosen)
     land.cast = cast
     life.dented(mut land, show.dents)
@@ -675,7 +680,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     // First what is solid, and the ground last of it: whatever is hidden by what is there already is not painted.
     let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(ground.pieces.len() + 64u64)
     let built = packed.shapes.numbers(land, piles.far)
-    if casts > 0u32 { life.cast_draws(mut draws, packed.shapes, piles, cast.told(packed.shapes.tile, seen), casts) }
+    if casts > 0u32 {
+        life.cast_draws(mut draws, packed.shapes, piles, cast.told(packed.shapes.tile, seen), casts)
+        life.ground_casts(mut draws, v, ground, show.from, cast.told(packed.shapes.tile, seen), casts)
+    }
     life.shape_draws(mut draws, packed.shapes, piles, built, false)
     life.borne_draws(mut draws, packed.shapes, piles, mut borne, built, false)
     let bodies = folk_draws(mut draws, .First, packed, herds, crowd, walk, fades, numbers)
@@ -762,6 +770,7 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     for i in 0..count {
         if show.layers[i].said && packed.said.len() > 0u64 { note.append_copy(packed.said) } else { note.append_copy(notes[i]) }
     }
+    if show.next is .Some(next) && casts > 0u32 { life.casts_on(mut draws, land.cast, life.Cast.of(mid, sight.side, sight.up, camera.turn.x, lift, next.sun[3u64], next.from, casts, life.SHADE_DEEP, packed.shapes.tile)) }
     if show.next is .Some(next) { life.goes_on(mut draws, show.light, next) }
     let said = ui.View.door(mut v, key, b, ui.Door {
         draws: move draws, camera: .Some(camera), wide: world.wide, high: world.high * life.DEEP, moving: if show.rate > 0u32 { show.rate } else if moves || live { 60u32 } else { 30u32 }

@@ -6,10 +6,7 @@ priv const LIFTS: f32 = 0.612375
 /// How long the shadow of something a tile high is at the least and at the most, in tiles: a sun straight overhead or on the horizon
 /// would leave no shadow, or nothing but shadow.
 priv const SHORT: f32 = 0.72
-priv const LONG: f32 = 2.6
-/// The picture is made anew when the sun has gone on by this share. A game's hour of a minute does that about once a second, and the tip of a
-/// tower's shadow then goes on by less than a point.
-priv const SUN_STEP: f32 = 0.004
+priv const LONG: f32 = 3.2
 /// The ways it may be turned, all round: between them it covers a little more than the eye sees.
 priv const WAYS: f32 = 64.0
 /// How much of the lift of a land it tells apart, in tiles, and which share of that lies under its middle.
@@ -34,7 +31,10 @@ fn no_cast() -> life.Cast { let none = life.four(0.0, 0.0, 0.0, 0.0); life.Cast 
 
 /// The picture for what reaches `side` points to either side and `up` to the front and the back of the place `mid` as the eye sees it, on
 /// a land turned by `turn` degrees whose middle is lifted by `lift`. `much` is how dark shadows are.
-fn Cast.of(mid: (f32, f32), side: f32, up: f32, turn: f32, lift: f32, sun: f32, side_px: u32, much: f32, tile: f32) -> life.Cast {
+///
+/// While the sun goes on, only what is higher or lower than that middle goes on in it, evenly from one moment to the next (`life.goes_on`): in
+/// steps, however small, the shadows of high things would be seen to jump.
+fn Cast.of(mid: (f32, f32), side: f32, up: f32, turn: f32, lift: f32, sun: f32, from: [f32; 4], side_px: u32, much: f32, tile: f32) -> life.Cast {
     let steps = std.f32.round(turn * WAYS / 360.0)
     let r = life.Round.of(steps * 360.0 / WAYS)
     let aside = std.f32.sin(3.14159265 / WAYS)
@@ -42,14 +42,15 @@ fn Cast.of(mid: (f32, f32), side: f32, up: f32, turn: f32, lift: f32, sun: f32, 
     let deep = up * life.DEEP
     let (wide, high) = (extent(side + deep * aside), extent(deep + side * aside))
     // Where a ray through a place a point up meets the ground, from that place on.
-    let w = std.f32.exp(std.f32.round(std.f32.ln(std.num.max<f32>(sun, 0.02)) / SUN_STEP) * SUN_STEP)
-    let long = std.num.clamp<f32>(1.0 / w, SHORT, LONG) / LIFTS
-    let (sx, sy) = ((0.28 + 0.96) * 0.5 * long, (0.28 - 0.96) * 0.25 * long)
+    let long = std.num.clamp<f32>(1.0 / std.num.max<f32>(sun, 0.02), SHORT, LONG) / LIFTS
+    let one = std.num.max<f32>(std.f32.sqrt(from[0u64] * from[0u64] + from[1u64] * from[1u64]), 0.0001)
+    let (fx, fy) = (from[0u64] / one, from[1u64] / one)
+    let (sx, sy) = ((fy - fx) * 0.5 * long, (fx + fy) * -0.25 * long)
     // Its middle: the ground the eye rests on, down along the sun.
-    let level = std.f32.round(lift / 16.0) * 16.0
+    let level = std.f32.round(lift / 48.0) * 48.0
     let (mx, my) = r.on(mid.0, mid.1)
     let (dx, dy) = r.on(sx * level, sy * level)
-    let (cx, cy) = (stepped(mx + dx, wide), stepped((my + level / life.DEEP + dy) * life.DEEP, high))
+    let (cx, cy) = (stepped(mx, wide) + dx, stepped((my + level / life.DEEP) * life.DEEP, high) + dy * life.DEEP)
     let (ax, bx) = r.on(1.0, 0.0)
     let (ay, by) = r.on(0.0, 1.0)
     let (dx_, dy_) = (bx * life.DEEP, by * life.DEEP)
