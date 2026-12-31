@@ -364,6 +364,14 @@ pub fn Room.take(mut r: Room, name: str, act: str = "") -> bool {
     false
 }
 
+/// What is on the stand and how it is seen, in the words by which it can be asked for again: thing, what it does, from which side in
+/// degrees, how far into it in thousandths of a second, which one, in which light. "" when there is nothing.
+pub fn Room.address(r: Room) -> str {
+    let .Some(t) = r.thing() else { return "" }
+    let act = if r.shown.act < t.acts.len() { plain(t.acts[r.shown.act].name) } else { "" }
+    "${plain(t.name)}:$act:${r.side.round().to_i64()}:${(r.shown.secs * 1000.0).to_u64()}:${r.shown.which}:${r.shown.light}"
+}
+
 priv fn plain(words: str) -> str { std.text.replace(std.text.lower(words), " ", "-") }
 
 /// What is on the stand, as JSON.

@@ -34,6 +34,8 @@ pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
 /// Turns the stand to the side asked for, and shows all of a thing that was just taken.
 priv fn Room.aims(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) {
     let kept = v.kept("aimed", 2u64)
+    // Before the window has said how large it is nothing can be brought to fit it.
+    if size.w < 1.0 || size.h < 1.0 { return }
     let (sides, taken) = (r.sides.to_f32() + 1.0, r.taken.to_f32() + 1.0)
     if kept[1u64] != taken && r.shown.thing < r.things.len() {
         let (_, wide, deep) = r.rows()
