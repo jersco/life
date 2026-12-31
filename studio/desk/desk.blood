@@ -17,6 +17,8 @@ pub struct Desk {
     /// for them, under their `source_state`, and a call whose source is unchanged runs it without building.
     /// Empty means no such folders are said, so every call builds afresh, as before.
     pub built_from: Vec<str> = []
+    /// The games and apps on this machine: with it the desk has the words `projects`, `open`, `keep`, `restore`, `push` and `gather`.
+    pub projects: Option<Projects> = .None
 }
 
 /// How often the source is looked at, in thousandths of a second.
@@ -44,6 +46,11 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
                 .Stand(name) => { stand = .Some((id, name.clone())); made = 0u64; continue }
                 .Keep(name) => if d.maker is .Some(m) { life.studio.Answer { note: m.keeps(d.root, name) } } else { continue }
                 .Text { name, words } => if d.texts is .Some(t) { life.studio.Answer { note: t.keeps(d.root, name, words) } } else { continue }
+                .Projects => if d.projects is .Some(p) { life.studio.Answer { projects: .Some(p.told(d.root)) } } else { continue }
+                .Do { project, word, name, words } => if d.projects is .Some(p) {
+                    let (_, note) = p.does(d.root, project, word, name, words)
+                    life.studio.Answer { projects: .Some(p.told(d.root)), note }
+                } else { continue }
             }
             door.say(mut poll, id, std.json.encode(answer))
         }

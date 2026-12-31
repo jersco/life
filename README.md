@@ -604,6 +604,17 @@ anew is worn by all shapes of the stand. What a thing is tried with quickly may 
 `Set.flames` and `Set.flares`, and in `flames_before` and `flares_before` to be painted by the shaders as they were when `Stand.remembers` was last called:
 `Stand.repainted` says that they are others now, and `Room.repainted` puts the two beside each other.
 
+**Several games and apps, and what they were like.** `life.studio.ProjectsRoom` is a room for the window that lists every game and app on this
+machine that vein makes, each with the states kept of it: open it, keep how it is now, go back, send to GitHub. The desk does the work when it is lent
+`projects: .Some(life.studio.desk.Projects { own: …, file: … })`; `file` is of this machine and says where the others lie. The same by words:
+
+    desk projects FOLDER --app NAME                one more game or app
+    desk open | keep NAME "what it shows" | restore NAME | push "what is new" [--all] | gather NAME      with --project P for another than its own
+
+What a state is belongs to vein (`vein do keep`): `kept/APP/NAME.kept/` in the project with the state, a picture, and the commits of all code it was made
+with. `push` sends what is kept and the commits that wait, with `--all` every changed file; nothing goes if a secret or a private address is in it.
+`gather` on another machine fetches the code beside the project at the commits it was kept with, and leaves alone what is there.
+
 In the window send what `Room.on` and `Room.asks` give you down a web socket to `life.studio.PORT`, give what comes back to `Room.hears`,
 and the files that gives to `Stand.takes`: shapes, crowds and models find their place by their names, pictures come over the same port. `life.studio.desk.all_measured` has the numbers of all shapes of a folder without a window,
 and `life.craft.Baked.measure` those of one. The line itself, web sockets and the files of a page on one port, is `life.line`.

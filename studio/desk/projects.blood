@@ -1,0 +1,285 @@
+/// The games and apps on this machine, of whatever kind, as long as `vein` makes them: which there are, what is kept of each, and
+/// what is done with one from outside. What a state is and how it is kept is vein's (`vein do keep`, `restore`); here it is found and shown,
+/// and sent to where the code goes. Which projects there are stands in a file of this machine, not of any project.
+namespace life.studio.desk
+
+/// One of them: its folder, the app in it, and the `vein` that makes it.
+@derive(std.Json)
+pub struct Place { pub name: str, pub folder: str, pub app: str, pub vein: str = "vein" }
+
+/// The project the desk belongs to is the first, and needs no line in the file.
+pub struct Projects { pub own: Place, pub file: str }
+
+/// What a command said, and whether it went well.
+struct Said { ok: bool, words: str }
+
+/// Runs it in a folder, and waits.
+fn asked(folder: str, words: Vec<str>) -> Said needs { std.sys.Process } {
+    let c = std.sys.command(words[0u64])
+    std.sys.in_dir(mut c, folder)
+    for i in 1..words.len() { std.sys.arg(mut c, words[i]) }
+    try {
+        let o = std.sys.Process.run_status(c)?
+        Said { ok: o.status is .Code(0), words: "${o.stdout}${o.stderr}".trim() }
+    } catch { std.sys.IoError { kind, path } => Said { ok: false, words: "$path: ${kind.message()}" } }
+}
+fn git(folder: str, words: Vec<str>) -> Said needs { std.sys.Process } {
+    let all: Vec<str> = ["git"]
+    for w in words { all.push(w.clone()) }
+    asked(folder, all)
+}
+
+pub fn Projects.places(p: Projects) -> Vec<Place> needs { std.sys.Fs } {
+    let more: Option<Vec<Place>> = try std.json.decode<Vec<Place>>(std.text.from_utf8_lossy(std.sys.Fs.read(p.file) ?? []))
+    let out: Vec<Place> = [p.own.clone()]
+    for one in more ?? [] { if one.name != p.own.name { out.push(one.clone()) } }
+    out
+}
+
+/// The one of that name, in any letters; the desk's own without a name.
+fn Projects.place(p: Projects, name: str) -> Option<Place> needs { std.sys.Fs } {
+    if name == "" { return .Some(p.own.clone()) }
+    for one in p.places() { if std.text.lower(one.name) == std.text.lower(name) || one.app == name { return .Some(one.clone()) } }
+    .None
+}
+
+/// Puts one into the file, or writes it anew.
+fn Projects.adds(p: Projects, move one: Place) -> str needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists("${one.folder}/workspace.blood") ?? false) { return "There is no project in ${one.folder}: it has no workspace.blood." }
+    let all: Vec<Place> = []
+    let places = p.places()
+    for i in 1..places.len() { if places[i].name != one.name { all.push(places[i].clone()) } }
+    all.push(one)
+    makes_folder(try { p.file.rsplit_once("/")?.before } catch { NotFound {} => "." })
+    try { std.sys.Fs.write_atomic(p.file, std.bytes.of_str(std.json.encode(all)))?; "" } catch { std.sys.IoError { kind, path } => "$path: ${kind.message()}" }
+}
+
+/// `about.json` of a kept state, as vein writes it.
+@derive(std.Json)
+struct About { app: str = "", name: str = "", words: str = "", at: str = "", code: Vec<Code> = [] }
+@derive(std.Json)
+struct Code { name: str = "", url: str = "", commit: str = "", changed: bool = false }
+
+fn about_of(folder: str) -> Option<About> needs { std.sys.Fs } { try std.json.decode<About>(std.text.from_utf8_lossy(std.sys.Fs.read("$folder/about.json") ?? [])) }
+
+/// All of them for the window. Their pictures are laid under `root`, from where the desk hands them out.
+pub fn Projects.told(p: Projects, root: str) -> Vec<life.studio.Project> needs { std.sys.Fs, std.sys.Process } { [p.one_told(root, at) for at in p.places()] }
+
+fn Projects.one_told(_p: Projects, root: str, at: Place) -> life.studio.Project needs { std.sys.Fs, std.sys.Process } {
+    let kept: Vec<life.studio.KeptState> = []
+    let folder = "${at.folder}/kept/${at.app}"
+    let shelf = "kept/${life.studio.plain_name(at.name)}"
+    makes_folder("$root/$OUT/$shelf")
+    for f in std.sys.Fs.list(folder) ?? [] {
+        if !f.name.ends_with(".kept") { continue }
+        let .Some(a) = about_of("$folder/${f.name}") else { continue }
+        let picture = ""
+        for end in ["jpg", "png"] {
+            let bytes = std.sys.Fs.read("$folder/${f.name}/picture.$end") ?? []
+            if bytes.len() == 0u64 { continue }
+            std.sys.Fs.write("$root/$OUT/$shelf/${a.name}.$end", bytes) ?? ()
+            picture = "http://127.0.0.1:${life.studio.PORT}/$shelf/${a.name}.$end?${std.hash.crc32c(bytes)}"
+        }
+        kept.push(life.studio.KeptState { name: a.name.clone(), words: a.words.clone(), at: a.at.clone(), picture })
+    }
+    // The newest first: the day and the hour stand in it as they sort.
+    kept.sort_by { a, b => b.at.cmp(a.at) }
+    let url = git(at.folder, ["remote", "get-url", "origin"])
+    let loose = git(at.folder, ["status", "--porcelain"])
+    let ahead = git(at.folder, ["rev-list", "--count", "${upstream(at.folder)}..HEAD"])
+    life.studio.Project {
+        name: at.name.clone()
+        runs: std.sys.Fs.exists("${at.folder}/.vein/drive/${at.app}-mac.json") ?? false
+        loose: if loose.words == "" || !loose.ok { 0u64 } else { std.text.split(loose.words, "\n").len() }
+        ahead: if ahead.ok { std.num.parse_u64(ahead.words) ?? 0u64 } else { 0u64 }
+        url: if url.ok { url.words.clone() } else { "" }
+        kept
+    }
+}
+
+/// The branch on GitHub that all goes to.
+fn upstream(folder: str) -> str needs { std.sys.Process } {
+    let head = git(folder, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+    if head.ok && head.words != "" { head.words } else { "origin/main" }
+}
+
+/// What must never be sent, as it begins: keys of services, and a private key.
+priv const SECRETS: [str; 9] = ["ghp_", "gho_", "github_pat_", "sk-ant-", "sk_live_", "xoxb-", "xoxp-", "AKIA", "PRIVATE KEY-----"]
+
+/// Whether a line that is added holds something that must not be sent.
+pub fn holds_secret(line: str, mine: str) -> bool {
+    if mine != "" && line.contains(mine) { return true }
+    for s in SECRETS {
+        let .Some(cut) = (try line.split_once(s)).ok() else { continue }
+        if s.starts_with("PRIVATE") { return true }
+        let long = 0u64
+        for b in std.bytes.of_str(cut.after) { if std.text.is_ascii_alnum(b) || b == '_' || b == '-' { long += 1u64 } else { break } }
+        if long >= 12u64 { return true }
+    }
+    false
+}
+
+/// Sends what is kept and every commit to GitHub; with `all`, every changed file too. Nothing goes that holds a secret or the
+/// private address of whoever works here, and the commit bears the name the commits there bear.
+fn sends(at: Place, words: str, all: bool) -> Said needs { std.sys.Fs, std.sys.Process } {
+    let folder = at.folder.clone()
+    let to = upstream(folder)
+    if !git(folder, ["fetch", "-q", "origin"]).ok { return Said { ok: false, words: "GitHub could not be reached for ${at.name}, or it has no place there." } }
+    let who = std.text.split(git(folder, ["log", "-1", "--format=%an%n%ae", to.clone()]).words, "\n")
+    let mine = git(folder, ["config", "user.email"]).words
+    let added = git(folder, if all { ["add", "-A"] } else { ["add", "-A", "--", "kept"] })
+    if !added.ok && all { return added }
+    let staged = git(folder, ["diff", "--cached", "--name-only"]).words
+    // What is to be committed now, and every commit that waits here already, with the names they bear.
+    let private = if who.len() == 2u64 && who[1u64] != mine { mine.clone() } else { "" }
+    let waiting = git(folder, ["log", "-p", "-U0", "--format=+%an <%ae>%n+%cn <%ce>%n+%B", "$to..HEAD"]).words
+    for (new, of) in [(git(folder, ["diff", "--cached", "-U0"]).words, "the changed files"), (waiting, "a commit that waits here")] {
+        for line in std.text.split(new, "\n") {
+            if line.starts_with("+") && holds_secret(line, private) {
+                let _ = git(folder, ["reset", "-q"])
+                return Said { ok: false, words: "Not sent: something in $of looks like a secret or a private address." }
+            }
+        }
+    }
+    if staged != "" {
+        let commit: Vec<str> = []
+        if who.len() == 2u64 { for w in ["-c", "user.name=${who[0u64]}", "-c", "user.email=${who[1u64]}"] { commit.push(w.clone()) } }
+        for w in ["commit", "-q", "-m", if words == "" { "Kept states" } else { words.clone() }] { commit.push(w.clone()) }
+        let done = git(folder, commit)
+        if !done.ok { return done }
+    }
+    let rebased = git(folder, ["rebase", "-q", "--autostash", to.clone()])
+    if !rebased.ok { let _ = git(folder, ["rebase", "--abort"]); return Said { ok: false, words: "Not sent: GitHub has changes to ${at.name} that do not fit with those here.\n${rebased.words}" } }
+    let many = git(folder, ["rev-list", "--count", "$to..HEAD"]).words
+    if many != "0" {
+        let pushed = git(folder, ["push", "-q", "origin", "HEAD:${to[7u64..to.len()]}"])
+        if !pushed.ok { return Said { ok: false, words: "Not sent: ${pushed.words}" } }
+    }
+    let left = git(folder, ["status", "--porcelain"]).words
+    let rest = if left == "" { "" } else { " ${std.text.split(left, "\n").len()} changed files stay here until they are committed." }
+    Said { ok: true, words: "${if many == "0" { "Nothing new to send of ${at.name}." } else { "$many ${if many == "1" { "commit" } else { "commits" }} of ${at.name} sent to GitHub." }}$rest" }
+}
+
+/// The code a kept state was made with, beside the project: what is missing is fetched at that commit, and what is there is left as it is.
+fn gathers(at: Place, name: str) -> Said needs { std.sys.Fs, std.sys.Process } {
+    let .Some(a) = about_of("${at.folder}/kept/${at.app}/$name.kept") else { return Said { ok: false, words: "Nothing of ${at.name} is kept as \"$name\"." } }
+    let out: Vec<str> = []
+    let ok = true
+    for c in a.code {
+        let there = "${at.folder}/../${c.name}"
+        if c.name == "" || c.name.contains("/") || c.commit.starts_with("-") { ok = false; out.push("A name or commit in about.json is not one."); continue }
+        if c.url == "" { out.push("${c.name}: ${c.commit}, not from a repository"); continue }
+        // The project itself may be in a folder of any name.
+        let folder = if git(at.folder, ["remote", "get-url", "origin"]).words == c.url { at.folder.clone() } else { there }
+        if !(std.sys.Fs.exists(folder) ?? false) {
+            let cloned = git(at.folder, ["clone", "-q", "--", c.url.clone(), folder.clone()])
+            if !cloned.ok { ok = false; out.push("${c.name}: ${cloned.words}"); continue }
+            let put = git(folder, ["checkout", "-q", "--detach", c.commit.clone()])
+            if !put.ok { ok = false }
+            out.push("${c.name}: ${if put.ok { "fetched at ${c.commit[0u64..std.num.min<u64>(c.commit.len(), 10u64)]}" } else { put.words }}")
+        } else {
+            let now = git(folder, ["rev-parse", "HEAD"]).words
+            out.push("${c.name}: ${if now == c.commit { "here, the same" } else { "here at ${now[0u64..std.num.min<u64>(now.len(), 10u64)]}, kept with ${c.commit[0u64..std.num.min<u64>(c.commit.len(), 10u64)]}; left as it is" }}")
+        }
+    }
+    Said { ok, words: std.text.join(out, "\n") }
+}
+
+/// Opens the app in a window of its own, which stays when the desk closes.
+fn opens(root: str, at: Place) -> Said needs { std.sys.Process } {
+    asked(at.folder, ["/bin/sh", "-c", "nohup \"$1\" dev \"$2\" mac </dev/null >\"$3\" 2>&1 &", "sh", at.vein.clone(), at.app.clone(), "$root/build/studio/open-${at.app}.log"])
+}
+
+/// One of the four things the window asks for, and the words of the same names.
+pub fn Projects.does(p: Projects, root: str, project: str, word: str, name: str, words: str, all: bool = false) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let .Some(at) = p.place(project) else { return (false, "There is no project \"$project\". There is: ${std.text.join(p.places().map({ x => x.name.clone() }), ", ")}") }
+    let said = match word {
+        "open" => { let s = opens(p.own.folder, at); if s.ok { Said { ok: true, words: "${at.name} is being made and opens in a moment." } } else { s } }
+        "keep" => asked(at.folder, [at.vein.clone(), "do", "--app", at.app.clone(), "--on", "mac", "keep", name.clone(), words.clone()])
+        "restore" => asked(at.folder, [at.vein.clone(), "do", "--app", at.app.clone(), "--on", "mac", "restore", name.clone()])
+        "push" => sends(at, words, all)
+        "gather" => gathers(at, name)
+        _ => Said { ok: false, words: "There is no \"$word\"." }
+    }
+    (said.ok, said.words)
+}
+
+/// The words every desk has that knows projects.
+fn project_words() -> Vec<Word> {
+    let of = Arg { name: "project", about: "which one, by name; the studio's own without" }
+    [
+        Word { name: "projects", about: "the games and apps on this machine, what is kept of each and what is not on GitHub yet; or puts one more there", args: [
+            Arg { name: "folder", about: "the folder of one to add", bare: true }
+            Arg { name: "app", about: "its app's name, as vein calls it" }
+            Arg { name: "name", about: "what to call it; the app's name without" }
+            Arg { name: "vein", about: "the vein that makes it, if it is not on the PATH" }
+        ] }
+        Word { name: "open", about: "opens one of them on this Mac", reads: false, args: [of.clone()] }
+        Word { name: "keep", about: "keeps all that its running app saves, with a picture and the commits of its code", reads: false, args: [
+            Arg { name: "name", about: "such as grown-town", bare: true, needed: true }
+            Arg { name: "words", about: "what it shows", bare: true }
+            of.clone()
+        ] }
+        Word { name: "restore", about: "opens its running app anew with what was kept; what it held is kept as before", reads: false, args: [Arg { name: "name", about: "what was kept", bare: true, needed: true }, of.clone()] }
+        Word { name: "push", about: "sends what is kept and every commit to GitHub, never a secret", reads: false, args: [
+            Arg { name: "words", about: "what changed", bare: true }
+            Arg { name: "all", about: "commits every changed file too", takes: .Flag }
+            of.clone()
+        ] }
+        Word { name: "gather", about: "on another machine: fetches the code a kept state was made with, beside the project", reads: false, args: [Arg { name: "name", about: "what was kept", bare: true, needed: true }, of.clone()] }
+    ]
+}
+
+/// The game's words, and those of projects for a desk that knows them.
+fn with_projects(words: Vec<Word>, d: Desk) -> Vec<Word> {
+    let all = words.clone()
+    if d.projects is .Some(_) { all.append_move(project_words()) }
+    all
+}
+/// Does a word of projects; none when it is the game's own.
+fn Desk.of_projects(d: Desk, name: str, given: Vec<str>) -> Option<Outcome> needs { std.sys.Fs, std.sys.Process } {
+    if d.projects is .Some(p) { p.by_word(d.root, name, given) } else { .None }
+}
+
+/// The value after `--name` or `name`, and the words that belong to no name.
+fn sorted_out(given: Vec<str>, names: [str]) -> (Vec<str>, Vec<str>) {
+    let bare: Vec<str> = []
+    let named = Vec.filled(names.len(), "")
+    let i = 0u64
+    while i < given.len() {
+        let at: Option<u64> = .None
+        for k in 0..names.len() { if given[i] == "--${names[k]}" { at = .Some(k) } }
+        if at is .Some(k) && i + 1u64 < given.len() { named[k] = given[i + 1u64].clone(); i += 2u64 } else { bare.push(given[i].clone()); i += 1u64 }
+    }
+    (bare, named)
+}
+
+/// Does one of those words; none when it is not one of them.
+fn Projects.by_word(p: Projects, root: str, name: str, given: Vec<str>) -> Option<Outcome> needs { std.sys.Fs, std.sys.Process } {
+    if !project_words().any({ w => w.name == name }) { return .None }
+    let (bare, named) = sorted_out(given, ["project", "app", "name", "vein"])
+    let first = if bare.len() > 0u64 { bare[0u64].clone() } else { "" }
+    if name == "projects" {
+        if first != "" {
+            let folder = std.sys.Fs.resolve(first) ?? first.clone()
+            let app = named[1u64].clone()
+            if app == "" { return .Some(Outcome { words: "Which app of it? --app NAME", failed: true }) }
+            let called = if named[2u64] == "" { app.clone() } else { named[2u64].clone() }
+            let vein = if named[3u64] == "" { "vein" } else { std.sys.Fs.resolve(named[3u64]) ?? named[3u64].clone() }
+            let wrong = p.adds(Place { name: called, folder, app, vein })
+            if wrong != "" { return .Some(Outcome { words: wrong, failed: true }) }
+        }
+        let out = ""
+        for one in p.told(root) {
+            out.push("${one.name}: ${if one.runs { "runs" } else { "closed" }}. ${one.stands()}.\n")
+            for k in one.kept { out.push("  ${k.name}  ${k.at}  ${k.words}\n") }
+        }
+        return .Some(Outcome { words: out })
+    }
+    let all = bare.any({ b => b == "all" || b == "--all" })
+    let rest = bare.filter({ b => !(name == "push" && (b == "all" || b == "--all")) })
+    let one = if rest.len() > 0u64 { rest[0u64].clone() } else { "" }
+    let two = if rest.len() > 1u64 { rest[1u64].clone() } else { "" }
+    let (ok, words) = p.does(root, named[0u64], name, one, if name == "push" { one } else { two }, all)
+    .Some(Outcome { words: "$words\n", failed: !ok })
+}

@@ -93,3 +93,14 @@ test "a body that physics lets fall is at what the game says, by whatever struck
     let _ = r.on(.Act(0u64))
     assert r.at_what() is .Some((is, secs)) && is == "Falls" && secs == 0.0
 }
+
+test "projects: what is asked of the desk, and how one stands with GitHub" {
+    assert plain_name("Grown town, at dusk!") == "grown-town-at-dusk" && plain_name(" ?") == ""
+    let r = ProjectsRoom {}
+    assert r.on(.Keep) is .None
+    r.hears(Answer { projects: .Some([Project { name: "Shop", runs: true, url: "x", ahead: 1, loose: 2 }]) })
+    assert r.all[0].stands() == "1 commit to send, 2 files changed"
+    assert r.on(.Keep) is .None
+    assert r.on(.Named("Full list")) is .None
+    assert r.on(.Keep) is .Some(.Do { project: "Shop", word: "keep", name: "full-list", words: "Full list" })
+}

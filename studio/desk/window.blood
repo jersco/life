@@ -11,9 +11,10 @@ priv const WINDOW_WAITED: u64 = 30000u64
 
 /// The folder, with every folder above it.
 pub fn makes_folder(path: str) needs { std.sys.Fs } {
-    let made = ""
+    let made = if path.starts_with("/") { "/" } else { "" }
     for part in std.text.split(path, "/") {
-        made = if made == "" { part.clone() } else { "$made/$part" }
+        if part == "" { continue }
+        made = if made == "" || made == "/" { "$made$part" } else { "$made/$part" }
         std.sys.Fs.create_dir(made) ?? ()
     }
 }

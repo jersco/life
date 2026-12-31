@@ -14,6 +14,8 @@ pub enum Ask {
     Keep(str)
     /// A text the window has written, such as a map: it is kept under this name (`life.studio.desk.Texts`).
     Text { name: str, words: str }
+    /// All the games and apps on this machine; and something done with one of them: `open`, `keep`, `restore` or `push`.
+    Projects, Do { project: str, word: str, name: str, words: str }
 }
 
 @derive(std.Json)
@@ -24,6 +26,7 @@ pub struct Answer {
     /// The files of what was made come before it, each by itself.
     pub file: Option<File> = .None
     pub made: Option<Made> = .None
+    pub projects: Option<Vec<Project>> = .None
 }
 
 /// What the desk made of the thing on the stand.

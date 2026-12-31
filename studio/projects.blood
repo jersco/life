@@ -1,0 +1,150 @@
+/// The room of all the games and apps on this machine: what is kept of each, with its picture, and the way to open one, to keep how it
+/// is now, to go back to a kept one and to send all that to GitHub. The desk does it (`life.studio.desk.Projects`); this only shows it.
+///
+///     s.projects.screen(mut v, e)                              // in `draw`, in a scope of its own messages
+///     if s.projects.on(m) is .Some(ask) { s.asks(ask, mut cmds) }
+///     s.projects.hears(answer)
+namespace life.studio
+
+/// Something kept: all that an app saved at one moment. `picture` is an address, or "".
+@derive(std.Json)
+pub struct KeptState { pub name: str, pub words: str = "", pub at: str = "", pub picture: str = "" }
+
+@derive(std.Json)
+pub struct Project {
+    pub name: str
+    /// Whether it runs now, so that it can be kept and go back.
+    pub runs: bool = false
+    /// Files that are not committed, and commits that are not on GitHub.
+    pub loose: u64 = 0
+    pub ahead: u64 = 0
+    /// Where it is on GitHub, or "".
+    pub url: str = ""
+    pub kept: Vec<KeptState> = []
+}
+
+pub enum ProjectsMsg { Choose(u64), Named(str), About(str), Open, Keep, Restore(str), Push }
+
+pub struct ProjectsRoom {
+    pub all: Vec<Project> = []
+    chosen: u64 = 0
+    named: str = ""
+    about: str = ""
+    /// What the desk is at, and what it said last.
+    busy: str = ""
+    said: str = ""
+}
+
+/// A name for a file out of what was typed: "Grown town!" is `grown-town`.
+pub fn plain_name(words: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(std.text.lower(words)) {
+        if std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) { out.push_byte(b) }
+        else if out != "" && !out.ends_with("-") { out.push("-") }
+    }
+    while out.ends_with("-") { out = out[0u64..out.len() - 1u64].clone() }
+    out[0u64..std.num.min<u64>(out.len(), 60u64)].clone()
+}
+
+pub fn ProjectsRoom.on(mut r: ProjectsRoom, m: ProjectsMsg) -> Option<Ask> {
+    if r.chosen >= r.all.len() { return .None }
+    let project = r.all[r.chosen].name.clone()
+    match m {
+        .Choose(i) => { r.chosen = i; r.said = ""; .None }
+        .Named(words) => { r.named = words.clone(); .None }
+        .About(words) => { r.about = words.clone(); .None }
+        .Open => { r.busy = "Opening $project"; .Some(.Do { project, word: "open", name: "", words: "" }) }
+        .Keep => {
+            let name = plain_name(r.named)
+            if name == "" { r.said = "Give it a name first."; return .None }
+            r.busy = "Keeping $name"
+            let words = if r.about == "" { r.named.clone() } else { r.about.clone() }
+            r.named = ""
+            r.about = ""
+            .Some(.Do { project, word: "keep", name, words })
+        }
+        .Restore(name) => { r.busy = "Going back to $name"; .Some(.Do { project, word: "restore", name: name.clone(), words: "" }) }
+        .Push => { r.busy = "Sending $project to GitHub"; .Some(.Do { project, word: "push", name: "", words: "" }) }
+    }
+}
+
+/// Takes what the desk says of projects, if it does.
+pub fn ProjectsRoom.hears(mut r: ProjectsRoom, a: Answer) {
+    if a.projects is .Some(all) {
+        r.all = all.clone()
+        if r.chosen >= r.all.len() { r.chosen = 0u64 }
+        r.busy = ""
+        r.said = a.note.clone()
+    }
+}
+
+/// How it stands with GitHub, in words.
+pub fn Project.stands(p: Project) -> str {
+    if p.url == "" { return "Not on GitHub" }
+    if p.ahead == 0u64 && p.loose == 0u64 { return "All of it is on GitHub" }
+    let parts: Vec<str> = []
+    if p.ahead > 0u64 { parts.push("${p.ahead} ${if p.ahead == 1u64 { "commit" } else { "commits" }} to send") }
+    if p.loose > 0u64 { parts.push("${p.loose} ${if p.loose == 1u64 { "file" } else { "files" }} changed") }
+    std.text.join(parts, ", ")
+}
+
+/// The least a card is wide.
+priv const CARD: f32 = 330.0
+/// How high its picture is for its width, and the room between two.
+priv const TALL: f32 = 0.6
+priv const GAP: f32 = 16.0
+priv const LIST: f32 = 240.0
+
+pub fn ProjectsRoom.screen(r: ProjectsRoom, mut v: ui.View<ProjectsMsg>, e: vein.Env) {
+    v.row("projects", ui.Box.fill()) { mut v =>
+        plate(mut v, "list", LIST) { mut v =>
+            vein.text(mut v, e, "title", "Games and apps", .Headline, .Primary, 1u64)
+            for i in 0..r.all.len() { line_key(mut v, e, r.all[i].name, r.all[i].name, if r.all[i].kept.len() > 0u64 { "${r.all[i].kept.len()}" } else { "" }, i == r.chosen, .Choose(i)) }
+        }
+        let ground = v.style(ui.Style { bg: .Some(light(GROUND)), pad: ui.Insets.all(20.0) })
+        v.scroll("one", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: ground }) { mut v =>
+            if r.chosen < r.all.len() { r.one(mut v, e, r.all[r.chosen]) } else { vein.text(mut v, e, "none", "The desk is not open, so nothing is known of the projects on this machine.", .Body, .Secondary) }
+        }
+    }
+}
+
+priv fn ProjectsRoom.one(r: ProjectsRoom, mut v: ui.View<ProjectsMsg>, e: vein.Env, p: Project) {
+    let small = vein.ButtonSpec { style: .Bordered, size: .Small }
+    v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            vein.text(mut v, e, "name", p.name, .Title2, .Primary, 1u64)
+            vein.text(mut v, e, "stands", "${if p.runs { "Runs now" } else { "Closed" }}. ${p.stands()}.", .Footnote, .Secondary, 1u64)
+        }
+        if !p.runs { vein.button(mut v, e, "open", "Open", .Open, small) }
+        if p.url != "" { vein.button(mut v, e, "push", "Send to GitHub", .Push, small) }
+    }
+    if p.runs {
+        v.row("keep", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+            v.col("n", ui.Box { w: .Fixed(220.0) }) { mut v => vein.text_field(mut v, e, "named", "Name", r.named, { move x => .Named(move x) }) }
+            v.col("a", ui.Box { w: .Fill, max_w: 420.0 }) { mut v => vein.text_field(mut v, e, "about", "What it shows", r.about, { move x => .About(move x) }) }
+            vein.button(mut v, e, "keep", "Keep how it is now", .Keep, vein.ButtonSpec { style: .Prominent, size: .Small })
+        }
+    }
+    let said = if r.busy != "" { "${r.busy}…" } else { r.said }
+    if said != "" { vein.text(mut v, e, "said", said, .Footnote, .Secondary) }
+    if p.kept.len() == 0u64 { vein.text(mut v, e, "nothing", if p.runs { "Nothing is kept yet." } else { "Nothing is kept yet. Open it to keep how it is." }, .Body, .Secondary); return }
+    // As many as fit, each a little wider than it has to be so that they fill the row.
+    let room = v.width() - LIST - 40.0
+    let across = std.num.max<u64>(((room + GAP) / (CARD + GAP)).to_u64(), 1u64)
+    let wide = (room - GAP * (across - 1u64).to_f32()) / across.to_f32()
+    let high = wide * TALL
+    vein.lazy_grid(mut v, "cards", p.kept.len(), across, GAP, high + 60.0) { mut v, i =>
+        let k = p.kept[i]
+        let card = v.style(ui.Style { bg: .Some(light(PANEL)), border: .Some(light(EDGE)), border_w: 1.0, radius: 8.0, clip_children: true, pad: ui.Insets.zero() })
+        v.col(k.name, ui.Box { w: .Fixed(wide), h: .Hug, style: card }) { mut v =>
+            vein.picture(mut v, e, "picture", k.picture, "", wide, high, vein.PictureSpec { radius: .Some(0.0) })
+            v.row("under", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets.all(10.0) }) { mut v =>
+                v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    vein.text(mut v, e, "about", if k.words == "" { k.name } else { k.words }, .Callout, .Primary, 2u64)
+                    vein.text(mut v, e, "at", "${k.name}, ${k.at}", .Caption, .Secondary, 1u64)
+                }
+                if p.runs { vein.button(mut v, e, "restore", "Go back", .Restore(k.name.clone()), small) }
+            }
+        }
+    }
+}

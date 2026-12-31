@@ -175,6 +175,7 @@ pub fn help(words: Vec<Word>) -> str {
 /// as the command line takes them. Answers the exit status. Inline, so that `run` is called with the services `main` provides.
 @inline(always)
 pub fn by_words(words: Vec<Word>, d: Desk, args: Vec<str>, run: |str, Vec<str>| -> Outcome) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
+    let words = with_projects(words, d)
     if args.len() == 0u64 {
         let code = try {
             lends(d)?;
@@ -238,7 +239,7 @@ pub fn by_words(words: Vec<Word>, d: Desk, args: Vec<str>, run: |str, Vec<str>| 
             return 1u8
         },
     }
-    let out = run(w.name.clone(), given)
+    let out = d.of_projects(w.name, given) ?? run(w.name.clone(), given)
     if out.failed {
         if out.words != "" {
             std.sys.Stdio.eprintln(out.words)

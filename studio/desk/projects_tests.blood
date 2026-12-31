@@ -1,0 +1,13 @@
+namespace life.studio.desk
+
+test "a key, or the private address of who works here, is never sent; words that only look like one are" {
+    // Put together here, so that no whole one stands in this file.
+    let key = "${"ghp"}_0123456789abcdef"
+    assert holds_secret("+let a = \"$key\"", "") && holds_secret("+me@example.com", "me@example.com")
+    assert !holds_secret("+the task-list of ghp_x", "me@example.com") && !holds_secret("+risk_free", "")
+}
+
+test "words given to the desk are sorted from what has a name" {
+    let (bare, named) = sorted_out(["town", "--project", "Shop", "at dusk"], ["project", "app"])
+    assert bare == ["town", "at dusk"] && named[0] == "Shop" && named[1] == ""
+}
