@@ -119,7 +119,7 @@ struct GroundNumbers {
     art: simd<f32, 4>
     looks: [life.Look; 16]
     /// Of ground whose layers are painted at once: copies of the texture to one of the place given, the paint of the water
-    /// that darkens it, or 0, and how it gleams when it is wet.
+    /// that darkens it, or 0, how it gleams when it is wet, and how plain it is.
     mixes: [simd<f32, 4>; 16]
     lit: life.Lit
     cast: life.Cast

@@ -188,6 +188,17 @@ const SHAFTS: f32 = 0.60
 const BESIDE: f32 = 0.16
 /// 0..1.2 land: broad light and dark patches
 const PATCHES: f32 = 0.44
+/// 0..9 the copy of its painting that wholly plain ground is read from: its colour, and nothing small
+const PLAIN_LEVEL: f32 = 8.0
+/// 0..0.3 how much lighter and darker the broad shapes on plain ground are
+const SHAPES: f32 = 0.13
+/// 0.01..0.2 how soft the edge of such a shape is, in its field
+const SHAPES_SOFT: f32 = 0.035
+/// Broad shapes with an edge, as on a leaf cut from paper, for plain ground: how much lighter or darker it is at `q`.
+fn shapes(q: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler) -> f32 {
+    let a = grain(bgpu.mul_vec2(R1, q) * 0.0105 + bgpu.v2(5.3, 2.9), chance, round) * 0.72 + grain(bgpu.mul_vec2(R3, q) * 0.027, chance, round) * 0.28
+    bgpu.smoothstep(0.42 - SHAPES_SOFT, 0.42 + SHAPES_SOFT, a) * 0.5 + bgpu.smoothstep(0.58 - SHAPES_SOFT, 0.58 + SHAPES_SOFT, a) * 0.5 - 0.5
+}
 /// 0..1 land: how light deep hollows stay
 const HOLLOWS: f32 = 0.25
 
@@ -199,6 +210,7 @@ fn varied(
     layer: u32,
     vary: f32,
     c: simd<f32, 4>,
+    least: f32,
     art: bgpu.Tex2DArray,
     round: bgpu.Sampler,
     door: bgpu.Door,
@@ -207,11 +219,11 @@ fn varied(
     if keep <= 0.0 { return c }
     // The same texture, larger and turned a quarter, so that a repeat stops showing.
     let turned = bgpu.v2(bgpu.py(uv), -bgpu.px(uv)) * 0.41 + bgpu.v2(0.31, 0.73)
-    bgpu.mix4(c, bgpu.sample_level_layer(art, round, turned, layer.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), bgpu.v2(bgpu.py(dx), -bgpu.px(dx)) * 0.41, bgpu.v2(bgpu.py(dy), -bgpu.px(dy)) * 0.41)), keep)
+    bgpu.mix4(c, bgpu.sample_level_layer(art, round, turned, layer.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), bgpu.v2(bgpu.py(dx), -bgpu.px(dx)) * 0.41, bgpu.v2(bgpu.py(dy), -bgpu.px(dy)) * 0.41).max(least)), keep)
 }
 
-fn painted(uv: simd<f32, 2>, dx: simd<f32, 2>, dy: simd<f32, 2>, layer: u32, vary: f32, art: bgpu.Tex2DArray, round: bgpu.Sampler, door: bgpu.Door) -> simd<f32, 4> {
-    varied(uv, dx, dy, layer, vary, bgpu.sample_level_layer(art, round, uv, layer.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx, dy)), art, round, door)
+fn painted(uv: simd<f32, 2>, dx: simd<f32, 2>, dy: simd<f32, 2>, layer: u32, vary: f32, least: f32, art: bgpu.Tex2DArray, round: bgpu.Sampler, door: bgpu.Door) -> simd<f32, 4> {
+    varied(uv, dx, dy, layer, vary, bgpu.sample_level_layer(art, round, uv, layer.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx, dy).max(least)), least, art, round, door)
 }
 
 /// A place of a wall as each way along the tiles sees it: along the one, along the other, and up.
@@ -315,6 +327,7 @@ fn wall(
     n: bgpu.Vec3,
     layer: u32,
     vary: f32,
+    least: f32,
     art: bgpu.Tex2DArray,
     round: bgpu.Sampler,
     door: bgpu.Door,
@@ -329,8 +342,8 @@ fn wall(
     let ny4 = ny2 * ny2
     let w_ = nx4 / (nx4 + ny4).max(0.0001)
     let all = bgpu.v4s(0.0)
-    if w_ > 0.03 { all = all + painted(a_.xz(), ax.xz(), ay.xz(), layer, vary, art, round, door) * w_ }
-    if w_ < 0.97 { all = all + painted(a_.yz(), ax.yz(), ay.yz(), layer, vary, art, round, door) * (1.0 - w_) }
+    if w_ > 0.03 { all = all + painted(a_.xz(), ax.xz(), ay.xz(), layer, vary, least, art, round, door) * w_ }
+    if w_ < 0.97 { all = all + painted(a_.yz(), ax.yz(), ay.yz(), layer, vary, least, art, round, door) * (1.0 - w_) }
     all / (bgpu.select_f32(1.0, w_, w_ >= 0.97) * bgpu.select_f32(1.0, 1.0 - w_, w_ <= 0.03))
 }
 

@@ -100,7 +100,7 @@ fn water(
     let ripple = 1.0 + ((h - 0.5) * WATER_RIPPLE * close + swell * swell_amp * 0.55 * (1.0 - close)) * through.y + (bgpu.py(slope) * 0.95 - bgpu.px(slope) * 0.60) * 0.38 * close * through.y
     let c = bed_wet.mul(through).scale(ripple).add(body.mul(bgpu.v3s(1.0).sub(through))).mul(day)
     // The sky on it: more of it on the far side of each swell; in calm patches far out it lies steadier and glassier.
-    let face = (WATER_FACE + bgpu.py(slope) * 0.34 - bgpu.px(slope) * 0.20 + swell * swell_amp * 0.07 + (wind - 0.45) * 0.050).clamp(0.012, 0.60)
+    let face = (WATER_FACE + bgpu.py(slope) * 0.34 - bgpu.px(slope) * 0.20 + swell * swell_amp * 0.07 + (wind - 0.45) * 0.014).clamp(0.012, 0.60)
     c = c.add(bgpu.rgb(numbers.hour.sky).scale(1.15).add(bgpu.rgb(numbers.hour.haze).scale(bgpu.w(numbers.hour.haze)).scale(0.35)).scale(face))
     // The path of light: a sun behind the land, as painters set it, breaks on whatever wave leans toward it. Near by the
     // small waves break it up; far out only the swells are there, broken by the wind patches, and long under a low sun.
@@ -113,12 +113,12 @@ fn water(
     let glint_far = (1.0 - close) * bgpu.smoothstep(0.52, 0.95, 0.30 + bgpu.py(slope_far) * swell_amp * 2.4 - bgpu.px(slope_far) * swell_amp * 2.8 + swell * swell_amp * 0.7) * (0.30 + 0.70 * wind) * path_
     // Long quiet strokes of sky lie across it, as on a lake; the glitter is only a breath on them.
     let strokes = bgpu.x(drawn_out(q + bgpu.v2(17.0, 53.0), qx, qy, level_way(door), 5.0, 1.55, t * 2.6, chance, round)) * 0.55 + bgpu.x(drawn_out(q, qx, qy, level_way(door), 4.0, 0.95, -t * 1.9, chance, round)) * 0.45
-    let stroke = bgpu.smoothstep(0.585, 0.715, strokes + (patch - 0.5) * 0.42) * bgpu.smoothstep(0.4, 2.2, out)
+    let stroke = bgpu.smoothstep(0.585, 0.715, strokes + (patch - 0.5) * 0.16) * bgpu.smoothstep(0.4, 2.2, out)
     c = c.add(bgpu.rgb(numbers.hour.sky).scale(1.15).mul(bgpu.v3(0.78, 0.98, 1.16)).scale(stroke * SEA_STROKE))
-    let glint = (glint_near * 0.10 + glint_far * 0.20) * (0.20 + 0.80 * stroke)
-    let face_sh = (0.42 + swell * swell_amp * 0.95 + (patch - 0.5) * 0.45 + (h - 0.5) * close).clamp(0.0, 1.0)
+    let glint = (glint_near * 0.06 + glint_far * 0.08) * (0.20 + 0.80 * stroke)
+    let face_sh = (0.42 + swell * swell_amp * 0.70 + (patch - 0.5) * 0.12 + (h - 0.5) * close).clamp(0.0, 1.0)
     let face_sh2 = face_sh * face_sh
-    let sheen = face_sh2 * face_sh2 * (0.30 + 0.70 * low)
+    let sheen = 0.18 * face_sh2 * face_sh2 * (0.30 + 0.70 * low)
     c = c.add(bgpu.rgb(numbers.hour.sun).scale(lit_ * glint * (WATER_GLINT + 0.8 * low + 0.2 * night) + (0.35 + 0.65 * lit_) * glint * night * WATER_MOON + sheen * (0.02 + 0.03 * low) * lit_).scale(bgpu.smoothstep(0.3, 1.2, out + 0.25)))
     // Lamps by the water lie on it as long broken lights.
     c = c.add(v.lamp.scale(0.05 + face * 1.3 + glint * 1.5))
@@ -245,7 +245,7 @@ const FRESH_STROKE: f32 = 0.070
 const FRESH_MIRROR: f32 = 0.86
 
 /// 0..0.5 the sea: how light the strokes of sky on it are
-const SEA_STROKE: f32 = 0.075
+const SEA_STROKE: f32 = 0.062
 /// 0..0.5 water: sky lying on it
 const WATER_FACE: f32 = 0.050
 /// 0.1..2 water: how fast the bed is lost, per tile out
@@ -402,10 +402,10 @@ pub fn fs(
     if bgpu.x(numbers.art) > 0.5 && !open_ {
         base = bgpu.sample_level_layer(art, round, v.uv, layer.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx, dy))
         c = base
-        if !wet { c = life.shader.earth.varied(v.uv, dx, dy, layer, vary, base, art, round, door) }
+        if !wet { c = life.shader.earth.varied(v.uv, dx, dy, layer, vary, base, 0.0, art, round, door) }
         // A wall is painted as it faces the eye, or its texture would run down it in streaks.
         if rock && steep > 0.0 {
-            c = bgpu.mix4(c, life.shader.earth.wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary, art, round, door), steep)
+            c = bgpu.mix4(c, life.shader.earth.wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary, 0.0, art, round, door), steep)
         }
     }
     if bgpu.w(numbers.hour.how) < 0.5 { return as_painted(v, c, change, door) }

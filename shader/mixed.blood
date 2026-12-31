@@ -116,7 +116,9 @@ pub fn fs(
     let lies = life.shader.earth.soil(q, qx, qy, v.wide.xy() * 40.0, chance, round)
     // The lowest layer, and how high its blades stand here: they reach into what lies over it.
     let floor_ = (bgpu.x(numbers.looks[0].how) + 0.5).to_u32()
-    let base = bgpu.sample_level_layer(art, round, uv * bgpu.x(numbers.mixes[0]), floor_.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0])))
+    // Plain ground has no blades, no grit and no tufts painted on it.
+    let plain = bgpu.w(numbers.mixes[0])
+    let base = bgpu.sample_level_layer(art, round, uv * bgpu.x(numbers.mixes[0]), floor_.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0])).max(plain * life.shader.earth.PLAIN_LEVEL))
     let h = bgpu.rgb(base).sub(v.mean).dot(bgpu.v3(0.30, 0.55, 0.15))
     let hx_ = bgpu.dpdx_f32(h)
     let hy_ = bgpu.dpdy_f32(h)
@@ -125,7 +127,7 @@ pub fn fs(
     // neutral middle (half, and no bare earth), so nothing below that zoom changes. `tuft_sun` is the broad
     // field's slope toward the sun, per point, found from the pixel beside it: a tuft's sunward side is uphill
     // away from the sun, as `meadow_tint` has its blades.
-    let tuft_on = bgpu.smoothstep(0.80, 1.35, px)
+    let tuft_on = bgpu.smoothstep(0.80, 1.35, px) * (1.0 - plain)
     let tuft_f1: f32 = 0.5
     let tuft_f2: f32 = 0.5
     let tuft_clump: f32 = 0.5
@@ -146,6 +148,9 @@ pub fn fs(
     let path_mid_sum: f32 = 0.0
     let trample: f32 = 0.0
 
+    // The broad shapes that plain ground has in place of all that.
+    let broad_: f32 = 0.0
+    if plain > 0.0 { broad_ = life.shader.earth.shapes(q, chance, round) }
     // Colour so far, how much of what is under it shows, the textures' own alpha, how much of it is rock, and its relief.
     let own = bgpu.v3s(0.0)
     let left: f32 = 1.0
@@ -175,9 +180,10 @@ pub fn fs(
         let vary = bgpu.w(look.more) - kind_ * 2.0
         let layer = (bgpu.x(look.how) + 0.5).to_u32()
         let copies = bgpu.x(numbers.mixes[i.to_u64()])
+        let least = bgpu.w(numbers.mixes[i.to_u64()]) * life.shader.earth.PLAIN_LEVEL
         let rock = kind_ == 2.0
-        let c = life.shader.earth.painted(uv * copies, dx * copies, dy * copies, layer, vary, art, round, door)
-        if rock && steep > 0.0 { c = bgpu.mix4(c, life.shader.earth.wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary, art, round, door), steep) }
+        let c = life.shader.earth.painted(uv * copies, dx * copies, dy * copies, layer, vary, least, art, round, door)
+        if rock && steep > 0.0 { c = bgpu.mix4(c, life.shader.earth.wall(v.world, v.high, wx, wy, hx, hy, n, layer, vary, least, art, round, door), steep) }
         let lum: f32 = 0.0
         if rock {
             // The painting has its own hollows: they catch the light too.
@@ -187,7 +193,7 @@ pub fn fs(
         }
         // An edge where the coverage passes a half, pushed to and fro by the texture's alpha, the blades of what is under it, and
         // chance: the land is told in squares and must not look it.
-        let e = cover + (bgpu.w(c) - 0.5) * bgpu.z(look.how) + (bgpu.x(lies) - 0.5) * 0.87 * free
+        let e = cover + (bgpu.w(c) - 0.5) * bgpu.z(look.how) + (bgpu.x(lies) - 0.5) * bgpu.mix(0.87, 0.50, plain) * free
         if kind_ == 4.0 { e += h * life.shader.earth.EDGE_REACH * much }
         // Grass tongues reach into worn earth at its rim, by tufts as well as by the blades' height: both the
         // broad and fine tuft fields push its edge to and fro, only where the cover is small.
@@ -208,8 +214,8 @@ pub fn fs(
             let runs = bgpu.v2(life.shader.earth.grain(bgpu.v2(g * 0.045, v.high * 0.006 + 4.0), chance, round), life.shader.earth.grain(bgpu.v2(g * 0.016 + 7.0, v.high * 0.022), chance, round))
             let k = life.shader.crag.crag(n, v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high, (hx * hx + hy * hy).sqrt(), steep, px, bent, runs)
             // The faces are the mesh's; the beds only roughen them.
-            face_ = n.mix(k.n, 0.30).normalize()
-            one = life.shader.earth.stone_of(one, c, q, high, n, steep, v.wide, oct, chance, round).scale(bgpu.mix(1.0, k.shade, 0.22))
+            face_ = n.mix(k.n, 0.30 - 0.20 * plain).normalize()
+            one = life.shader.earth.stone_of(one, c, q, high, n, steep, v.wide, oct, chance, round).scale(bgpu.mix(1.0, k.shade, 0.22 - 0.12 * plain))
         }
         // Darker where it is wet.
         let water_ = (bgpu.y(numbers.mixes[i.to_u64()]) + 0.5).to_u32()
@@ -252,7 +258,7 @@ pub fn fs(
     }
     if left >= 0.01 {
         let look = numbers.looks[0]
-        let c = life.shader.earth.varied(uv * bgpu.x(numbers.mixes[0]), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0]), floor_, bgpu.w(look.more) - (bgpu.w(look.more) * 0.5).floor() * 2.0, base, art, round, door)
+        let c = life.shader.earth.varied(uv * bgpu.x(numbers.mixes[0]), dx * bgpu.x(numbers.mixes[0]), dy * bgpu.x(numbers.mixes[0]), floor_, bgpu.w(look.more) - (bgpu.w(look.more) * 0.5).floor() * 2.0, base, plain * life.shader.earth.PLAIN_LEVEL, art, round, door)
         let one = life.shader.as_light(bgpu.rgb(c).mul(bgpu.rgb(look.tint)))
         if (bgpu.w(look.more) * 0.5).floor() == 3.0 {
             // Moss and straw patches end by single tufts, not by a gradient: their field is pushed to and fro
@@ -260,11 +266,11 @@ pub fn fs(
             // its middle, so the patches differ less than they did. Narrow drifts of paler dry grass run along
             // the lines of the snow-drift field already read, broken by the tufts the same way.
             let field_broken = (bgpu.y(lies) + ((tuft_f1 - 0.5) * life.shader.earth.TUFT_BREAK + (tuft_f2 - 0.5) * life.shader.earth.TUFT_BREAK * 0.45 + h * life.shader.earth.TUFT_HBREAK) * tuft_on * much).clamp(0.0, 1.0)
-            field_broken = 0.5 + (field_broken - 0.5) * life.shader.earth.PATCH_KEEP
+            field_broken = bgpu.mix(0.5 + (field_broken - 0.5) * life.shader.earth.PATCH_KEEP, 0.47 + broad_ * 0.20, plain)
             one = one.mul(life.shader.earth.meadow_tint(one, h, hx_, hy_, n, field_broken, high, numbers, door))
             let drift_z = bgpu.z(lies) + (tuft_f1 - 0.5) * 0.16 * tuft_on
             let drift_band = bgpu.smoothstep(0.60, 0.71, drift_z) * (1.0 - bgpu.smoothstep(0.79, 0.91, drift_z)) * bgpu.smoothstep(0.42, 0.58, field_broken) * (1.0 - bgpu.smoothstep(0.74, 0.90, field_broken)) * much
-            one = one.mul(bgpu.v3s(1.0).mix(life.shader.earth.DRIFT_TINT, drift_band * life.shader.earth.DRIFT_AMT))
+            one = one.mul(bgpu.v3s(1.0).mix(life.shader.earth.DRIFT_TINT, drift_band * life.shader.earth.DRIFT_AMT * (1.0 - plain)))
         }
         if trample > 0.0 { one = one.mul(bgpu.v3s(1.0).mix(life.shader.earth.TRAMPLE_TINT, trample * life.shader.earth.TRAMPLE_AMT * tuft_on)) }
         own = own.add(one.scale(left))
@@ -284,14 +290,15 @@ pub fn fs(
     let tone = (v.color.y - 0.50196) * 2.0
     // Broad patches, a little lighter and darker, so that no field is one flat colour: here lusher, there paler.
     let broad = v.wide.x
-    let patchy = v.wide.y * life.shader.earth.PATCHES + (bgpu.w(lies) - 0.5) * 0.26 * oct
+    let patchy = v.wide.y * life.shader.earth.PATCHES + (bgpu.w(lies) - 0.5) * 0.26 * oct * (1.0 - plain)
+    if plain > 0.0 { patchy += broad_ * 2.0 * life.shader.earth.SHAPES * plain * (1.0 - stony) }
     own = own.mul(bgpu.v3s(1.0).add(bgpu.v3(0.30, 0.06, -0.20).scale(tone)).add(bgpu.v3(0.32, 0.10, -0.10).scale(broad)).scale(1.0 + patchy))
     // Snow: on the heights all year, first where it can lie; in winter on the plain, blown thin here and there.
     let drift = (bgpu.z(lies) - 0.5) * (1.0 - under)
     let up = bgpu.smoothstep(bgpu.x(numbers.hour.how) - 1.2, bgpu.x(numbers.hour.how) + 2.2, high + (snowy.z - 0.70) * 16.0 - snowy.y * 5.0 + drift * 9.0 + v.wide.y * 8.0 + (rough - 0.5) * 2.4) * bgpu.smoothstep(0.52, 0.70, snowy.z + drift * 0.22)
     let lying = bgpu.smoothstep(0.0, 0.16, bgpu.y(numbers.hour.how) * 1.25 - 0.42 + drift * 0.62 + (rough - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * bgpu.step(0.01, bgpu.y(numbers.hour.how))
     let snow = up.max(lying).clamp(0.0, 1.0)
-    let near_ = ((px - 2.4) * 0.35).clamp(0.0, 1.0)
+    let near_ = ((px - 2.4) * 0.35).clamp(0.0, 1.0) * (1.0 - plain)
     let snow_grain: f32 = 1.0
     if near_ > 0.0 {
         let grit_ = life.shader.earth.grit_of(own, q, qx, qy, chance, round, door)
@@ -331,7 +338,7 @@ pub fn fs(
         let which = (bgpu.px(top) + 0.5).to_u32()
         let copies = bgpu.x(numbers.mixes[which.to_u64()])
         // Reading the painting three times more is for a strong machine; another keeps what it has.
-        let deep = bgpu.select_f32(0.0, bgpu.smoothstep(0.7, 1.6, px) * (1.0 - snow) * bgpu.mix(0.45, 1.0, wet), bgpu.w(numbers.hour.mood) > 0.5)
+        let deep = bgpu.select_f32(0.0, bgpu.smoothstep(0.7, 1.6, px) * (1.0 - plain) * (1.0 - snow) * bgpu.mix(0.45, 1.0, wet), bgpu.w(numbers.hour.mood) > 0.5)
         // Relief follows the tufts too: stronger in them, weaker in short grass, and smooth in a trodden path.
         if top_kind == 3.0 { deep = deep * bgpu.mix(life.shader.earth.SHORT_RELIEF, life.shader.earth.TUFT_RELIEF, tuft_clump) }
         if top_kind == 4.0 { deep = deep * bgpu.mix(1.0, life.shader.earth.PATH_RELIEF, worn_mid) }

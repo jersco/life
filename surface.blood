@@ -75,6 +75,9 @@ pub struct Paint {
     pub wets: Option<u32> = .None
     /// How it gleams when it is wet (`Sky.mood`), 0 to 1: paving does, grass does not.
     pub gleams: f32 = 0.0
+    /// In a `life.Mixed`: how plain it is, 0 to 1. At 0 it is its painting, grain and all; at 1 one clean colour in broad soft
+    /// shapes, with nothing small in it.
+    pub plain: f32 = 0.0
 }
 
 /// Ground whose layers are painted at once, each pixel lit a single time however many layers there are: for all that lies still
@@ -263,7 +266,7 @@ priv fn numbers_of(m: life.Mesh, light: life.Sky, textured: bool, lamps: life.La
             how: life.four(std.num.min<u32>(p.texture, last).to_f32(), std.num.max<f32>(p.soft, 0.0), std.num.max<f32>(p.ragged, 0.0), p.cover)
             more: life.four(p.drift_x, p.drift_y, under_of(p, last, light.is_there()), std.num.clamp<f32>(p.vary, 0.0, 1.0) + (if p.rock { 4.0 } else if p.water { 2.0 } else if p.meadow { 6.0 } else if p.tufts is .Some(_) { 8.0 } else { 0.0 }))
         }
-        out.mixes[i] = life.four(p.copies, if p.wets is .Some(w) { std.num.min<u32>(w, 8u32).to_f32() } else { 0.0 }, p.gleams, 0.0)
+        out.mixes[i] = life.four(p.copies, if p.wets is .Some(w) { std.num.min<u32>(w, 8u32).to_f32() } else { 0.0 }, p.gleams, p.plain)
     }
     life.told(out)
 }
