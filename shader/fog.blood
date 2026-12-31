@@ -2,33 +2,105 @@ namespace life.shader
 
 /// The fog of `Sky.mood`, that lies over the ground at one height. `air.blood` lays it as a sheet over all that stands in it. A
 /// sheet ends sharply where a hill comes through it, so the ground itself goes on with the same fog from there, thinner and
-/// thinner up the slope (`up_the_slope`). It needs `numbers.hour`, the lamps, and `chance`, which is `life.soil`.
+/// thinner up the slope (`up_the_slope`), in tongues that climb higher here and lower there. It needs `numbers.hour`, the
+/// lamps, and `chance`, which is `life.soil`.
 /// points over the ground: to the knee of who walks in it (`FOG_LIES` in air.blood)
 pub const FOG_LIES: f32 = 6.0
-/// points higher up nothing is left of it
+/// points higher up nothing is left of it, in the middle of where its tongues end (`up_the_slope`)
 pub const FOG_CLIMBS: f32 = 44.0
+/// 8..32 points: the lowest a tongue up a slope ends, where the mist lies thinnest
+pub const FOG_TONGUE_LO: f32 = 20.0
+/// 40..90 points: the highest a tongue up a slope ends, where the mist pours up the hill
+pub const FOG_TONGUE_HI: f32 = 70.0
+/// 0.2..0.5 how thick the drift must be for a bank to begin, and for it to be all there: lower, and more of the land lies in it
+pub const FOG_FROM: f32 = 0.38
+pub const FOG_FULL: f32 = 0.72
+/// 0..0.8 how much the smaller drift tears the edges of the banks and breaks holes in them
+pub const FOG_TEAR: f32 = 0.55
+/// 0..0.7 how strong the thin wisps that reach out of the banks are, of the most fog
+pub const FOG_WISP: f32 = 0.38
+/// 0..0.8 how much a quiet patch of the land holds the mist off it, leaving clear lanes between the banks
+pub const FOG_LANE: f32 = 0.45
+/// 0..0.6 how much the mist glows warm on its sunward edge in a low sun, dawn and dusk
+pub const FOG_SUN_GLOW: f32 = 0.22
+/// 0..1.5 how much the lamps thin the mist about them: it saturates, so no clear disc is burnt round a lamp
+pub const FOG_LAMP_CLEARS: f32 = 0.60
 /// what the night gives it
-pub const FOG_COLD: bgpu.Vec3 = bgpu.v3(0.026, 0.054, 0.058)
+pub const FOG_COLD: bgpu.Vec3 = bgpu.v3(0.052, 0.078, 0.086)
+/// 0.3..1.2 how much of the sky's light it gives back: under 0.6 it looks like a stain on the ground
+pub const FOG_SKY: f32 = 0.72
 /// how much of the lamps' light it holds
 pub const FOG_LAMP: f32 = 0.10
 /// how much it hides where it is thickest
-pub const FOG_MOST: f32 = 0.70
+pub const FOG_MOST: f32 = 0.58
+
+/// The broad drift of the mist at `place`: long banks stretched along the land, creeping slowly across them. One read,
+/// shared by the sheet and the slope, so the tongues up a hill follow the same banks the sheet lies in.
+fn fog_broad(place: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler, door: bgpu.Door) -> simd<f32, 4> {
+    let q = place * bgpu.v2(1.0, 2.0)
+    let along = bgpu.px(q) * 0.94 + bgpu.py(q) * 0.34
+    let across = -bgpu.px(q) * 0.34 + bgpu.py(q) * 0.94
+    bgpu.sample_level_layer(chance, round, bgpu.v2(along * 0.00021739, across * 0.00052632) + door.time * bgpu.v2(0.0007, 0.0013), 0, 2.0)
+}
+
+/// The mist at `place` from its broad drift `broad`: torn banks with thin wisps reaching out of their edges, and clear
+/// lanes between them. Broad banks drift one way and bend the smaller ones that drift through them, so the wisps curl.
+/// `scale` is how much of it will show (the slope's fade), so colour is not worked out for an alpha nothing will take.
+/// The smaller drift is not read in a clear lane, nor from far out, where its wisps would be finer than a pixel.
+fn fog_from(
+    broad: simd<f32, 4>,
+    place: simd<f32, 2>,
+    light: bgpu.Vec3,
+    hour: life.Hour,
+    dusk: simd<f32, 2>,
+    scale: f32,
+    chance: bgpu.Tex2DArray,
+    round: bgpu.Sampler,
+    door: bgpu.Door,
+) -> simd<f32, 4> {
+    let px = door.zoom * door.scale
+    // The banks, held off a quiet patch, so the lanes between them stay clear.
+    let bank = bgpu.z(broad) * bgpu.mix(1.0 - FOG_LANE, 1.0, bgpu.w(broad))
+    // Which way the bank's edge faces the sun, for the warm glow in a low sun: there the mist thins toward the sun.
+    let grad = bgpu.v2(bgpu.dpdx_f32(bank), bgpu.dpdy_f32(bank))
+    let sunward = (-bgpu.dot2(grad, life.shader.sun_side(door)) * 140.0 / px.max(0.35)).clamp(0.0, 1.0)
+    let fine = bgpu.smoothstep(0.50, 1.10, px)
+    let small_z: f32 = 0.5
+    if bank > 0.20 && fine > 0.0 {
+        let q = place * bgpu.v2(1.0, 2.0)
+        let turned = bgpu.v2(bgpu.px(q) * 0.8 + bgpu.py(q) * 0.6, bgpu.py(q) * 0.8 - bgpu.px(q) * 0.6)
+        let warped = (turned + (bgpu.yx(broad) - 0.5) * 300.0) * 0.00076923 - door.time * bgpu.v2(0.0018, 0.0008)
+        small_z = bgpu.z(bgpu.sample_level_layer(chance, round, warped, 0, 1.6))
+    }
+    // The smaller drift tears the bank most at its edge, and thins its body here and there.
+    let edge = (1.0 - (bank * 2.0 - 1.0).abs()).clamp(0.0, 1.0)
+    let torn = bank + (small_z - 0.5) * FOG_TEAR * fine * (0.45 + 0.55 * edge)
+    let body = bgpu.smoothstep(FOG_FROM, FOG_FULL, torn) * bgpu.mix(1.0, (0.72 + 0.56 * small_z).min(1.0), fine)
+    // A lamp thins the body of the mist about it, softly and without a hard edge: what it has saturates, so no clear disc
+    // is burnt round the lamp. The wisps are not thinned: they catch the lamplight.
+    let lamp = light.dot(bgpu.v3(0.4, 0.5, 0.1)).max(0.0)
+    let body_a = body.min(1.0) / (1.0 + FOG_LAMP_CLEARS * lamp / (1.0 + lamp))
+    // Thin wisps reach out of the banks where the smaller drift runs high, and die into the lanes.
+    let wisp = bgpu.smoothstep(0.50, 0.85, small_z) * bgpu.smoothstep(0.14, 0.38, bank) * (1.0 - body) * FOG_WISP * fine
+    let a = (body_a + wisp * (1.0 - body_a)) * bgpu.x(hour.mood) * bgpu.z(hour.mood) * FOG_MOST
+    if a * scale <= 0.0015 { return bgpu.v4s(0.0) }
+    let sun = bgpu.rgb(hour.sun)
+    let low_sun = (1.0 - bgpu.smoothstep(0.10, 0.75, bgpu.w(hour.sun))) * (1.0 - 0.8 * bgpu.w(hour.sky))
+    let glow = FOG_SUN_GLOW * low_sun * (body * (1.0 - body) * 4.0 * (0.25 + 0.75 * sunward) + wisp * 0.8)
+    let seen_ = FOG_COLD.scale(bgpu.mix(1.0, 0.75, lamps_lit(dusk))).add(bgpu.rgb(hour.sky).scale(FOG_SKY)).add(sun.scale(0.10)).add(sun.scale(glow)).add(light.mul(bgpu.v3(1.0, 1.35, 2.2)).scale(FOG_LAMP))
+    as_seen(seen_, hour).to4(a)
+}
 
 /// Its colour as it is seen and how much it hides at a place of the ground, in the lamps' `light` there. Broad banks drift one
 /// way and bend the smaller ones that drift through them.
 pub fn fog_at(place: simd<f32, 2>, light: bgpu.Vec3, hour: life.Hour, dusk: simd<f32, 2>, chance: bgpu.Tex2DArray, round: bgpu.Sampler, door: bgpu.Door) -> simd<f32, 4> {
-    let q = place * bgpu.v2(1.0, 2.0)
-    let t = door.time
-    let broad = bgpu.sample_level_layer(chance, round, q / 3100.0 + t * bgpu.v2(0.0011, -0.0005), 0, 2.0)
-    let small = bgpu.sample_level_layer(chance, round, (bgpu.v2(bgpu.px(q) * 0.8 + bgpu.py(q) * 0.6, bgpu.py(q) * 0.8 - bgpu.px(q) * 0.6) + (bgpu.yx(broad) - 0.5) * 260.0) / 1300.0 - t * bgpu.v2(0.0016, 0.0009), 0, 1.6)
-    let thick = bgpu.z(broad) * 0.55 + bgpu.z(small) * 0.45
-    // A lamp eats it about itself, and lights what is left.
-    let a = bgpu.smoothstep(0.38, 0.70, thick) / (1.0 + 1.6 * light.dot(bgpu.v3(0.4, 0.5, 0.1))) * bgpu.z(hour.mood) * bgpu.x(hour.mood) * FOG_MOST
-    let seen_ = FOG_COLD.scale(bgpu.mix(1.0, 0.75, lamps_lit(dusk))).add(bgpu.rgb(hour.sky).scale(0.45)).add(bgpu.rgb(hour.sun).scale(0.06)).add(light.mul(bgpu.v3(1.0, 1.35, 2.2)).scale(FOG_LAMP))
-    as_seen(seen_, hour).to4(a)
+    if bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return bgpu.v4s(0.0) }
+    fog_from(fog_broad(place, chance, round, door), place, light, hour, dusk, 1.0, chance, round, door)
 }
 
-/// The ground's colour, as it is seen, where it rises out of the sheet at `high` points: right at the sheet it is as thick as that.
+/// The ground's colour, as it is seen, where it rises out of the sheet at `high` points: right at the sheet it is as thick as
+/// that, and up the slope it thins in tongues, ending anywhere from `FOG_TONGUE_LO` to `FOG_TONGUE_HI` points high as the
+/// broad drift already read for the banks wanders, instead of at one height for every hill.
 pub fn up_the_slope(
     c: bgpu.Vec3,
     place: simd<f32, 2>,
@@ -40,12 +112,17 @@ pub fn up_the_slope(
     round: bgpu.Sampler,
     door: bgpu.Door,
 ) -> bgpu.Vec3 {
-    if high <= FOG_LIES || high >= FOG_CLIMBS || bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return c }
-    let fog = fog_at(place, light, hour, dusk, chance, round, door)
-    c.mix(bgpu.rgb(fog), bgpu.w(fog) * (1.0 - bgpu.smoothstep(FOG_LIES, FOG_CLIMBS, high)))
+    if high <= FOG_LIES || high >= FOG_TONGUE_HI || bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return c }
+    let broad = fog_broad(place, chance, round, door)
+    let top = bgpu.mix(FOG_TONGUE_LO, FOG_TONGUE_HI, bgpu.w(broad))
+    if high >= top { return c }
+    let fade = 1.0 - bgpu.smoothstep(FOG_LIES, top, high)
+    if fade <= 0.01 { return c }
+    let fog = fog_from(broad, place, light, hour, dusk, fade, chance, round, door)
+    c.mix(bgpu.rgb(fog), bgpu.w(fog) * fade)
 }
 /// What the lamps give it at a corner of the ground.
 pub fn slope_light(place: simd<f32, 2>, high: f32, hour: life.Hour, lit: life.Lit, dusk: simd<f32, 2>, door: bgpu.Door) -> bgpu.Vec3 {
-    if high <= FOG_LIES - 30.0 || high >= FOG_CLIMBS + 30.0 || bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return bgpu.v3s(0.0) }
+    if high <= FOG_LIES - 30.0 || high >= FOG_TONGUE_HI + 30.0 || bgpu.x(hour.mood) * bgpu.z(hour.mood) <= 0.0 { return bgpu.v3s(0.0) }
     lamplight(place, lit, dusk, door)
 }

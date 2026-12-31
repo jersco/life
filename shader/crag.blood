@@ -1,0 +1,82 @@
+/// The rock of a mountain nearer than its mesh has it: beds of stone that lie one on the other, each with a shelf on top and a dark
+/// crease at its foot, broken by joints into blocks that lean each their own way. The mesh has a point every half tile and knows only
+/// ridges and gullies; what is finer is worked out here for each pixel, and only for how it is lit: nobody stands on it.
+namespace life.shader.crag
+
+@derive(Copy)
+struct Crag {
+    /// which way the rock faces here
+    pub n: bgpu.Vec3
+    /// how much light its creases leave, and how this block's stone differs
+    pub shade: f32
+}
+
+/// points of height in a great bed, and how many lesser beds lie in one
+const BED: f32 = 46.0
+const LESSER: f32 = 3.7
+/// 0..1.5 how far a shelf turns up to the sky, and how far a face stands out
+const SHELF: f32 = 0.85
+/// 0..0.6 how far a block leans its own way
+const LEAN: f32 = 0.34
+/// 0..1 how dark creases and joints are
+const CREASE: f32 = 0.62
+
+fn thrown(x: f32, y: f32) -> f32 { life.shader.dice_at(x.floor().to_i32(), y.floor().to_i32(), 7) }
+
+/// One size of bed at `t`, counted in beds, of which `change` go by from this pixel to the next: how far the rock turns up, how dark
+/// it is, and by how much this bed is lighter than others.
+fn bed(t: f32, change: f32) -> bgpu.Vec3 {
+    let seen = bgpu.smoothstep(0.45, 0.16, change)
+    if seen <= 0.0 { return bgpu.v3s(0.0) }
+    let f = bgpu.fract(t)
+    // Every bed's shelf is as broad as it likes.
+    let own = thrown(t, 3.0)
+    let from_ = 0.62 + 0.24 * own
+    let soft = 0.05 + change
+    let shelf = bgpu.smoothstep(from_ - soft, from_ + soft, f) * bgpu.smoothstep(1.0, 1.0 - soft, f)
+    let crease = bgpu.smoothstep(0.16 + soft, 0.0, f) * bgpu.smoothstep(0.0, soft * 0.5, f)
+    bgpu.v3(shelf - 0.22 * (1.0 - shelf), crease, own - 0.5).scale(seen)
+}
+
+/// How far along a wall that faces `n` a place of the level is: whichever way of the tiles the wall runs.
+fn along(flat_: simd<f32, 2>, n: bgpu.Vec3) -> f32 {
+    bgpu.select_f32((bgpu.py(flat_) * 2.0 + bgpu.px(flat_)) * 0.7071, (bgpu.py(flat_) * 2.0 - bgpu.px(flat_)) * 0.7071, n.x.abs() > n.y.abs())
+}
+
+/// `n` is how the mesh faces, `flat_` the place on the level, `lift` how many points over it, `lift_change` how much of that goes by from
+/// one pixel to the next, `steep` how much of a wall it is, `px` pixels to a point, `bent` how the beds lie
+/// here, and `runs` the chutes down the wall and where beds show, each 0 to 1.
+fn crag(n: bgpu.Vec3, flat_: simd<f32, 2>, lift: f32, lift_change: f32, steep: f32, px: f32, bent: f32, runs: simd<f32, 2>) -> Crag {
+    let out = Crag { n, shade: 1.0 }
+    if steep <= 0.0 { return out }
+    // Beds dip and swell as they go along.
+    let high = lift + bent * 34.0
+    let great = bed(high / BED, lift_change / BED)
+    let less = bed(high * LESSER / BED + 0.37, lift_change * LESSER / BED)
+    // Here a wall stands whole, there it lies open bed by bed.
+    let shows = 0.25 + 0.95 * bgpu.smoothstep(0.28, 0.68, bgpu.py(runs))
+    let up = (great.x * 0.75 + less.x * 0.45) * shows
+    let chute = bgpu.smoothstep(0.46, 0.20, bgpu.px(runs))
+    let dark = ((great.y + less.y * 0.5) * shows + chute * 0.45).min(1.0)
+    let own = great.z * 0.26 + less.z * 0.14 + (bgpu.px(runs) - 0.5) * 0.30
+    let aside = bgpu.v2s(0.0)
+    // Joints: along whichever way of the tiles the wall runs, in blocks as long as each bed has them.
+    let near_ = bgpu.smoothstep(0.45, 1.1, px)
+    if near_ > 0.0 {
+        let layer = (high * LESSER / BED + 0.37).floor()
+        let long = 15.0 + 26.0 * thrown(layer, 11.0)
+        let u = along(flat_, n) / long + thrown(layer, 5.0) * 9.0 + bent * 3.0
+        let f = bgpu.fract(u)
+        let wide = (1.1 / px + 0.7) / long
+        let joint = bgpu.smoothstep(wide, 0.0, f.min(1.0 - f))
+        dark = (dark + joint * 0.5 * near_ * shows).min(1.0)
+        let a = thrown(u, layer) - 0.5
+        let b = thrown(u, layer + 31.0) - 0.5
+        aside = bgpu.v2(a, b) * (LEAN * 2.0 * near_)
+        own += a * 0.22 * near_
+    }
+    let level = bgpu.v2(n.x, n.y)
+    out.n = bgpu.v3p(level * (1.0 - 0.30 * up * steep) + aside * steep, n.z + SHELF * up * steep).normalize()
+    out.shade = (1.0 - CREASE * dark * steep) * (1.0 + own * steep)
+    out
+}

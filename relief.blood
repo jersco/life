@@ -44,6 +44,9 @@ pub struct Rock {
     /// Gullies: how deep in steps, and how many tiles apart.
     pub gullies: f32 = 3.0
     pub gully: f32 = 4.0
+    /// Valleys between their ridges: how much of the height they take, 0 to 1, and how many tiles apart the ridges stand.
+    pub cut: f32 = 0.62
+    pub ridges: f32 = 15.0
     /// How fast they rise from behind, in steps to a tile, and how high the highest may go.
     pub behind: f32 = 1.9
     pub most: f32 = 260.0
@@ -368,6 +371,20 @@ priv fn massif(k: life.Rock, great: Peaks, small: Peaks, x: f32, y: f32, room: f
     h + (tables - h) * table
 }
 
+/// How much of its height rock keeps at a place where it has `room`, 0 to 1: all of it on a ridge, less between them. Ridges meet
+/// and part, and lesser ones run off the great ones. `keep_open` says only how high the highest may stand, and that is a plain
+/// slope; what is cut from it here is what makes it a range.
+priv fn ridged(k: life.Rock, x: f32, y: f32, room: f32) -> f32 {
+    let px = x + life.wavy(x, y, 9.0, 151u64) * 7.0 + life.wavy(x, y, 3.1, 153u64) * 1.6
+    let py = y + life.wavy(x, y, 9.0, 152u64) * 7.0 + life.wavy(x, y, 3.1, 154u64) * 1.6
+    let edge: fn(f32) -> f32 = { v => let e = std.num.clamp<f32>(1.0 - std.f32.abs(v) * 3.6, 0.0, 1.0); e * (0.45 + 0.55 * e) }
+    let great = edge(life.wavy(px, py, k.ridges, 155u64))
+    let less = edge(life.wavy(px, py, k.ridges * 0.43, 156u64))
+    let least = edge(life.wavy(px, py, k.ridges * 0.19, 157u64))
+    let ridge = std.num.min<f32>(great * 0.66 + less * (0.16 + 0.26 * great) + least * 0.12, 1.0)
+    1.0 - k.cut * (1.0 - ridge) * life.eased(6.0, 26.0, room)
+}
+
 /// Gullies: stripes that run down the slope, small ones into large ones, as water cuts them. Each size takes the slope
 /// that the larger ones left, so that they branch. Gives what to add to the height, in steps.
 priv fn gullies(k: life.Rock, x: f32, y: f32, down_x: f32, down_y: f32, strength: f32) -> f32 {
@@ -474,6 +491,11 @@ priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> 
     // Opened up first and smoothed, so that no straight line of `keep_open` is left in it; then the gullies, and the
     // little they broke is mended.
     keep_open(mut high, rock, wide)
+    for at in 0..n {
+        if rock[at] <= 0.05 { continue }
+        let (x, y) = ((at % wide).to_f32() / 2.0 - PAD.to_f32(), (at / wide).to_f32() / 2.0 - PAD.to_f32())
+        high[at] = 2.0 + (high[at] - 2.0) * ridged(m, x, y, rock[at])
+    }
     let smoothed = blurred(high, wide, 1u64)
     for at in 0..n { if rock[at] > 0.05 { high[at] = high[at] * 0.45 + smoothed[at] * 0.55 } }
     let cut: Vec<(u64, f32)> = []

@@ -126,6 +126,8 @@ pub fn fs(
     let rough: f32 = 0.0
     let stony: f32 = 0.0
     let bump: f32 = 0.0
+    // Which way the rock faces, nearer than the mesh has it.
+    let face_ = n
     let wet: f32 = 0.0
     // The layer that shows most, and how much of it there is.
     let top = bgpu.v2s(0.0)
@@ -152,7 +154,7 @@ pub fn fs(
             // The painting has its own hollows: they catch the light too.
             lum = bgpu.rgb(c).dot(bgpu.v3s(0.33))
             let from_ = life.shader.sun_side(door)
-            lum = ((-bgpu.dpdx_f32(lum) * bgpu.px(from_) - bgpu.dpdy_f32(lum) * bgpu.py(from_)) * 5.6).clamp(-0.5, 0.5)
+            lum = ((-bgpu.dpdx_f32(lum) * bgpu.px(from_) - bgpu.dpdy_f32(lum) * bgpu.py(from_)) * 1.6).clamp(-0.5, 0.5)
         }
         // An edge where the coverage passes a half, pushed to and fro by the texture's alpha, the blades of what is under it, and
         // chance: the land is told in squares and must not look it.
@@ -161,7 +163,17 @@ pub fn fs(
         let a = bgpu.smoothstep(-soft, soft, e) * bgpu.smoothstep(0.022, 0.092, covers) * bgpu.w(look.tint)
         if a <= 0.002 { continue }
         let one = life.shader.as_light(bgpu.rgb(c).mul(bgpu.rgb(look.tint)))
-        if rock { one = life.shader.earth.stone_of(one, c, q, high, n, steep, v.wide, oct, chance, round) }
+        if rock {
+            // Its painting is only the grain of the stone: how it breaks is told by its beds.
+            one = one.mix(life.shader.earth.ROCK_MEAN.scale(0.62 + 0.42 * bgpu.x(lies) + 0.34 * bgpu.z(lies)), 0.72)
+            let bent = life.shader.earth.grain(q * 0.0085, chance, round) + life.shader.earth.grain(bgpu.mul_vec2(life.shader.earth.R2, q) * 0.036, chance, round) * 0.30
+            // Beds come and go along a wall, and water runs down it in chutes.
+            let g = life.shader.crag.along(v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), n)
+            let runs = bgpu.v2(life.shader.earth.grain(bgpu.v2(g * 0.045, v.high * 0.006 + 4.0), chance, round), life.shader.earth.grain(bgpu.v2(g * 0.016 + 7.0, v.high * 0.022), chance, round))
+            let k = life.shader.crag.crag(n, v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high, (hx * hx + hy * hy).sqrt(), steep, px, bent, runs)
+            face_ = k.n
+            one = life.shader.earth.stone_of(one, c, q, high, k.n, steep, v.wide, oct, chance, round).scale(k.shade)
+        }
         // Darker where it is wet.
         let water_ = (bgpu.y(numbers.mixes[i.to_u64()]) + 0.5).to_u32()
         if water_ > 0 { one = one.mul(bgpu.v3s(1.0).mix(bgpu.v3(0.60, 0.66, 0.72), bgpu.smoothstep(0.18, 0.5, of_paint(water_, v.low, v.top)))) }
@@ -185,6 +197,10 @@ pub fn fs(
         if left > bgpu.py(top) { top = bgpu.with_px(top, 0.0) }
     }
 
+    // Snow lies as the mountain does; of its ledges it takes only the broad ones, here and there.
+    let snowy = n.mix(face_, stony * 0.42 * bgpu.smoothstep(0.35, 0.75, bgpu.x(lies))).normalize()
+    // From here on the ground faces as its rock does, where rock is what shows.
+    n = n.mix(face_, stony).normalize()
     let tone = (v.color.y - 0.50196) * 2.0
     // Broad patches, a little lighter and darker, so that no field is one flat colour: here lusher, there paler.
     let broad = v.wide.x
@@ -192,7 +208,7 @@ pub fn fs(
     own = own.mul(bgpu.v3s(1.0).add(bgpu.v3(0.30, 0.06, -0.20).scale(tone)).add(bgpu.v3(0.32, 0.10, -0.10).scale(broad)).scale(1.0 + patchy))
     // Snow: on the heights all year, first where it can lie; in winter on the plain, blown thin here and there.
     let drift = (bgpu.z(lies) - 0.5) * (1.0 - under)
-    let up = bgpu.smoothstep(bgpu.x(numbers.hour.how) - 1.2, bgpu.x(numbers.hour.how) + 2.2, high + (n.z - 0.62) * 9.0 + drift * 6.0 + (rough - 0.5) * 2.4) * bgpu.smoothstep(0.34, 0.52, n.z + drift * 0.12)
+    let up = bgpu.smoothstep(bgpu.x(numbers.hour.how) - 1.2, bgpu.x(numbers.hour.how) + 2.2, high + (snowy.z - 0.70) * 16.0 - snowy.y * 5.0 + drift * 9.0 + v.wide.y * 8.0 + (rough - 0.5) * 2.4) * bgpu.smoothstep(0.52, 0.70, snowy.z + drift * 0.22)
     let lying = bgpu.smoothstep(0.0, 0.16, bgpu.y(numbers.hour.how) * 1.25 - 0.42 + drift * 0.62 + (rough - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * bgpu.step(0.01, bgpu.y(numbers.hour.how))
     let snow = up.max(lying).clamp(0.0, 1.0)
     let near_ = ((px - 2.4) * 0.35).clamp(0.0, 1.0)

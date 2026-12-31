@@ -104,6 +104,9 @@ fn waves(q: simd<f32, 2>, qx: simd<f32, 2>, qy: simd<f32, 2>, chance: bgpu.Tex2D
     bgpu.v4(bgpu.x(w), bgpu.px(leans), bgpu.py(leans), bgpu.w(w))
 }
 
+/// what stone is like where its painting is not looked at closely, as light
+const ROCK_MEAN: bgpu.Vec3 = bgpu.v3(0.105, 0.098, 0.100)
+
 /// 0.1..0.8 how white snow is
 const SNOW: f32 = 0.40
 /// 0..1.2 land: broad light and dark patches

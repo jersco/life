@@ -90,14 +90,17 @@ pub fn fs(
     @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
     @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
 ) -> simd<f32, 4> {
-    let cover = bgpu.door_cover(door, v.on) * bgpu.x(numbers.hour.mood)
-    let night = life.shader.lamps_lit(lamps_now(numbers))
     if v.what.x < 0.5 {
+        // No fog in this hour, or none asked for: the sheet is not drawn then, and nothing is read where it shows nothing.
+        if bgpu.x(numbers.hour.mood) * bgpu.z(numbers.hour.mood) <= 0.0 || v.what.y <= 0.0 { return bgpu.v4s(0.0) }
         let fog = life.shader.fog_at(v.world, v.light, numbers.hour, lamps_now(numbers), chance, round, door)
         let a = bgpu.w(fog) * v.what.y * bgpu.door_cover(door, v.on)
+        if a <= 0.0 { return bgpu.v4s(0.0) }
         return bgpu.rgb(fog).scale(a).to4(a)
     }
+    let cover = bgpu.door_cover(door, v.on) * bgpu.x(numbers.hour.mood)
     if v.what.x < 1.5 {
+        let night = life.shader.lamps_lit(lamps_now(numbers))
         let d = bgpu.dot2(v.at, v.at)
         let f = (1.0 - d).max(0.0)
         let core = LAMP_NARROW / (LAMP_NARROW + d)
