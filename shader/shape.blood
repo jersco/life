@@ -182,6 +182,9 @@ fn light_of(stuff: u32, numbers: life.LandNumbers) -> bgpu.Vec3 {
 /// How many shingles' stuffs of leaves there are to one of theirs.
 const LEAVES: f32 = 2.6
 
+/// How much of a leaf's light comes from the round mass it belongs to, and not from its own flat face.
+const LEAF_ROUND: f32 = 0.9
+
 /// The same place in flat faces: each triangle looks one way, and what it is laid of are faces on it (`faced.blood`).
 fn in_faces(
     v: Varying,
@@ -207,6 +210,8 @@ fn in_faces(
     } else if leaf {
         // Leaves are soft dabs of paint, cool and dark below, warm and light where they look up: no joints, no rows.
         let dabs = life.shader.grain(bgpu.v3p(v.uv * LEAVES * 1.6, 3.0)) * 0.62 + life.shader.grain(bgpu.v3p(v.uv * LEAVES * 4.3, 11.0)) * 0.38
+        // A mass of leaves is round, not cut: it looks the way its maker says, with only a breath of its faces left.
+        n = n.mix(smooth, LEAF_ROUND).add(smooth.scale(1e-9)).normalize()
         let up = (n.z * 0.62 + 0.38).clamp(0.0, 1.0)
         own = life.shader.leaf_tone(bgpu.rgb(v.tint), bgpu.py(v.dark), 1.0).scale(0.42 + 0.66 * open)
         own = own.scale(0.84 + 0.32 * dabs).mul(bgpu.v3(0.52, 0.66, 0.78).mix(bgpu.v3(1.36, 1.24, 0.84), up))
