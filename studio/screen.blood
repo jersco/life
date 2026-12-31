@@ -4,7 +4,7 @@ namespace life.studio
 const SIDE: f32 = 208.0
 const RIGHT: f32 = 316.0
 /// The stand reaches this much below the window, so that what stands in its middle has the room over it.
-priv const LOW: f32 = 1.30
+const LOW: f32 = 1.30
 /// How far off it may be looked at.
 priv const LEAST: f32 = 0.5
 
@@ -36,8 +36,8 @@ pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, s
             v.stack("stand", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h * LOW) }) { mut v =>
                 let camera = life.eye(mut v, 24.0, LEAST, WIDE, HIGH, .Some((WIDE / 2.0, HIGH / 2.0)), .Box, false)
                 r.aims(mut v, camera, size)
-                stand(mut v, r.stands(camera), camera)
-                if r.together { r.names(mut v, e, camera, size) } else if r.grid && r.metre > 0.0 { r.metres(mut v, camera, size) }
+                stand(mut v, r.stands(camera, size), camera)
+                if r.together { r.names(mut v, e, camera, size) } else if r.grid && r.metre > 0.0 && r.strip is .None { r.metres(mut v, camera, size) }
                 // Its time goes on, and with it what is drawn.
                 v.keep_drawing()
             }
@@ -54,7 +54,7 @@ priv fn Room.aims(r: Room, mut v: ui.View<Msg>, camera: ui.Zoom, size: ui.Size) 
     let (sides, taken) = (r.sides.to_f32() + 1.0, r.taken.to_f32() + 1.0)
     if kept[1u64] != taken && r.shown.thing < r.things.len() {
         let (_, wide, deep) = r.rows()
-        let fits = if r.together { std.num.min<f32>(size.w / std.num.max<f32>(wide, 1.0), size.h * 0.80 / std.num.max<f32>(deep, 1.0)) * 0.96 } else { size.h * (if r.seen == .Both { 0.44f32 } else { 0.62 }) / std.num.max<f32>(r.things[r.shown.thing].size, 1.0) }
+        let fits = if r.strip is .Some(s) { size.h / s.cells(size).1.to_f32() * 0.80 / std.num.max<f32>(r.things[r.shown.thing].size, 1.0) } else if r.together { std.num.min<f32>(size.w / std.num.max<f32>(wide, 1.0), size.h * 0.80 / std.num.max<f32>(deep, 1.0)) * 0.96 } else { size.h * (if r.seen == .Both { 0.44f32 } else { 0.62 }) / std.num.max<f32>(r.things[r.shown.thing].size, 1.0) }
         let scale = std.num.clamp<f32>(fits, LEAST, 24.0)
         let token = if kept[1u64] == 0.0 { motion.INSTANT } else { motion.SETTLE }
         v.slide_to(camera.scale, scale, token)
@@ -164,11 +164,15 @@ priv fn Room.sides_row(r: Room, mut v: ui.View<Msg>, e: vein.Env) {
             let sides: [(str, f32); 4] = [("Front", 0.0), ("3/4", 45.0), ("Side", 90.0), ("Back", 180.0)]
             for (name, turn) in sides { vein.button(mut v, e, name, name, .Side(turn), small()) }
             vein.button(mut v, e, "together", if r.together { "This one" } else { "The whole shelf" }, .Together(!r.together), small())
+            let act = std.num.min<u64>(r.shown.act, t_acts(r).len().saturating_sub(1u64))
+            if act < t_acts(r).len() { vein.button(mut v, e, "strip", if r.strip is .Some(_) { "Once" } else { "All of it" }, .Strip(if r.strip is .Some(_) { .None } else { .Some(Strip { many: 8u64, step: std.num.max<f32>(t_acts(r)[act].secs, 0.8) / 8.0 }) }), small()) }
             vein.button(mut v, e, "spin", if r.spins { "Stand still" } else { "Go round" }, .Spin(!r.spins), small())
             if r.metre > 0.0 && !r.together { vein.button(mut v, e, "grid", if r.grid { "No metres" } else { "Metres" }, .Grid(!r.grid), small()) }
         }
     }
 }
+
+priv fn t_acts(r: Room) -> Vec<Act> { if r.thing() is .Some(t) { t.acts.clone() } else { [] } }
 
 priv fn Room.known(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>) {
     let .Some(t) = r.thing() else { return }

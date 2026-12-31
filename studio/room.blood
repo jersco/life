@@ -64,15 +64,45 @@ pub struct Shown {
 pub enum Seen { Before, After, Both }
 
 /// All that is to be seen: one, a thing and what was made of it beside each other on the screen, or a shelf in rows.
-fn Room.stands(r: Room, camera: ui.Zoom) -> Vec<Shown> {
+fn Room.stands(r: Room, camera: ui.Zoom, size: ui.Size) -> Vec<Shown> {
     let one = r.shown
     let .Some(t) = r.thing() else { return [] }
+    if r.strip is .Some(s) {
+        // Each in the middle of its own part of the window, whatever side they are seen from.
+        let (across, down) = s.cells(size)
+        let round = life.Round.of(camera.turn.x)
+        let out: Vec<Shown> = []
+        for k in 0..s.many {
+            let (w, h) = (size.w / across.to_f32(), size.h / down.to_f32())
+            let (sx, sy) = (((k % across).to_f32() + 0.5) * w - size.w / 2.0, ((k / across).to_f32() + FOOT) * h - size.h * LOW / 2.0)
+            let (x, y) = round.back(sx / camera.scale.x, sy / camera.scale.x)
+            out.push(Shown { x: WIDE / 2.0 + x, y: HIGH / 2.0 + y, secs: one.secs + k.to_f64() * s.step.to_f64(), ..one })
+        }
+        return out
+    }
     if r.together { return [ Shown { thing: p.thing, x: p.x, y: p.y, secs: one.secs, light: one.light } for p in r.rows().0 ] }
     let other = r.made is .Some(m) && m.other
     if !other || r.seen != .Both { return [Shown { changed: other && r.seen == .After, ..one }] }
     let (a, b) = life.Round.of(camera.turn.x).back(t.size * 0.55, 0.0)
     [Shown { x: one.x - a, y: one.y - b, ..one }, Shown { x: one.x + a, y: one.y + b, changed: true, ..one }]
 }
+
+/// One movement in one picture: the same thing `many` times, each `step` seconds further on than the one before it, in rows as one reads.
+@derive(Copy)
+pub struct Strip { pub many: u64 = 8, pub step: f32 = 0.04 }
+/// In how many columns and rows of a window of that size: each part about half as wide as it is high.
+fn Strip.cells(s: Strip, size: ui.Size) -> (u64, u64) {
+    let (best, off): (u64, f32) = (1u64, 1.0e9)
+    for across in 1..=s.many {
+        let down = (s.many + across - 1u64) / across
+        let shape = (size.w / across.to_f32()) / (size.h / down.to_f32())
+        let odd = std.f32.abs(std.f32.ln(shape / 0.62)) + 0.3 * (across * down - s.many).to_f32() / s.many.to_f32()
+        if odd < off { off = odd; best = across }
+    }
+    (best, (s.many + best - 1u64) / best)
+}
+/// How far down in its part a thing's feet are.
+const FOOT: f32 = 0.86
 
 /// Where each thing of a shelf stands when all of it is seen.
 @derive(Copy)
@@ -113,6 +143,8 @@ pub enum Msg {
     Seen(Seen)
     /// All of its shelf beside it, or it alone; and a place on the ground was tapped, that was turned so far.
     Together(bool), At(f32, f32, f32)
+    /// The whole of a movement at once, or no longer.
+    Strip(Option<Strip>)
     /// What was made of it goes into the game.
     Keep
 }
@@ -139,6 +171,7 @@ pub struct Room {
     spins: bool = false
     grid: bool = true
     together: bool = false
+    strip: Option<Strip> = .None
     /// Which of the two is seen while the desk made another than the game has.
     seen: Seen = .After
     /// What the desk made of the thing on the stand, and its files as they come in; and what it said last.
@@ -171,6 +204,7 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
         .Take(i) => if i < r.things.len() {
             r.shown = Shown { thing: i, light: r.shown.light }
             r.together = false
+            r.strip = .None
             r.seen = .After
             r.made = .None
             r.said = ""
@@ -206,7 +240,8 @@ pub fn Room.on(mut r: Room, msg: Msg) -> Option<Ask> {
             if to != r.seen && (to == .Both || r.seen == .Both) { r.taken += 1u64 }
             r.seen = to
         }
-        .Together(on) => { r.together = on; r.taken += 1u64 }
+        .Together(on) => { r.together = on; r.strip = .None; r.taken += 1u64 }
+        .Strip(of) => { r.strip = of; r.together = false; r.seen = .After; r.taken += 1u64 }
         .At(x, y, turn) => if r.together && r.under(x, y, turn) is .Some(i) { return r.on(.Take(i)) }
         .Keep => return if r.thing() is .Some(t) { .Some(.Keep(t.name.clone())) } else { .None }
     }

@@ -24,6 +24,15 @@ test "a thing is found by its name, does what is asked, and its time is its own"
     assert r.told().contains("Left hand jerks")
 }
 
+test "a strip shows one movement moment by moment, each in its own part of the window from whatever side" {
+    let r = room()
+    let _ = r.take("old-smith", "lies-down")
+    let _ = r.on(.To(0.5))
+    let _ = r.on(.Strip(.Some(Strip { many: 8u64, step: 0.25 })))
+    let size = ui.Size { w: 900.0, h: 860.0 }
+    assert r.strip is .Some(s) && s.cells(size) == (4u64, 2u64)
+}
+
 test "a thing with a machine is led through it, and time does its own part, forward and back" {
     let hut = life.watch.Machine { name: "Hut", start: "Whole", lines: [("Whole", "It is hit", "Falls"), ("Falls", "It is down", "Rubble"), ("Rubble", "Mended", "Whole")], lasts: [("Falls", 1.5, "Rubble")] }
     let r = Room.new([Thing { name: "hut", shelf: "Built", machine: .Some(hut) }])
