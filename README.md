@@ -444,6 +444,11 @@ Each is a shape bent by a shader of yours. `life.land_with` and `life.frame_with
   `life.Roamer`: where its home is, how far it roams, how fast it goes. By that the land leaves out whoever is too far
   off to be seen. Its shader moves it by the clock, with the part `The herd`:
   a thousand cost no more than one, and nothing is sent for them. They keep away from the land's `spots`.
+- **A crowd that throws its own outline.** Let the shadow's shader hang a corner on its pose as the body's does, then lay it on the ground:
+  `life.shader.shade_of(at, up, shone, numbers, door)` says where a point `up` over the ground falls, away from the sun or from the lamp beside them,
+  and how dark; `life.shader.shade_deep(g, high, layer, door)` how deep it lies. `life.craft.layered(places, tris)` gives each corner its layer and the
+  triangles in the order to paint them in, so that an arm before a chest darkens the ground once. With `laid: true` the crowd's own triangles are
+  used; a `file.s.i` may hold fewer.
 - **A crowd's shadow** may have a shader of its own: `life.Crowd { shader, shadow: .Some(…), file }`, whose triangles are in
   `file.s.i`. Then the land draws the crowd before its ground, and the ground under it is not painted at all. `shader` must
   then paint no shadow and `discard` nothing; whoever's `tint` lets something through is drawn after the ground.

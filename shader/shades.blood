@@ -1,0 +1,28 @@
+/// The shadows of who walks: their own triangles once more, laid on the ground away from the sun or from the lamp beside them, so a shadow
+/// does what they do. What stands still is in the cast picture instead (cast.blood); these fall as long as those.
+///
+/// A shader of theirs (`life.Crowd.shadow`) hangs a corner on its pose as the body's does, asks `shade_of` where it falls, and is painted
+/// black, as dark as that says. There may be some fifty layers. Pieces that lie on one another darken the ground once: each lies a hair deeper than the one painted
+/// before it (`life.craft.layered` says which is the how manieth), and what is deeper is not painted.
+namespace life.shader
+
+/// Where a point falls that is `up` points over level ground, from right under it, and how dark it is there. `at` is where they stand
+/// and `shone` how much of the sun gets there, 0 to 1.
+pub fn shade_of(at: simd<f32, 2>, up: f32, shone: f32, numbers: life.LandNumbers, door: bgpu.Door) -> bgpu.Vec3 {
+    let sun = shone * bgpu.smoothstep(0.0, 0.2, bgpu.w(numbers.hour.sun))
+    let long = (1.0 / bgpu.w(numbers.hour.sun).max(0.02)).clamp(0.72, 2.6) / 0.612375
+    // Without a sun it is what the sky does not reach, close under them.
+    let falls = bgpu.v2(0.62, -0.17) * long * up * bgpu.mix(0.22, 1.0, sun)
+    let dark = bgpu.mix(0.34, 0.58, sun)
+    if bgpu.x(numbers.hour.mood) > 0.0 && bgpu.w(numbers.sheet) > 0.5 {
+        // Longer the farther off the lamp is.
+        let lamps = lamps_from(at, numbers.lit, bgpu.zw(numbers.sheet), door)
+        let by = bgpu.smoothstep(0.02, 0.14, lamps.z) * bgpu.x(numbers.hour.mood)
+        falls = bgpu.mix2(falls, lamps.xy() * bgpu.v2(1.0, 0.5) * up * (0.70 + 0.10 / lamps.z.max(0.04)).clamp(0.8, 2.3), by)
+        dark = bgpu.mix(dark, 0.66, by)
+    }
+    bgpu.v3p(falls, dark)
+}
+
+/// How deep the `layer`th piece of it lies at a place of the ground that is lifted by `high`: over the ground, under who stands there.
+pub fn shade_deep(g: simd<f32, 2>, high: f32, layer: f32, door: bgpu.Door) -> f32 { how_deep(g, high + 3.0 - layer * 0.05, door) }

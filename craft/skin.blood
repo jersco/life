@@ -112,6 +112,28 @@ pub fn pieces(places: [simd<f64, 4>], tris: [[u32; 3]]) -> (Vec<u32>, u64) {
     (mine, count.to_u64())
 }
 
+/// Which of `most` layers of a shadow that is laid on the ground (`life.shader.shade_deep`) each corner lies in: what is in one piece
+/// lies in one, the largest first; of many small ones some share a layer. The triangles come back in the order they are to be painted in.
+pub fn layered(places: [simd<f64, 4>], tris: [[u32; 3]], most: u64 = 24u64) -> (Vec<u32>, Vec<[u32; 3]>) {
+    let (mine, many) = pieces(places, tris)
+    let size: Vec<f64> = Vec.filled(many, 0.0f64)
+    for k in 0u64..tris.len() {
+        let t = tris[k]
+        let a = places[t[0].to_u64()]
+        size[mine[k].to_u64()] += norm(cross(places[t[1].to_u64()] - a, places[t[2].to_u64()] - a))
+    }
+    let order: Vec<u64> = Vec.from_fn(many, { i => i })
+    order.sort_by({ a, b => if size[a] > size[b] { .Less } else if size[a] < size[b] { .Greater } else if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    let layer: Vec<u32> = Vec.filled(many, 0u32)
+    // The last half of them go round for whatever is small.
+    for i in 0u64..many { layer[order[i]] = (if i < most / 2u64 { i } else { most / 2u64 + (i - most / 2u64) % (most - most / 2u64) }).to_u32() }
+    let out: Vec<u32> = Vec.filled(places.len(), 0u32)
+    for k in 0u64..tris.len() { for c in tris[k] { out[c.to_u64()] = layer[mine[k].to_u64()] } }
+    let sorted: Vec<[u32; 3]> = []
+    for l in 0u64..most { for t in tris { if out[t[0].to_u64()].to_u64() == l { sorted.push(t) } } }
+    (out, sorted)
+}
+
 /// The mean of something the triangles have, for each corner: every triangle gives its `k`th corner what `gives` says.
 fn gathered(many: u64, tris: [[u32; 3]], gives: (u64, u64) -> Option<simd<f64, 4>>) -> Vec<(simd<f64, 4>, f64)> {
     let out: Vec<(simd<f64, 4>, f64)> = Vec.filled(many, (v(0.0, 0.0, 0.0), 0.0f64))
