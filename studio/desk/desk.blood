@@ -32,9 +32,8 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
     let port = port_at(d.root)
     let door = life.line.open(port, false, "${d.root}/$OUT", mut poll)?
     std.sys.Stdio.eprintln("The desk is open on port $port: ${read_numbers(d.root, d.numbers).len()} numbers")
-    // Who asked for what is on the stand, and the state of the source it was last made from.
-    let stand: Option<(u64, str)> = .None
-    let made = 0u64
+    // Each window's own: who asked, what is on their stand, and the state of the source it was last made from.
+    let stands: Vec<(u64, str, u64)> = []
     let open = true
     // The windows that asked for the texts, and what they were told.
     let readers: Vec<u64> = []
@@ -42,6 +41,8 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
     opens_desk(d.root)
     while open {
         for e in door.wait(mut poll, LOOKS) {
+            // What a window that is gone had on its stand is not made any more.
+            if e is .Closed { id } { stands.retain { x => x.0 != id }; readers.retain { x => x != id } }
             let .Said { id, words } = e else { continue }
             let asked: Option<life.studio.Ask> = try std.json.decode<life.studio.Ask>(words)
             let .Some(a) = asked else { continue }
@@ -51,7 +52,7 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
                     let note = if write_number(d.root, d.numbers, number, to) { "In ${number.file}" } else { "Not written: ${number.file} was changed meanwhile" }
                     life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)), note }
                 }
-                .Stand(name) => { stand = .Some((id, name.clone())); made = 0u64; continue }
+                .Stand(name) => { stands.retain { x => x.0 != id }; stands.push((id, name.clone(), 0u64)); continue }
                 .Keep(name) => if d.maker is .Some(m) { life.studio.Answer { note: m.keeps(d.root, name) } } else { continue }
                 .Text { name, words } => if d.texts is .Some(t) { life.studio.Answer { note: t.keeps(d.root, name, words) } } else { continue }
                 .Texts => if d.texts is .Some(t) { if !readers.contains(id) { readers.push(id) }; life.studio.Answer { texts: .Some(t.all(d.root)) } } else { continue }
@@ -70,13 +71,16 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
                 told = Told { texts: now, since: now_seconds() }
             } else if !told.baked && now_seconds() >= told.since + CALM { t.bakes(d.root); told.baked = true }
         }
-        if stand is .Some((id, name)) && d.maker is .Some(m) {
+        if stands.len() > 0u64 && d.maker is .Some(m) {
             let now = m.state_of_source(d.root)
-            if now == made { continue }
-            made = now
-            let (it, files) = m.makes_it(d.root, name)
-            for f in files { door.say(mut poll, id, std.json.encode(life.studio.Answer { file: .Some(f.clone()) })) }
-            door.say(mut poll, id, std.json.encode(life.studio.Answer { made: .Some(it) }))
+            for i in 0u64..stands.len() {
+                let (id, name, made) = stands[i].clone()
+                if now == made { continue }
+                stands[i] = (id, name.clone(), now)
+                let (it, files) = m.makes_it(d.root, name)
+                for f in files { door.say(mut poll, id, std.json.encode(life.studio.Answer { file: .Some(f.clone()) })) }
+                door.say(mut poll, id, std.json.encode(life.studio.Answer { made: .Some(it) }))
+            }
         }
     }
 }
