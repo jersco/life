@@ -181,7 +181,7 @@ fn painted(
     }
     let open = bgpu.w(v.n).clamp(0.0, 1.0)
     // Snow bridges the joints of what is laid: only their shade is left in it.
-    if (bgpu.uy(v.what) & 5) == 0 { own = life.shader.snowed(own, n.z, open, bgpu.select_f32(0.42 + 0.24 * bgpu.w(c), (raw.y * 9.0).min(1.0), leaf), numbers.hour) }
+    if (bgpu.uy(v.what) & 5) == 0 && !in_room(v) { own = life.shader.snowed(own, n.z, open, bgpu.select_f32(0.42 + 0.24 * bgpu.w(c), (raw.y * 9.0).min(1.0), leaf), numbers.hour) }
     shone(v, own, raw, n, open, life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own), a, numbers, door)
 }
 
@@ -269,7 +269,7 @@ fn in_faces(
             own = own.mul(bgpu.v3s(1.0).mix(bgpu.v3(0.50, 0.53, 0.42), damp * 0.8 * bgpu.x(numbers.worn)))
         }
     }
-    if (bgpu.uy(v.what) & 5) == 0 { own = life.shader.snowed(own, n.z, open, 0.55, numbers.hour) }
+    if (bgpu.uy(v.what) & 5) == 0 && !in_room(v) { own = life.shader.snowed(own, n.z, open, 0.55, numbers.hour) }
     shone(v, own, raw, n, open, life.shader.over_ridge(bgpu.px(v.dark), numbers.hour) * bgpu.w(v.own), a, numbers, door)
 }
 
@@ -389,3 +389,6 @@ fn shone(v: Varying, own: bgpu.Vec3, raw: bgpu.Vec3, n: bgpu.Vec3, open: f32, su
     }
     life.shader.as_seen(light, numbers.hour).to4(1.0) * a
 }
+
+/// Whether it is in the room of what opens, and open: no snow falls in there.
+fn in_room(v: Varying) -> bool { bgpu.z(v.room) > 0.0 && v.world.x.abs() < bgpu.x(v.room).abs() + 0.008 && v.world.y.abs() < bgpu.y(v.room).abs() + 0.008 && v.world.z < bgpu.w(v.room) + 0.01 }

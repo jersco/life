@@ -514,8 +514,6 @@ fn under_cut(v: life.shader.shape.Varying) -> f32 {
     if out_ > 0.0 { line = line.min(bgpu.mix(2.1, STUB, bgpu.smoothstep(0.25, 1.0, k)) + torn * 0.5) }
     line - v.world.z
 }
-/// Whether it is in the room of what opens.
-fn in_room(v: life.shader.shape.Varying) -> bool { v.world.x.abs() < bgpu.x(v.room).abs() + 0.008 && v.world.y.abs() < bgpu.y(v.room).abs() + 0.008 }
 
 /// @fragment
 pub fn fs(
@@ -563,7 +561,7 @@ pub fn fs(
             v.dark = bgpu.with_px(v.dark, 0.0)
             return life.shader.shape.painted(v, dx, dy, wx, wy, numbers, stuff, round, door)
         }
-        if in_room(v) {
+        if life.shader.shape.in_room(v) {
             // It was made under a roof: now the sky looks in.
             v.n = bgpu.with_w(v.n, bgpu.mix(bgpu.w(v.n), bgpu.w(v.n).max(0.62), bgpu.smoothstep(0.0, 0.3, k_)))
             v.dark = bgpu.with_px(v.dark, bgpu.px(v.dark) * (1.0 - k_))
@@ -571,7 +569,7 @@ pub fn fs(
         let c = life.shader.shape.painted(v, dx, dy, wx, wy, numbers, stuff, round, door)
         // By night the fire on its hearth lights a room, and wavers.
         let dark_ = bgpu.z(numbers.sheet)
-        if dark_ > 0.0 && in_room(v) {
+        if dark_ > 0.0 && life.shader.shape.in_room(v) {
             let far = bgpu.len2(bgpu.xy(v.world.to4(0.0)) / bgpu.abs2(bgpu.xy(v.room)))
             let waver = 0.90 + 0.07 * (door.time * 7.3 + bgpu.px(v.foot) * 0.01).sin() + 0.05 * (door.time * 12.7).sin()
             c = bgpu.rgb(c).mul(bgpu.v3s(1.0).add(bgpu.v3(5.6, 1.75, 0.10).scale(dark_ * waver * k_ * (1.15 - 0.45 * far).max(0.2)))).to4(bgpu.w(c))
