@@ -5,7 +5,8 @@ struct Blank { system: vein.System = vein.System {}, room: Room = Room.new([], [
 impl ui.App<Msg> for Blank {
     fn draw(s: Self, mut v: ui.View<Msg>) {
         let e = s.system.env(vein.Theme {})
-        s.room.screen(mut v, e, [], { mut _v, _all, _camera => () })
+        // A phone has no room for the stand beside the docks.
+        s.room.screen(mut v, e, [], { mut _v, _all, _camera => () }, false, Docks { left: false, right: false })
     }
     fn on(mut s: Self, msg: Msg, mut _cmds: ui.Cmds<Msg>) { let _ = s.room.on(msg) }
 }
