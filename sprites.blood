@@ -1290,7 +1290,7 @@ fn strider(walk: life.Walk, world: life.World, on: Leg, share: f32, returning: b
     let way = life.angle(dx, 2.0 * dy)
     if returning { way += 0.5 }
     // Who goes to and fro turns round on their last step and their first.
-    if walk.back is .Some(_) && walk.stay + walk.rest <= 0.0 {
+    if walk.back is .Some(_) && walk.rounds <= 0.0 && walk.stay + walk.rest <= 0.0 {
         let left = std.num.min<f32>(on.gone, on.whole - on.gone) / 4.0
         if left < 1.0 {
             let ends = (on.gone > on.whole * 0.5) != returning
