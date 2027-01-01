@@ -38,16 +38,19 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
     // The windows that asked for the texts, and what they were told.
     let readers: Vec<u64> = []
     let told = Told {}
+    // The windows that asked for the numbers, and the state of the source they were read from.
+    let tuners: Vec<u64> = []
+    let numbers_of = source_state(d.root, d.numbers)
     opens_desk(d.root)
     while open {
         for e in door.wait(mut poll, LOOKS) {
             // What a window that is gone had on its stand is not made any more.
-            if e is .Closed { id } { stands.retain { x => x.0 != id }; readers.retain { x => x != id } }
+            if e is .Closed { id } { stands.retain { x => x.0 != id }; readers.retain { x => x != id }; tuners.retain { x => x != id } }
             let .Said { id, words } = e else { continue }
             let asked: Option<life.studio.Ask> = try std.json.decode<life.studio.Ask>(words)
             let .Some(a) = asked else { continue }
             let answer = match a {
-                .Numbers => life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)) }
+                .Numbers => { if !tuners.contains(id) { tuners.push(id) }; life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)) } }
                 .Write { number, to } => {
                     let note = if write_number(d.root, d.numbers, number, to) { "In ${number.file}" } else { "Not written: ${number.file} was changed meanwhile" }
                     life.studio.Answer { numbers: .Some(read_numbers(d.root, d.numbers)), note }
@@ -63,6 +66,15 @@ pub fn lends(d: Desk) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clo
                 } else { continue }
             }
             door.say(mut poll, id, std.json.encode(answer))
+        }
+        // Whoever else writes into the source moves the sliders too.
+        if tuners.len() > 0u64 {
+            let now = source_state(d.root, d.numbers)
+            if now != numbers_of {
+                numbers_of = now
+                let all = read_numbers(d.root, d.numbers)
+                for id in tuners { door.say(mut poll, id, std.json.encode(life.studio.Answer { numbers: .Some(all.clone()) })) }
+            }
         }
         if d.texts is .Some(t) {
             let now = t.all(d.root)
