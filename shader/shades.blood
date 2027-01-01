@@ -12,16 +12,16 @@ pub fn shade_of(at: simd<f32, 2>, up: f32, shone: f32, numbers: life.LandNumbers
     let sun = shone * bgpu.smoothstep(0.0, 0.2, bgpu.w(numbers.hour.sun))
     let long = (1.0 / bgpu.w(numbers.hour.sun).max(0.02)).clamp(0.72, 3.2) / 0.612375
     // Without a sun it is what the sky does not reach, close under them.
-    let falls = life.shader.falls(numbers.hour) * long * up * bgpu.mix(0.22, 1.0, sun)
+    let strewn = life.shader.falls(numbers.hour) * long * up * bgpu.mix(0.22, 1.0, sun)
     let dark = bgpu.mix(0.34, 0.58, sun)
     if bgpu.x(numbers.hour.mood) > 0.0 && bgpu.w(numbers.sheet) > 0.5 {
         // Longer the farther off the lamp is.
         let lamps = lamps_from(at, numbers.lit, bgpu.zw(numbers.sheet), door)
         let by = bgpu.smoothstep(0.02, 0.14, lamps.z) * bgpu.x(numbers.hour.mood)
-        falls = bgpu.mix2(falls, lamps.xy() * bgpu.v2(1.0, 0.5) * up * (0.70 + 0.10 / lamps.z.max(0.04)).clamp(0.8, 2.3), by)
+        strewn = bgpu.mix2(strewn, lamps.xy() * bgpu.v2(1.0, 0.5) * up * (0.70 + 0.10 / lamps.z.max(0.04)).clamp(0.8, 2.3), by)
         dark = bgpu.mix(dark, 0.66, by)
     }
-    bgpu.v3p(falls, dark)
+    bgpu.v3p(strewn, dark)
 }
 
 /// How deep the `layer`th piece of it lies at a place of the ground that is lifted by `high`: over the ground, under who stands there.

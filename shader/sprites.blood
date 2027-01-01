@@ -82,8 +82,8 @@ pub fn vs(
     if shade {
         // The soft shadow of somebody, as wide as `rect` and longer the lower the sun is.
         let long = bgpu.w(rect) * (0.80 / bgpu.w(numbers.hour.sun).max(0.05)).clamp(0.45, 1.9)
-        let falls = life.shader.falls(numbers.hour) * 1.53
-        spot = falls * (bgpu.py(corner) * 1.15 - 0.15) * long + bgpu.v2(-bgpu.py(falls), bgpu.px(falls) * 0.25) * 1.85 * (bgpu.px(corner) - 0.5) * bgpu.z(rect)
+        let strewn = life.shader.falls(numbers.hour) * 1.53
+        spot = strewn * (bgpu.py(corner) * 1.15 - 0.15) * long + bgpu.v2(-bgpu.py(strewn), bgpu.px(strewn) * 0.25) * 1.85 * (bgpu.px(corner) - 0.5) * bgpu.z(rect)
     }
     let at = life.shader.on_screen(bgpu.xy(s.place), door) + spot * door.zoom
     if lies { at = life.shader.on_screen(bgpu.xy(s.place) + spot, door) }
