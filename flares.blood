@@ -28,7 +28,7 @@ namespace life
 /// green over yellow and orange to red: `to_x` is what is left, `to_y` where it comes from (0 to 1), `to_lift` how much it
 /// lights up, its tint that of its frame and `spread` how much of it is seen.
 @derive(Copy, Eq)
-pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury, Embers, Arrow, Pool, Puff, Drop, Blaze, Flash, Burn, Shaft, Comet, Orb, Stroke, Mark, Ice, Gauge }
+pub enum Glare { Bolt, Dome, Circle, Wisps, Sweep, Shock, Spray, Fury, Embers, Arrow, Pool, Puff, Drop, Blaze, Flash, Burn, Shaft, Comet, Orb, Stroke, Mark, Ice, Gauge, Ribbon }
 
 @derive(Copy)
 pub struct Flare {
@@ -73,7 +73,7 @@ fn flare_records(flares: Vec<life.Flare>) -> Vec<u8> {
     for f in flares { if f.glare == .Embers { plates += EMBERS - 1u64 } }
     let out: Vec<u8> = Vec.with_capacity<u8>(plates * life.record_size<life.FlareRec>(.None))
     for f in flares {
-        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0, .Pool => 11.0, .Puff => 12.0, .Drop => 13.0, .Blaze => 14.0, .Flash => 15.0, .Burn => 16.0, .Shaft => 17.0, .Comet => 18.0, .Orb => 20.0, .Stroke => 21.0, .Mark => 22.0, .Ice => 23.0, .Gauge => 24.0 }
+        let kind = match f.glare { .Bolt => 0.0f32, .Dome => 1.0, .Circle => 2.0, .Wisps => 3.0, .Sweep => 5.0, .Shock => 6.0, .Spray => 7.0, .Fury => 8.0, .Embers => 9.0, .Arrow => 10.0, .Pool => 11.0, .Puff => 12.0, .Drop => 13.0, .Blaze => 14.0, .Flash => 15.0, .Burn => 16.0, .Shaft => 17.0, .Comet => 18.0, .Orb => 20.0, .Stroke => 21.0, .Mark => 22.0, .Ice => 23.0, .Gauge => 24.0, .Ribbon => 25.0 }
         let from = (f.from - std.f64.floor(f.from / HOUR) * HOUR).to_f32()
         // Embers are a plate for each: the air between them costs nothing.
         for k in 0..(if f.glare == .Embers { EMBERS } else { 1u64 }) {

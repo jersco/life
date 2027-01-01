@@ -170,6 +170,16 @@ pub fn vs(
         let a1 = life.shader.before_eye(one, life.shader.eye_side(door), life.shader.eye_slant(door))
         let a2 = life.shader.before_eye(line.cross(one), life.shader.eye_side(door), life.shader.eye_slant(door))
         more = bgpu.v4(reach, bgpu.w(flare.tint), bgpu.dot2(bgpu.v2(a1.x, -a1.y), bgpu.v2(-bgpu.py(ahead), bgpu.px(ahead))), bgpu.dot2(bgpu.v2(a2.x, -a2.y), bgpu.v2(-bgpu.py(ahead), bgpu.px(ahead))))
+    } else if kind == 25 {
+        // One stretch of a ribbon that light leaves behind: as long as it is seen from here, and as bright at each end as it is told.
+        let a = life.shader.on_screen(bgpu.xy(flare.at), door) - bgpu.v2(0.0, bgpu.z(flare.at) * door.zoom)
+        let b = life.shader.on_screen(bgpu.xy(flare.to), door) - bgpu.v2(0.0, bgpu.z(flare.to) * door.zoom)
+        let long = bgpu.len2(b - a)
+        ahead = bgpu.select2(bgpu.v2(1.0, 0.0), (b - a) / long.max(0.0001), long > 0.0001)
+        reach = size.max(1.6 / door.zoom.max(0.1))
+        spot = bgpu.xyz(flare.at).mix(bgpu.xyz(flare.to), 0.5)
+        p = corner * bgpu.v2(long * 0.5 / (reach * door.zoom).max(0.001), 1.0)
+        more = bgpu.v4(bgpu.w(flare.tint), bgpu.w(flare.when), long * 0.5 / (reach * door.zoom).max(0.001), 0.0)
     } else if kind == 23 {
         p = corner * bgpu.v2(1.0, 0.92) + bgpu.v2(0.0, 0.42)
         more = bgpu.v4(0.0, bgpu.w(flare.tint), 0.0, 0.0)
@@ -219,7 +229,7 @@ pub fn vs(
     let foot = life.shader.on_screen(spot.xy(), door) - bgpu.v2(0.0, spot.z * door.zoom)
     if life.shader.beside(foot, reach.max(size * 0.4) * 5.0, door) { out.position = life.shader.nowhere(); return out }
     let q = bgpu.v2(bgpu.px(p), -bgpu.py(p))
-    if kind == 10 || kind == 13 || kind == 17 || kind == 18 || kind == 21 || kind == 0 && bgpu.x(how) < 1.0 {
+    if kind == 10 || kind == 13 || kind == 17 || kind == 18 || kind == 21 || kind == 25 || kind == 0 && bgpu.x(how) < 1.0 {
         q = ahead * bgpu.px(p) * bgpu.select_f32(1.0, bgpu.y(more), kind == 17) + bgpu.v2(-bgpu.py(ahead), bgpu.px(ahead)) * bgpu.py(p)
     }
     out.at = p
@@ -592,6 +602,15 @@ pub fn fs(
     } else if kind == 23 {
         // Spikes of ice shoot up, stand, and sink into themselves.
         return life.shader.through_ice(bgpu.px(p), bgpu.py(p) / up_, t * bgpu.w(v.how), bgpu.smoothstep(0.84, 1.0, t), bgpu.y(v.more), seed, side_, slant, v.tint, numbers.hour, drift_block, edge) * bgpu.door_cover(door, v.on)
+    } else if kind == 25 {
+        // A white edge in a veil of its colour, narrower the older it is.
+        let on = bgpu.mix(bgpu.x(v.more), bgpu.y(v.more), (bgpu.px(p) / bgpu.z(v.more).max(0.0001) * 0.5 + 0.5).clamp(0.0, 1.0)).clamp(0.0, 1.0)
+        let y = bgpu.py(p).abs() / (0.25 + 0.75 * on)
+        let veil = (1.0 - y).max(0.0)
+        let core = (1.0 - y * 3.2).max(0.0)
+        if on <= 0.004 || veil <= 0.0 { return bgpu.v4s(0.0) }
+        let c = v.tint.scale(veil * veil * 0.85).add(v.tint.mix(bgpu.v3s(1.0), 0.65).scale(core * core * 0.9)).scale(on)
+        return c.min(bgpu.v3s(1.0)).to4((veil * veil * on * 0.35 * (1.0 - night)).clamp(0.0, 0.6)) * bgpu.door_cover(door, v.on)
     } else if kind == 24 {
         // What is left of somebody: it goes down blow by blow, what a blow has just taken shows pale and runs after it.
         let edge_ = 1.0 / bgpu.w(v.how).max(1.0)
