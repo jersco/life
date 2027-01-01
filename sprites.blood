@@ -146,11 +146,18 @@ pub enum Afar { Stays, Goes, Grows }
 
 /// How the pieces of a shape move: they fall into their places from the ground up, they rise away from the roof down, or
 /// all of it goes into the ground. Or it opens to whoever comes near (`Opens`): what of it is higher than its walls goes from the ridge down,
-/// and the walls on the eye's side sink to a low stub, so that one sees into its room and who is in it. Its shape has that room made,
-/// a box about its foot that reaches so many hundredths of a tile to each side along the land's x and y, and the sprite's `spread` says how
-/// high the walls are, in tiles. From how near on it does, and how long that takes, `Opening` says; which walls are down follows the eye as the land turns.
+/// and the walls on the eye's side sink to a low stub, so that one sees into its room and who is in it. Its shape has that room made
+/// (`Room`), and the sprite's `spread` says how high the walls are, in tiles. From how near on it does, and how long that takes, `Opening` says; which walls are down follows the eye as the land turns.
 @derive(Copy, Eq)
-pub enum Pieces { Not, Together, Apart, Down, Opens(u32, u32) }
+pub enum Pieces { Not, Together, Apart, Down, Opens(Room) }
+
+/// The room of a shape that opens, in hundredths of a tile: how far it reaches to each side of its middle along the shape's front and back
+/// from it, how far behind the foot of the shape that middle lies, and how high the top of the roof is, from where it goes. What stands
+/// farther than `YARD` from the room is in its yard, and stays.
+@derive(Copy, Eq)
+pub struct Room { along: u32, back: u32, behind: u32 = 0, top: u32 = 230 }
+/// See `Room`: in tiles. The shaders have it too (shader/shapes_cut.blood).
+pub const YARD: f32 = 0.62
 
 /// How a shape answers a hand, each once and in about half a second: it gives under a touch and springs back; it pops up,
 /// done; it shakes, for no; it comes to where it stands from so far off, across and down, as what is carried does; or it

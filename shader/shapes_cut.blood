@@ -503,6 +503,8 @@ fn scarred(c: simd<f32, 4>, left: f32, v: life.shader.shape.Varying, inside: boo
 
 /// How high the walls on the eye's side still are of what is open, in tiles.
 const STUB: f32 = 0.11
+/// What stands farther from the room is in the yard, and stays: `life.YARD`.
+const YARD: f32 = 0.62
 
 /// How far a wall has gone down that looks at the eye so squarely: one seen edge on hides nothing and stands. So as the land
 /// turns, one comes up while the next goes down.
@@ -514,11 +516,12 @@ fn under_cut(v: life.shader.shape.Varying) -> f32 {
     let k = bgpu.z(v.room)
     let wall = bgpu.w(v.room)
     let soft = (lumps(v.world.scale(2.6)) - 0.5) * 0.035 * k * (1.0 - k) * 4.0
-    let line = bgpu.mix(1.9, wall + 0.004, (k / 0.66).min(1.0)) + soft
+    let line = bgpu.mix(bgpu.z(v.looks), wall + 0.004, (k / 0.66).min(1.0)) + soft
     let goes = bgpu.smoothstep(0.45, 1.0, k)
     let down = 0.0
-    if v.world.x.abs() > bgpu.x(v.room) { down = aside(bgpu.px(v.looks) * bgpu.sign(v.world.x)) }
-    if v.world.y.abs() > bgpu.y(v.room) { down = down.max(aside(bgpu.py(v.looks) * bgpu.sign(v.world.y))) }
+    let at = bgpu.v2(v.world.x, v.world.y) - v.mid
+    if bgpu.px(at).abs() > bgpu.x(v.room) { down = aside(bgpu.x(v.looks) * bgpu.sign(bgpu.px(at))) }
+    if bgpu.py(at).abs() > bgpu.y(v.room) { down = down.max(aside(bgpu.y(v.looks) * bgpu.sign(bgpu.py(at)))) }
     if down > 0.0 { line = line.min(bgpu.mix(wall + 0.004, STUB, goes * down) + soft * 0.5 + 2.0 * (1.0 - bgpu.smoothstep(0.30, 0.45, k))) }
     line - v.world.z
 }
@@ -559,7 +562,7 @@ pub fn fs(
     }
     if left_ < 0.995 && sieve(bgpu.xy(v.position)) >= left_ { bgpu.cut() }
     let k_ = bgpu.z(v.room)
-    if k_ > 0.0 && (bgpu.uw(v.what) & 2) == 0 {
+    if k_ > 0.0 && (bgpu.uw(v.what) & 2) == 0 && life.shader.shape.from_room(v) < YARD {
         let under = under_cut(v)
         if under < 0.0 { bgpu.cut() }
         // While a roof goes, one sees the far side of it from below: its boards, in their own shade.
@@ -586,7 +589,7 @@ pub fn fs(
         // By night the fire on its hearth lights a room, and wavers.
         let dark_ = bgpu.z(numbers.sheet)
         if dark_ > 0.0 && life.shader.shape.in_room(v) {
-            let far = bgpu.len2(bgpu.xy(v.world.to4(0.0)) / bgpu.xy(v.room))
+            let far = bgpu.len2((bgpu.v2(v.world.x, v.world.y) - v.mid) / bgpu.xy(v.room))
             let waver = 0.90 + 0.07 * (door.time * 7.3 + bgpu.px(v.foot) * 0.01).sin() + 0.05 * (door.time * 12.7).sin()
             c = bgpu.rgb(c).mul(bgpu.v3s(1.0).add(bgpu.v3(5.6, 1.75, 0.10).scale(dark_ * waver * k_ * (1.15 - 0.45 * far).max(0.2)))).to4(bgpu.w(c))
         }

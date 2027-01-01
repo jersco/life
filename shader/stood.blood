@@ -93,6 +93,21 @@ pub struct Stood {
     pub marks: u32 = 0
 }
 
+/// The room of what opens (`life.Room`), in tiles on the land: half of it along x and y, its middle from the foot of the shape, and how high
+/// the top of the roof is.
+@derive(Copy)
+struct Roomy { half: simd<f32, 2>, mid: simd<f32, 2>, top: f32 }
+fn room_of(s: life.shader.Standing, quarters: u32) -> Roomy {
+    let a = bgpu.z(s.more)
+    let b = bgpu.w(s.more)
+    let top = (a / 1024.0).floor()
+    let behind = (b / 1024.0).floor()
+    let half = bgpu.v2(a - 1024.0 * top, b - 1024.0 * behind) / 100.0
+    if quarters % 2 == 1 { half = bgpu.v2(bgpu.py(half), bgpu.px(half)) }
+    let mid = turned_quarters(bgpu.v3(0.0, 0.0, -behind / 100.0), quarters)
+    Roomy { half, mid: bgpu.v2(mid.x, mid.z), top: top / 100.0 }
+}
+
 /// How far what opens is open, 0 to 1, when the land is so far into opening (`life.Opening`). Each house begins a little before or after
 /// the next one; it sets off and comes to rest softly.
 fn opened_by(s: life.shader.Standing, open: f32) -> f32 {

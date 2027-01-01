@@ -29,8 +29,9 @@ pub struct Varying {
     @bgpu.location(11) @bgpu.interpolate(flat) pub open: simd<f32, 4> = bgpu.v4(-1.0, 1.0, -1.0, 1.0)
     /// of what opens: how far its room reaches along the tiles; how far it is open; how high its walls are
     @bgpu.location(12) @bgpu.interpolate(flat) pub room: simd<f32, 4> = bgpu.v4s(0.0)
-    /// and how squarely its walls along the tiles look at the eye, -1 to 1: less than 0 where it is the far one that does
-    @bgpu.location(13) @bgpu.interpolate(flat) pub looks: simd<f32, 2> = bgpu.v2s(0.0)
+    /// and how squarely its walls along the tiles look at the eye, -1 to 1: less than 0 where it is the far one that does; then how high the roof is, and nothing
+    @bgpu.location(14) @bgpu.interpolate(flat) pub mid: simd<f32, 2> = bgpu.v2s(0.0)
+    @bgpu.location(13) @bgpu.interpolate(flat) pub looks: simd<f32, 4> = bgpu.v4s(0.0)
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -90,14 +91,14 @@ pub fn vs(s: life.shader.Standing, shape: Corner, @bgpu.group(0) @bgpu.binding(3
     let chosen = bgpu.z(numbers.more) > 0.0 && (bgpu.x(s.place) - bgpu.z(numbers.more)).abs() < 0.6 && (bgpu.y(s.place) - bgpu.w(numbers.more)).abs() < 0.6
     let wide_ = opened_by(s, bgpu.z(numbers.faced))
     if wide_ > 0.0 {
-        let half = bgpu.zw(s.more)
-        if at_.quarters % 2 == 1 { half = bgpu.v2(bgpu.w(s.more), bgpu.z(s.more)) }
+        let room = room_of(s, at_.quarters)
         // A step along the ground is seen so far down as it goes towards the eye: 14.14 at most of these.
         let mid = bgpu.py(life.shader.on_screen(bgpu.xy(s.place), door))
         let sx = bgpu.py(life.shader.on_screen(bgpu.xy(s.place) + bgpu.v2(20.0, 10.0), door)) - mid
         let sz = bgpu.py(life.shader.on_screen(bgpu.xy(s.place) + bgpu.v2(-20.0, 10.0), door)) - mid
-        out.looks = bgpu.v2(sx, sz) / (14.142 * door.zoom)
-        out.room = bgpu.v4(bgpu.px(half), bgpu.py(half), wide_, bgpu.y(s.when))
+        out.looks = bgpu.v4p(bgpu.v2(sx, sz) / (14.142 * door.zoom), bgpu.v2(room.top, 0.0))
+        out.mid = room.mid
+        out.room = bgpu.v4(bgpu.px(room.half), bgpu.py(room.half), wide_, bgpu.y(s.when))
     }
     out.what = bgpu.u4(of_, bgpu.uz(c.b) | (bgpu.uw(c.b) << 8), piece, bgpu.select_u32(0, 1, chosen) | marks)
     out
@@ -257,7 +258,10 @@ fn in_faces(
     } else {
         if (bgpu.uy(v.what) & 10) == 2 { own = bgpu.rgb(v.own).scale(0.35 + 0.65 * (own.y * 1.5).clamp(0.0, 1.0)) }
         own = own.mul(bgpu.rgb(v.tint)).scale(1.12)
-        let f = life.shader.faced.face(laid_of(bgpu.ux(v.what), numbers), v.uv, dx, dy, (bgpu.uz(v.what) & 15).to_i32())
+        // The plaster of a room is one calm face: its patches would be all one sees of a broad wall.
+        let laid = laid_of(bgpu.ux(v.what), numbers)
+        if laid >= 7 && in_room(v) { laid = 0 }
+        let f = life.shader.faced.face(laid, v.uv, dx, dy, (bgpu.uz(v.what) & 15).to_i32())
         // Some are warmer than others.
         own = own.scale(f.tone * (1.0 - f.joint)).mul(bgpu.v3s(1.0).add(bgpu.v3(0.16, 0.02, -0.16).scale(f.tone - 1.0)))
         let det = bgpu.px(dx) * bgpu.py(dy) - bgpu.px(dy) * bgpu.py(dx)
@@ -393,5 +397,7 @@ fn shone(v: Varying, own: bgpu.Vec3, raw: bgpu.Vec3, n: bgpu.Vec3, open: f32, su
     life.shader.as_seen(light, numbers.hour).to4(1.0) * a
 }
 
+/// How far it lies from the room of what opens, along the land, in tiles; less than 0 within.
+fn from_room(v: Varying) -> f32 { (bgpu.px(bgpu.v2(v.world.x, v.world.y) - v.mid).abs() - bgpu.x(v.room)).max(bgpu.py(bgpu.v2(v.world.x, v.world.y) - v.mid).abs() - bgpu.y(v.room)) }
 /// Whether it is in the room of what opens, and open: no snow falls in there.
-fn in_room(v: Varying) -> bool { bgpu.z(v.room) > 0.0 && v.world.x.abs() < bgpu.x(v.room) + 0.008 && v.world.y.abs() < bgpu.y(v.room) + 0.008 && v.world.z < bgpu.w(v.room) + 0.01 }
+fn in_room(v: Varying) -> bool { bgpu.z(v.room) > 0.0 && from_room(v) < 0.008 && v.world.z < bgpu.w(v.room) + 0.01 }
