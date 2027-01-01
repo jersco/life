@@ -13,7 +13,7 @@ priv const LEAST: f32 = 0.5
 /// ground of `WIDE` by `HIGH` points under the camera, turned as that says. `bare` is the stand alone, for a picture of it; `docks` says which
 /// of its two sides are open.
 pub fn Room.screen(r: Room, mut v: ui.View<Msg>, e: vein.Env, facts: Vec<(str, str)>, stand: |mut ui.View<Msg>, Vec<Shown>, ui.Zoom| -> (), bare: bool = false, docks: Docks = Docks {}) {
-    let docks = if bare { Docks { left: false, right: false } } else { docks }
+    let docks = if bare { Docks { left: false, right: false } } else { docks.fits(v.width()) }
     v.row("room", ui.Box.fill()) { mut v =>
         if docks.left { r.shelves(mut v, e); upright(mut v, "left_line") }
         let size = ui.Size { w: docks.middle(v.width()), h: v.height() }

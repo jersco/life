@@ -110,3 +110,14 @@ test "projects: what is asked of the desk, and how one stands with GitHub" {
     assert r.on(.Named("Full list")) is .None
     assert r.on(.Keep) is .Some(.Do { project: "Shop", word: "keep", name: "full-list", words: "Full list" })
 }
+
+test "where a studio is too narrow for its docks and a middle, they are shut until one is asked for" {
+    let both = life.studio.Docks {}
+    assert both.fits(1280.0) == both && !both.roomy(700.0)
+    let none = both.fits(700.0)
+    assert !none.left && !none.right
+    let one = life.studio.Docks { front: 2u8 }.fits(700.0)
+    assert !one.left && one.right
+    // One that was shut in a wide window leaves its room to the other.
+    assert life.studio.Docks { left: false }.fits(700.0).right
+}
