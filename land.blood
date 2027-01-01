@@ -594,10 +594,16 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
     let flats: Vec<Vec<u8>> = []
     let moves = show.figures.len() > 0u64
     // Which file of a shape is drawn goes by a scale that follows the eye with some slack.
-    let was = ui.View.kept(mut v, "steady.$key", 1u64)
+    let was = ui.View.kept(mut v, "steady.$key", 5u64)
     let (steady, goes_on) = life.steadied(was[0u64], seen)
     was[0u64] = steady
-    if goes_on { ui.View.keep_drawing(mut v) }
+    let now = ui.View.now(v)
+    let (opening, opens_on) = life.Opening { open: was[1u64], wide: was[2u64] > 0.0, at: was[3u64], begun: was[4u64] > 0.0 }.next(seen, (now - std.f64.floor(now / 1024.0) * 1024.0).to_f32())
+    was[1u64] = opening.open
+    was[2u64] = if opening.wide { 1.0 } else { 0.0 }
+    was[3u64] = opening.at
+    was[4u64] = 1.0
+    if goes_on || opens_on { ui.View.keep_drawing(mut v) }
     let piles = life.Piles.new(packed.shapes, show.far, was[0u64])
     ui.View.keep(mut v, "steady.$key", move was)
     let hiding = before_spots(world.wide, world.high, show.spots, packed.shapes.tile)
@@ -679,10 +685,10 @@ pub fn land_with<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, ground: life.Mes
 
     // First what is solid, and the ground last of it: whatever is hidden by what is there already is not painted.
     let draws: Vec<ui.Draw> = Vec.with_capacity<ui.Draw>(ground.pieces.len() + 64u64)
-    let built = packed.shapes.numbers(land, piles.far)
+    let built = packed.shapes.numbers(land, piles.far, opening.open)
     if casts > 0u32 {
-        life.cast_draws(mut draws, packed.shapes, piles, cast.told(packed.shapes.tile, seen), casts)
-        life.ground_casts(mut draws, v, ground, show.from, cast.told(packed.shapes.tile, seen), casts)
+        life.cast_draws(mut draws, packed.shapes, piles, cast.told(packed.shapes.tile, seen, opening.open), casts)
+        life.ground_casts(mut draws, v, ground, show.from, cast.told(packed.shapes.tile, seen, opening.open), casts)
     }
     life.shape_draws(mut draws, packed.shapes, piles, built, false)
     life.borne_draws(mut draws, packed.shapes, piles, mut borne, built, false)

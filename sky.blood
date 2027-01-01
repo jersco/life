@@ -110,7 +110,7 @@ priv fn seen(c: life.Cast, lift: f32) -> f32 { let a = c.across.to_array(); a[0u
 test "shadows go on with the sun in who throws them and in who shows them alike" {
     let (now, then) = (cast_at(10.0), cast_at(10.25))
     let numbers = life.LandNumbers { cast: now, ..life.land_numbers(life.Sheet { source: "", wide: 1u32, high: 1u32, px: 1.0 }, life.Sky {}, life.Lamps {}, [], 1.0) }
-    let draws: Vec<ui.Draw> = [ui.Draw { shader: life.shapes_cast_shader(), numbers: now.told(34.0, 1.0) }, ui.Draw { shader: life.shapes_shader(), numbers: life.told(numbers) }, ui.Draw { shader: life.shapes_shader(), numbers: [1.0f32, 2.0] }]
+    let draws: Vec<ui.Draw> = [ui.Draw { shader: life.shapes_cast_shader(), numbers: now.told(34.0, 1.0, 0.0) }, ui.Draw { shader: life.shapes_shader(), numbers: life.told(numbers) }, ui.Draw { shader: life.shapes_shader(), numbers: [1.0f32, 2.0] }]
     life.casts_on(mut draws, now, then)
     let by = life.told(then)
     assert draws[0u64].drift.len() == by.len() && draws[2u64].drift.len() == 0u64

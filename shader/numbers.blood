@@ -82,7 +82,7 @@ struct LandNumbers {
     laid: [simd<f32, 4>; 6]
     /// The colour of each, as the root of its light: eight bits a part in one number.
     stuffs: [simd<f32, 4>; 32]
-    /// 1 when they are; three are spare.
+    /// 1 when they are; 1 when leaves are painted; how far its houses are into opening; and one is spare.
     faced: simd<f32, 4>
 }
 

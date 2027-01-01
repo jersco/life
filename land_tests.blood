@@ -602,3 +602,28 @@ pub fn bench_note_2000(mut b: std.perf.Bencher) -> u64 {
     }
     acc
 }
+
+test "houses open by the clock, all the way, and turn back where they are" {
+    let (o, on) = life.Opening {}.next(1.0, 5.0)
+    assert o.open == 0.0 && !on
+    // Who looks there first from near finds them open.
+    assert life.Opening {}.next(3.0, 5.0).0.open == 1.0
+    let (now, draws) = (5.0f32, 0u64)
+    while true {
+        now += 0.016
+        let was = o.open
+        let (next, goes) = o.next(2.06, now)
+        assert next.open >= was && next.open - was < 0.04
+        o = next
+        draws += 1u64
+        if !goes { break }
+    }
+    assert o.open == 1.0 && draws > 90u64
+    // A little farther away nothing happens, and the numbers stay as they are.
+    let (rests, still) = o.next(1.9, now + 9.0)
+    assert !still && rests.open == 1.0 && rests.at == o.at
+    // Broken off, it goes back from there.
+    let (closes, _) = o.next(1.5, now + 1.0)
+    let (back, goes) = closes.next(2.2, now + 1.02)
+    assert closes.open < 1.0 && goes == (back.open != 1.0) && back.open > closes.open
+}

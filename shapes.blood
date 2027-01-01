@@ -118,6 +118,30 @@ fn steadied(was: f32, now: f32) -> (f32, bool) {
     (next, next != to)
 }
 
+/// From which scale on houses open to the eye, and under which they close again: one that rests near there sees neither begin.
+priv const OPENS_AT: f32 = 2.05
+priv const CLOSES_AT: f32 = 1.85
+/// How many seconds all of it takes.
+priv const OPENS_IN: f32 = 2.6
+
+/// How far the houses of a land are into opening (`Pieces.Opens`), 0 to 1, whether they open or close, and the time of the draw
+/// that said so. It goes by the clock and not by how near the eye is, so that it is always seen whole.
+@derive(Copy)
+struct Opening { open: f32 = 0.0, wide: bool = false, at: f32 = 0.0, begun: bool = false }
+
+/// The same in a draw at `now` whose eye sees the land `seen` times as large; and whether it is to go on in the next.
+fn Opening.next(o: Opening, seen: f32, now: f32) -> (Opening, bool) {
+    let wide = seen > OPENS_AT || o.wide && seen >= CLOSES_AT
+    let to = if wide { 1.0f32 } else { 0.0f32 }
+    // Who looks there first finds it done.
+    if !o.begun { return (Opening { open: to, wide, at: 0.0, begun: true }, false) }
+    // A draw that was long in coming is no leap.
+    let step = if o.open == to { 0.0f32 } else { std.num.clamp<f32>(now - o.at, 0.0, 0.05) / OPENS_IN }
+    let open = std.num.clamp<f32>(if wide { o.open + step } else { o.open - step }, 0.0, 1.0)
+    // At rest its numbers stay the same, or each draw would ask for the next.
+    (Opening { open, wide, at: if open != to { now } else { 0.0 }, begun: true }, open != to)
+}
+
 /// As how large whoever stands at a place counts, against the others.
 priv fn own_share(x: f32, y: f32) -> f32 {
     let h = (x.to_bits() ^ y.to_bits().rotate_left(13u32)).wrapping_mul(0x9E3779B1u32)
@@ -405,8 +429,8 @@ fn faded_draws(mut draws: Vec<ui.Draw>, s: Shapes, p: Piles, numbers: Vec<f32>) 
     } }
 }
 
-/// The numbers of a land as its shapes are given them: `far` is from how far it is made for (`Show.far`).
-fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
+/// The numbers of a land as its shapes are given them: `far` is from how far it is made for (`Show.far`), `open` how far its houses are into opening.
+fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32, open: f32 = 0.0) -> Vec<f32> {
     let own = land
     own.sheet = life.four(s.stuffs.to_f32(), s.tile, std.simd.f32x4.lane(land.sheet, 2u64), std.simd.f32x4.lane(land.sheet, 3u64))
     own.more = life.four(far, std.simd.f32x4.lane(land.more, 1u64), std.simd.f32x4.lane(land.more, 2u64), std.simd.f32x4.lane(land.more, 3u64))
@@ -417,7 +441,7 @@ fn Shapes.numbers(s: Shapes, land: life.LandNumbers, far: f32) -> Vec<f32> {
     own.liquid.bits = s.liquid_bits()
     own.laid = s.laid_bits()
     own.stuffs = s.lights()
-    own.faced = life.four(if s.faces.len() > 0u64 { 1.0 } else { 0.0 }, if s.leafage.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0)
+    own.faced = life.four(if s.faces.len() > 0u64 { 1.0 } else { 0.0 }, if s.leafage.is_some() { 1.0 } else { 0.0 }, open, 0.0)
     life.told(own)
 }
 

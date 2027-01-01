@@ -148,7 +148,7 @@ pub enum Afar { Stays, Goes, Grows }
 /// all of it goes into the ground. Or it opens to whoever comes near (`Opens`): what of it is higher than its walls goes from the ridge down,
 /// and the walls on the eye's side sink to a low stub, so that one sees into its room and who is in it. Its shape has that room made,
 /// a box about its foot that reaches so many hundredths of a tile to each side along the land's x and y, and the sprite's `spread` says how
-/// high the walls are, in tiles. From how near on it does is `shader/shape.blood`'s `opened_by`; all of it happens in the shader.
+/// high the walls are, in tiles. From how near on it does, and how long that takes, `Opening` says; which walls are down follows the eye as the land turns.
 @derive(Copy, Eq)
 pub enum Pieces { Not, Together, Apart, Down, Opens(u32, u32) }
 
