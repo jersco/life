@@ -232,7 +232,13 @@ fn sprung(t: f32) -> f32 { 1.0 - (-SPRING_STIFF * t).exp() * (SPRING_SWING * t).
 /// What shows who is chosen and where they go: 1 a ring under somebody, 2 the edge of a lot, 3 where they are bound, 4 an
 /// arrow over it, 5 what a mouse is over, 6 a wave from what was put down, 7 a light under one of many, 8 a ring round all. All of it moves by the door's clock, and
 /// springs in from when it came.
-fn marked(v: Varying, door: bgpu.Door) -> simd<f32, 4> {
+/// Cut stones of a mark's colour before what of it lies on the ground.
+fn before(under: simd<f32, 4>, all: life.shader.Cuts, tint: bgpu.Vec3, hour: life.Hour) -> simd<f32, 4> {
+    let c = life.shader.cuts_look(all, 0.25, tint, true, hour)
+    c + under * (1.0 - bgpu.w(c))
+}
+
+fn marked(v: Varying, hour: life.Hour, door: bgpu.Door) -> simd<f32, 4> {
     let p = bgpu.zw(v.uv)
     let half = bgpu.w(v.light) // points of the screen from the middle to the edge
     let kind = bgpu.z(v.j0)
@@ -241,18 +247,20 @@ fn marked(v: Varying, door: bgpu.Door) -> simd<f32, 4> {
     let flash = (-9.0 * age).exp()
     let beat = bgpu.fract(bgpu.select_f32(door.time, age, age < 90.0) * 0.72)
     let a = bgpu.w(v.tint) * bgpu.smoothstep(-0.02, 0.05, age)
+    // The ray of the eye over the place of the ground that is seen here.
+    let ray = life.shader.ray_way(life.shader.eye_side(door), life.shader.eye_slant(door))
+    let spot = bgpu.v3p(p, 0.0)
     if kind < 1.5 {
         let d = bgpu.len2(p) * half
         // It closes round them from outside, and throws off a bright wave as it does.
         let r = half * bgpu.mix(0.96, 0.60, into)
         let ring = line_of(d - r, (half * 0.09).clamp(1.6, 4.0) * (1.0 + flash))
         let burst = bgpu.px(line_of(d - half * bgpu.mix(0.55, 0.99, 1.0 - (-11.0 * age).exp()), 3.0)) * flash
-        // Two arcs that go round outside it, and a wave that runs out from it.
-        let way = bgpu.py(p).atan2(bgpu.px(p)) + door.time * 1.5 - 4.0 * (-6.0 * age).exp()
-        let arc = line_of(d - half * 0.80, (half * 0.07).clamp(1.4, 3.4)) * bgpu.smoothstep(0.15, 0.45, (way * 2.0).cos())
+        // Six stones that stand about it and go round, and a wave that runs out from it.
         let wave = bgpu.px(line_of(d - half * bgpu.mix(0.60, 0.98, beat), 1.6)) * (1.0 - beat) * 0.55
         let floor_ = ((1.0 - bgpu.smoothstep(half * 0.1, half * 0.62, d)) * 0.10 + bgpu.smoothstep(half * 0.30, half * 0.60, d) * bgpu.step(d, r) * 0.22) * (1.0 + 2.5 * flash)
-        return inked(bgpu.rgb(v.tint), bgpu.px(ring).max(bgpu.px(arc)).max(wave.max(burst).max(floor_)), bgpu.py(ring).max(bgpu.py(arc))) * a
+        let under = inked(bgpu.rgb(v.tint), bgpu.px(ring).max(wave.max(burst).max(floor_)), bgpu.py(ring))
+        return before(under, life.shader.cut_round(spot, ray, door.time * 0.8 - 4.0 * (-6.0 * age).exp(), 0.66, 6.0, 0.045, 0.16 * into.min(1.15)), bgpu.rgb(v.tint), hour) * a
     }
     if kind < 2.5 {
         // Straight edges, the corners heavier and a little out from it, in and out as it breathes.
@@ -265,19 +273,19 @@ fn marked(v: Varying, door: bgpu.Door) -> simd<f32, 4> {
         let thick = line_of(d - at, (half * 0.035).clamp(2.6, 6.0) * (1.0 + 0.8 * flash)) * bgpu.smoothstep(0.55, 0.60, near)
         let wave = bgpu.px(line_of(d - half * 0.70 * bgpu.mix(0.80, 1.0, beat), 1.6)) * (1.0 - beat) * 0.6
         let floor_ = bgpu.smoothstep(half * 0.30, half * 0.56, d) * bgpu.step(d, half * 0.56) * 0.20 + bgpu.step(d, half * 0.56) * 0.38 * flash
-        return inked(bgpu.rgb(v.tint), bgpu.px(thin).max(bgpu.px(thick)).max(wave.max(floor_)), bgpu.py(thin).max(bgpu.py(thick))) * a
+        let under = inked(bgpu.rgb(v.tint), bgpu.px(thin).max(bgpu.px(thick)).max(wave.max(floor_)), bgpu.py(thin).max(bgpu.py(thick)))
+        // A stone stands on each of its corners.
+        return before(under, life.shader.cut_round(spot, ray, 0.0, bgpu.mix(1.0, 0.84, into), 4.0, 0.030, 0.080 * into.min(1.1)), bgpu.rgb(v.tint), hour) * a
     }
     if kind < 3.5 {
-        // It draws in to the place, again and again.
+        // A still ring about a stone that stands on its point, and small ones that draw in to it again and again.
         let d = bgpu.len2(p) * half
-        let ring = line_of(d - half * bgpu.mix(0.95, 0.35, beat), (half * 0.07).clamp(1.4, 3.4)) * bgpu.smoothstep(0.0, 0.25, beat) * (1.0 - bgpu.smoothstep(0.8, 1.0, beat))
-        let dot_ = line_of((d - half * 0.12 * into).max(0.0), 2.0)
-        // The order was heard: one bold ring snaps shut on the place at once, and four darts fly in with it.
+        let ring = line_of(d - half * 0.46 * into, (half * 0.06).clamp(1.3, 2.8)) * 0.85
+        let dot_ = line_of((d - half * 0.035 * into).max(0.0), 2.0)
+        // The order was heard: one bold ring snaps shut on the place at once.
         let snap = line_of(d - half * bgpu.mix(0.97, 0.20, 1.0 - (-12.0 * age).exp()), 4.5) * (-5.0 * age).exp()
-        let q = bgpu.abs2(bgpu.v2(bgpu.px(p) + bgpu.py(p), bgpu.px(p) - bgpu.py(p))) * 0.7071 * half
-        let far = half * bgpu.mix(0.95, 0.30, into.clamp(0.0, 1.2))
-        let dart_ = bgpu.max2(line_of(bgpu.px(q), 5.0) * bgpu.step((bgpu.py(q) - far).abs(), half * 0.13), line_of(bgpu.py(q), 5.0) * bgpu.step((bgpu.px(q) - far).abs(), half * 0.13)) * (-4.0 * age).exp()
-        return inked(bgpu.rgb(v.tint), bgpu.px(ring).max(bgpu.px(dot_)).max(bgpu.px(snap).max(bgpu.px(dart_))), bgpu.py(ring).max(bgpu.py(dot_)).max(bgpu.py(snap).max(bgpu.py(dart_)))) * a
+        let under = inked(bgpu.rgb(v.tint), bgpu.px(ring).max(bgpu.px(dot_)).max(bgpu.px(snap)), bgpu.py(ring).max(bgpu.py(dot_)).max(bgpu.py(snap)))
+        return before(under, life.shader.cut_goal(spot, ray, door.time, age.min(60.0)), bgpu.rgb(v.tint), hour) * a
     }
     if kind > 12.5 {
         // A small eye with a straight stroke through it: hidden, not seen. A thin almond lying straight, a pupil, one upright stroke.
@@ -355,12 +363,10 @@ fn marked(v: Varying, door: bgpu.Door) -> simd<f32, 4> {
     // An arrow that points down, and rises and sinks.
     // It drops in, bounces twice and then only bobs.
     let up = 0.16 * (0.5 + 0.5 * (door.time * 5.0).sin()) * (age * 1.5).min(1.0) + 0.36 * (-7.0 * age).exp() * (13.0 * age).cos().abs()
-    let q = bgpu.v2(bgpu.px(p).abs(), bgpu.py(p) - 0.62 + up)
-    // A kite: wide at the top, its point at the foot.
-    let wing = (bgpu.px(q) * 0.80 + bgpu.py(q) * 0.60).max(-bgpu.py(q) - bgpu.px(q) * 0.35 - 0.62) * half
-    let bright = 1.0 - bgpu.smoothstep(-0.8, 0.4, wing)
-    let dark = (1.0 - bgpu.smoothstep(0.4, 3.2, wing)) * 0.6
-    inked(bgpu.rgb(v.tint).scale(bgpu.mix(1.15, 0.80, bgpu.step(0.0, bgpu.px(p)))), bright, dark) * a
+    // A long stone that hangs on its point and turns, with a dark edge that shows it on bright ground.
+    let edge_ = (bgpu.px(p).abs() * 0.88 + (bgpu.py(p) - 0.62 + up) * 0.42).max(0.0 - bgpu.py(p) + 0.62 - up - 1.50) - 0.02
+    let dark = (1.0 - bgpu.smoothstep(0.0, 0.10, edge_)) * 0.35
+    before(bgpu.v4(0.0, 0.0, 0.0, dark), life.shader.cut_pin(p, door.time, up), bgpu.rgb(v.tint), hour) * a
 }
 
 /// @fragment
@@ -373,7 +379,7 @@ pub fn fs(
     @bgpu.group(0) @bgpu.binding(2) round: bgpu.Sampler,
     @bgpu.group(0) @bgpu.binding(0) door: bgpu.Door,
 ) -> simd<f32, 4> {
-    if bgpu.z(v.j0) > 0.5 { return marked(v, door) * bgpu.door_cover(door, bgpu.xy(v.at)) }
+    if bgpu.z(v.j0) > 0.5 { return marked(v, numbers.hour, door) * bgpu.door_cover(door, bgpu.xy(v.at)) }
     if bgpu.x(v.j0) < 0.0 {
         // Somebody's shadow: soft all round, softer the farther from their feet. It needs no picture.
         let on = bgpu.zw(v.uv) * bgpu.v2(1.0, 0.5) + bgpu.v2(0.0, 0.5)

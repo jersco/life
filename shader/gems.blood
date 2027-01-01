@@ -1,0 +1,374 @@
+/// Fire, smoke and spirits as cut stones: long ones with a point at either end and five sides, and round lumps. The ray of the eye
+/// is cut by the sides of each, so that every side is where it is and is another from everywhere, with no steps to take.
+/// Places are as in `spells.blood`: x and y over the flat ground, z up, in a thing's own sizes. After light, drift and blaze.
+namespace life.shader
+
+/// What smoke is made of, where nothing else is said.
+pub const SOOTY: bgpu.Vec3 = bgpu.v3(0.24, 0.225, 0.235)
+
+/// Where the ray goes into one and for how long it is in it; which way the side looks that it meets; how hot it is there.
+@derive(Copy)
+pub struct Cut {
+    pub at: f32 = 99.0
+    pub long: f32 = 0.0
+    pub n: bgpu.Vec3 = bgpu.v3(0.0, 0.0, 1.0)
+    /// 0 to 1 a flame, from red to all but white; under 0 smoke, the nearer to -1 the darker
+    pub heat: f32 = 0.0
+}
+
+/// The two nearest that a ray has met: the second shows at the edge of the first.
+@derive(Copy)
+pub struct Cuts { pub one: life.shader.Cut = life.shader.Cut {}, pub two: life.shader.Cut = life.shader.Cut {} }
+
+/// The way that the ray goes, away from the eye: of a length of one.
+pub fn ray_way(side: simd<f32, 2>, slant: f32) -> bgpu.Vec3 {
+    let up = (1.0 - slant * slant).sqrt()
+    bgpu.v3(0.0 - bgpu.py(side) * up, 0.0 - bgpu.px(side) * up, 0.0 - slant)
+}
+
+/// Lays one more stone in the way of the ray from `o` along `d`: widest at `c`, `thick` there, `over` long along `u` from there and
+/// `below` the other way. `turn` is how it is turned about `u`; what is over `blunt` of its length is cut off at both ends.
+pub fn cut_by(all: life.shader.Cuts, o: bgpu.Vec3, d: bgpu.Vec3, c: bgpu.Vec3, u: bgpu.Vec3, thick: f32, over: f32, below: f32, turn: f32, blunt: f32, heat: f32, cools: f32) -> life.shader.Cuts {
+    let out = all
+    if thick <= 0.002 { return out }
+    // Far from the ray: nothing of it is met.
+    let mid = c.add(u.scale((over - below) * 0.5 * blunt)).sub(o)
+    let off = mid.sub(d.scale(mid.dot(d)))
+    let reach = ((over + below) * 0.5 * blunt).max(thick) + thick * 0.35
+    if off.dot(off) > reach * reach { return out }
+    let e1 = u.cross(bgpu.v3(0.31, 0.95, 0.02)).normalize()
+    let e2 = u.cross(e1)
+    // Its five sides, each a fifth of the round on from the last.
+    let e = e1.scale(turn.cos()).add(e2.scale(turn.sin()))
+    let f = e2.scale(turn.cos()).sub(e1.scale(turn.sin()))
+    let w = o.sub(c)
+    let t0: f32 = -99.0
+    let t1: f32 = 99.0
+    let n = u
+    let which: f32 = 0.0
+    for j in 0i32..6 {
+        if j == 5 && blunt >= 1.0 { break }
+        for m in 0i32..2 {
+            let v = e.add(u.scale(bgpu.select_f32(thick / over, 0.0 - thick / below, m == 1)))
+            let off_ = thick
+            if j == 5 {
+                // Its two ends, cut a little aslant.
+                v = u.scale(bgpu.select_f32(1.0, -1.0, m == 1)).add(e1.scale(0.25))
+                off_ = bgpu.select_f32(over, below, m == 1) * blunt
+            }
+            let at = v.dot(w) - off_
+            let by = v.dot(d)
+            let s = 0.0 - at / bgpu.select_f32(by, 0.00001, by.abs() < 0.00001)
+            if by < 0.0 { if s > t0 { t0 = s; n = v; which = j.to_f32() * 2.0 + m.to_f32() } } else if s < t1 { t1 = s }
+        }
+        let e_ = e
+        e = e.scale(0.30901699).add(f.scale(0.95105652))
+        f = f.scale(0.30901699).sub(e_.scale(0.95105652))
+    }
+    // None of it is seen under the ground.
+    t1 = t1.min((o.z + 0.02) / (0.0 - d.z).max(0.01))
+    if t0 >= t1 { return out }
+    let p = w.add(d.scale(t0))
+    let up = (p.dot(u) / over).clamp(-0.3, 1.0)
+    let long = (t1 - t0) / thick
+    let hot = bgpu.select_f32(heat, (heat - cools * up + 0.16 * (long - 1.0)).clamp(0.0, 1.0), heat >= 0.0)
+    if cools < -5.0 {
+        // It burns out side by side: some glow on while others are smoke already, darker when they have only just gone out.
+        hot = heat + 0.62 * (dice(bgpu.v2(which + 3.0, 0.0 - cools)) - 0.5) + 0.12 * (long - 1.2)
+        hot = bgpu.select_f32(hot.min(1.0), (-0.92 - hot * 0.55).min(-0.18), hot < 0.0)
+    }
+    let met = life.shader.Cut { at: t0, long: long, n: n.normalize(), heat: hot }
+    if t0 < out.one.at { out.two = out.one; out.one = met } else if t0 < out.two.at { out.two = met }
+    out
+}
+
+/// The clean colours of a flame by how hot it is: red, orange, amber, pale gold.
+pub fn flame_hue(h: f32) -> bgpu.Vec3 {
+    let c = bgpu.v3(0.66, 0.075, 0.025).mix(bgpu.v3(0.98, 0.30, 0.035), bgpu.smoothstep(0.0, 0.34, h))
+    c = c.mix(bgpu.v3(1.0, 0.63, 0.11), bgpu.smoothstep(0.30, 0.66, h))
+    c.mix(bgpu.v3(1.0, 0.93, 0.62), bgpu.smoothstep(0.62, 0.98, h))
+}
+
+/// What is seen of one: a flame shines, each of its sides a little differently; smoke is lit by the hour.
+pub fn cut_look(c: life.shader.Cut, tint: bgpu.Vec3, spell: bool, hour: life.Hour) -> bgpu.Vec3 {
+    if c.heat >= 0.0 {
+        let side = c.n.dot(bgpu.v3(0.36, 0.48, 0.80)) * 0.5 + 0.5
+        let hue = flame_hue((c.heat + 0.22 * (side - 0.5)).clamp(0.0, 1.0))
+        // A spell keeps its colour: deep on the sides that look away, pale only where it is hottest.
+        if spell {
+            let own = tint.over(tint.x.max(tint.y.max(tint.z)).max(0.01))
+            own = own.mul(own.add(bgpu.v3s(0.35)).scale(0.74))
+            hue = own.scale(0.30 + 0.75 * c.heat).mix(own.scale(0.68).add(bgpu.v3s(0.32)), bgpu.smoothstep(0.55, 1.1, c.heat + 0.35 * (side - 0.6)))
+            return hue.scale(0.58 + 0.55 * side).min(bgpu.v3s(1.0))
+        }
+        return hue.scale(0.80 + 0.32 * side).min(bgpu.v3s(1.0))
+    }
+    let sun = bgpu.v3p(to_sun_over(hour), bgpu.w(hour.sun).max(0.2)).normalize()
+    let light = bgpu.rgb(hour.sun).scale(0.42 + 0.38 * c.n.dot(sun)).add(bgpu.rgb(hour.sky).scale(1.05 + 0.25 * c.n.z))
+    // Warm from below as long as it is near the flames.
+    as_seen(tint.scale(1.0 + c.heat * 0.80).mul(light), hour).add(bgpu.v3(0.55, 0.16, 0.03).scale((0.0 - c.heat - 0.45).max(0.0) * (1.0 - 0.8 * c.n.z)))
+}
+
+/// How much one hides of what is behind it: a flame all, smoke less the longer it is out and where it is thin.
+fn hides(c: life.shader.Cut, fine: f32) -> f32 {
+    let edge_ = (c.long / fine).clamp(0.0, 1.0)
+    bgpu.select_f32(edge_, (c.long * 0.9).min(1.0) * (0.0 - c.heat * 1.15).clamp(0.0, 0.92), c.heat < 0.0)
+}
+
+/// Both of those met as one colour, `fine` a pixel in the thing's own sizes over the size of a stone.
+pub fn cuts_look(all: life.shader.Cuts, fine: f32, tint: bgpu.Vec3, spell: bool, hour: life.Hour) -> simd<f32, 4> {
+    if all.one.at > 90.0 { return bgpu.v4s(0.0) }
+    let a = hides(all.one, fine)
+    let b = bgpu.select_f32(hides(all.two, fine), 0.0, all.two.at > 90.0) * (1.0 - a)
+    let out = cut_look(all.one, tint, spell, hour).to4(1.0) * a
+    if b > 0.01 { out = out + cut_look(all.two, tint, spell, hour).to4(1.0) * b }
+    out
+}
+
+/// A fire that stands: tongues on its bed, each at its own pace, bits that tear off over them, and lumps of smoke that climb.
+pub fn cut_fire(of_: life.shader.Fire, o: bgpu.Vec3, d: bgpu.Vec3) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    let t = of_.t
+    let long = bgpu.len2(of_.run)
+    let many = bgpu.select_f32(9.0, 12.0, long > 0.05)
+    let strong = of_.strong.max(0.05)
+    for k in 0i32..12 {
+        let own = k.to_f32()
+        if own >= many { break }
+        let one = dice(bgpu.v2(own + 1.0, of_.seed * 7.0 + 3.0))
+        let two = dice(bgpu.v2(own + 5.0, of_.seed * 5.0 + 1.0))
+        let turn = own * 2.39996 + of_.seed * 6.0
+        let far = (own / 8.0).min(1.0).sqrt()
+        let out_ = bgpu.v2(turn.cos(), turn.sin()) * far
+        let foot = out_ * 0.29 * of_.broad + of_.run * bgpu.select_f32(0.0, (own + 0.5) / many * 2.0 - 1.0, long > 0.05)
+        // It leaps and sinks, by two paces that never come together.
+        let leap = 0.70 + 0.20 * (t * (4.3 + 2.1 * one) + own * 2.1).sin() + 0.13 * (t * (7.9 + 3.0 * two) + own * 4.7).sin()
+        let high = (1.20 - 0.62 * far * bgpu.select_f32(1.0, 0.5, long > 0.05)) * leap * strong
+        let sway = bgpu.v2((t * 3.1 + own * 1.7).sin(), (t * 2.7 + own * 2.9).cos()) * 0.13
+        let u = bgpu.v3p(out_ * 0.12 + BLOWS * 0.16 + sway, 1.0).normalize()
+        let thick = (0.118 + 0.045 * two) * of_.broad * (0.55 + 0.45 * strong)
+        all = cut_by(all, o, d, bgpu.v3p(foot, high * 0.20), u, thick, high * 0.84, high * 0.50, turn + t * 0.35 * (one - 0.5), 1.0, 0.94, 1.02)
+    }
+    for k in 0i32..5 {
+        let own = k.to_f32()
+        let gone = t * (0.85 + 0.12 * own) + own * 0.37 + of_.seed
+        let part = bgpu.fract(gone)
+        let where_ = dice(bgpu.v2(gone.floor(), own + of_.seed))
+        let turn = where_ * 6.2831853
+        let z = (0.50 + 0.95 * part) * strong
+        let foot = bgpu.v2(turn.cos(), turn.sin()) * 0.15 * of_.broad + of_.run * (where_ * 2.0 - 1.0) + BLOWS * 0.24 * z * z
+        let thick = 0.085 * of_.broad * bgpu.smoothstep(0.0, 0.18, part) * (1.0 - part) * strong
+        all = cut_by(all, o, d, bgpu.v3p(foot, z), bgpu.v3(0.25 * turn.sin(), 0.25 * turn.cos(), 1.0).normalize(), thick, thick * 2.3, thick * 1.3, gone * 3.0, 1.0, 0.72 - 0.5 * part, 0.3)
+    }
+    if of_.smoke > 0.0 {
+        let great = of_.smoke.max(1.0)
+        for k in 0i32..10 {
+            let own = k.to_f32()
+            let gone = t * 0.15 / great.sqrt() + own / 10.0 + of_.seed
+            let part = bgpu.fract(gone)
+            let where_ = dice(bgpu.v2(gone.floor(), own + 3.0 + of_.seed))
+            let turn = where_ * 6.2831853
+            let z = 0.80 * strong + 1.45 * great * part
+            let foot = bgpu.v2(turn.cos(), turn.sin()) * (0.09 + 0.10 * part) * of_.broad + of_.run * 0.55 * (where_ * 2.0 - 1.0) * (1.0 - 0.5 * part) + BLOWS * 0.13 * z * z / great
+            let thick = (0.13 + 0.20 * (part * great).sqrt()) * (0.6 + 0.4 * of_.broad) * bgpu.smoothstep(0.0, 0.22, part) * (1.0 - bgpu.smoothstep(0.55, 1.0, part)) * (0.45 + 0.55 * of_.smoke.min(1.0))
+            let u = bgpu.v3((turn + gone).sin() * 0.6, (turn * 2.0 + gone).cos() * 0.6, 1.0).normalize()
+            all = cut_by(all, o, d, bgpu.v3p(foot, z), u, thick, thick * 1.75, thick * 1.75, turn + t * 0.2, 0.52, -0.84 + 0.66 * part, 0.0)
+        }
+    }
+    all
+}
+
+/// A great burst on the ground, `s` seconds on: long stones of light are thrown out of it and are gone at once; lumps of fire
+/// swell, roll out and up, cool from gold to red, and go on as smoke that climbs and dwindles.
+pub fn cut_burst(o: bgpu.Vec3, d: bgpu.Vec3, s: f32, seed: f32, spell: bool) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    // The flash: a star of spikes.
+    if s < 0.42 {
+        let out_ = 1.0 - (1.0 - s / 0.42) * (1.0 - s / 0.42)
+        for k in 0i32..11 {
+            let own = k.to_f32()
+            let one = dice(bgpu.v2(own + 2.0, seed * 31.0))
+            let turn = own * 2.39996 + seed * 20.0
+            let rise = 0.10 + 1.25 * bgpu.fract(own * 0.618 + 0.2 * one)
+            let u = bgpu.v3p(bgpu.v2(turn.cos(), turn.sin()), rise).normalize()
+            let long = (0.55 + 0.45 * one) * (1.0 - out_ * 0.7)
+            all = cut_by(all, o, d, u.scale(0.10 + 0.62 * out_).add(bgpu.v3(0.0, 0.0, 0.06)), u, 0.085 * (1.0 - out_), long, 0.24, own, 1.0, 1.0, 0.35)
+        }
+    }
+    for k in 0i32..13 {
+        let own = k.to_f32()
+        let one = dice(bgpu.v2(own + 1.0, seed * 17.0))
+        let two = dice(bgpu.v2(own + 9.0, seed * 23.0))
+        let age = s - 0.035 * one
+        if age <= 0.0 { continue }
+        let turn = own * 2.39996 + seed * 9.0
+        let rise = bgpu.fract(own * 0.618 + 0.13)
+        let flat = (1.0 - rise * rise).sqrt()
+        let far = (0.34 + 0.16 * one) * (1.0 - (-age * 7.0).exp()) + 0.05 * age
+        // Flung out, then drawn up into the column.
+        let away = far * flat * (1.0 - 0.45 * bgpu.smoothstep(0.5, 1.9, age))
+        let z = 0.10 + far * rise * 0.85 + (0.12 + 0.34 * rise) * age * (0.6 + 0.4 * two)
+        let lives = 1.25 + 1.35 * rise * (0.6 + 0.4 * two)
+        let thick = (0.155 + 0.085 * two) * (1.0 - (-age * 14.0).exp()) * (1.0 - bgpu.smoothstep(0.45, 1.0, age / lives)) * (1.0 + 0.35 * age)
+        let heat = 1.06 - age * (1.02 + 0.45 * one) + 0.10 * (1.0 - rise)
+        let u = bgpu.v3((turn + age * (one - 0.5) * 2.2).cos() * 0.8, (turn + age * (two - 0.5) * 2.2).sin() * 0.8, 1.0).normalize()
+        all = cut_by(all, o, d, bgpu.v3p(bgpu.v2(turn.cos(), turn.sin()) * away + BLOWS * 0.05 * age * age, z), u, thick, thick * 1.7, thick * 1.7, turn + age, 0.55, bgpu.select_f32(heat, heat.max(0.0), spell), bgpu.select_f32(-10.0 - own, 0.30, spell))
+    }
+    // A ring of clods runs off over the ground, and sparks go up in bows and come down.
+    if s < 1.15 {
+        for k in 0i32..16 {
+            let own = k.to_f32()
+            let one = dice(bgpu.v2(own + 4.0, seed * 37.0))
+            let bow_ = own >= 9.0
+            let turn = own * bgpu.select_f32(0.6981317, 0.8975979, bow_) + seed * 15.0 + one * 0.4
+            let lives = bgpu.select_f32(0.70, 0.75 + 0.40 * one, bow_)
+            let u_ = (s / lives).min(1.0)
+            let far = bgpu.select_f32(0.20 + 0.78 * (1.0 - (1.0 - u_) * (1.0 - u_)), (0.55 + 0.45 * one) * u_, bow_)
+            let z = bgpu.select_f32(0.035, 0.08 + (2.1 + 1.3 * one) * u_ * (1.0 - u_), bow_)
+            let out_ = bgpu.v2(turn.cos(), turn.sin())
+            let u = bgpu.v3p(out_, bgpu.select_f32(0.5, (2.1 + 1.3 * one) * (1.0 - 2.0 * u_), bow_)).normalize()
+            let thick = bgpu.select_f32(0.070, 0.026 + 0.012 * one, bow_) * (1.0 - u_ * u_) * bgpu.smoothstep(0.0, 0.08, u_)
+            all = cut_by(all, o, d, bgpu.v3p(out_ * far, z), u, thick, thick * bgpu.select_f32(1.5, 3.2, bow_), thick * bgpu.select_f32(1.5, 2.4, bow_), own + s * 5.0, bgpu.select_f32(0.7, 1.0, bow_), 0.95 - 0.65 * u_, 0.2)
+        }
+    }
+    all
+}
+
+/// Something on fire that flies along `x`: a lump, and what it loses behind it. `o` and `d` are as the picture has it.
+pub fn cut_comet(p: simd<f32, 2>, t: f32, seed: f32, long: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    // Its own ground is nowhere near: `cut_by` clips at z 0, so it flies high over that.
+    let o = bgpu.v3(bgpu.px(p), 50.0, 9.0 + bgpu.py(p))
+    let d = bgpu.v3(0.0, -1.0, 0.0)
+    let over = bgpu.v3(0.0, 0.0, 9.0)
+    let u = bgpu.v3((t * 5.0).cos() * 0.5, (t * 5.0).sin() * 0.5, 1.0).normalize()
+    all = cut_by(all, o, d, over, u, 0.56, 0.95, 0.95, t * 6.0, 0.58, 0.74, -0.15)
+    for k in 0i32..10 {
+        let own = k.to_f32()
+        let gone = t * 2.6 + own * 0.1 + seed
+        let part = bgpu.fract(gone)
+        let turn = dice(bgpu.v2(gone.floor(), own + 3.0)) * 6.2831853
+        let off = bgpu.v3(-0.15 - part * long * 0.92, turn.cos() * 0.30 * (1.0 - 0.5 * part), turn.sin() * 0.30 * (1.0 - 0.5 * part))
+        let thick = 0.46 * (1.0 - part) * bgpu.smoothstep(-0.25, 0.08, part)
+        all = cut_by(all, o, d, over.add(off), bgpu.v3(-1.0, 0.10 * turn.cos(), 0.10 * turn.sin()).normalize(), thick, thick * 3.4, thick * 1.3, turn + gone, 1.0, 0.72 - 0.66 * part, -0.25)
+    }
+    all
+}
+
+/// A heap of dust or smoke: a few lumps that part as they swell and dwindle again, `t` 0 to 1.
+pub fn cut_puff(o: bgpu.Vec3, d: bgpu.Vec3, t: f32, seed: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    for k in 0i32..5 {
+        let own = k.to_f32()
+        let one = dice(bgpu.v2(own + 4.0, seed * 29.0))
+        let turn = own * 2.39996 + seed * 12.0
+        let far = 0.16 + 0.32 * t
+        let c = bgpu.v3p(bgpu.v2(turn.cos(), turn.sin()) * far * (own * 0.25).sqrt(), 9.0 + (one - 0.4) * far)
+        let thick = (0.30 + 0.16 * one) * (0.55 + 0.45 * bgpu.smoothstep(0.0, 0.3, t)) * (1.0 - bgpu.smoothstep(0.45, 1.0, t))
+        let u = bgpu.v3((turn + t).cos() * 0.7, (turn * 2.0 - t).sin() * 0.7, 1.0).normalize()
+        all = cut_by(all, o.add(bgpu.v3(0.0, 0.0, 9.0)), d, c, u, thick, thick * 1.7, thick * 1.7, turn + t * 2.0 * (one - 0.5), 0.55, -0.80 + 0.5 * t, 0.0)
+    }
+    all
+}
+
+/// Light drawn into a stone that turns, with splinters that are drawn in to it.
+pub fn cut_orb(p: simd<f32, 2>, clock: f32, seed: f32, there: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    let o = bgpu.v3(bgpu.px(p), 50.0, 9.0 + bgpu.py(p))
+    let d = bgpu.v3(0.0, -1.0, 0.0)
+    let over = bgpu.v3(0.0, 0.0, 9.0)
+    let u = bgpu.v3((clock * 1.3 + seed).cos() * 0.35, (clock * 1.3 + seed).sin() * 0.35, 1.0).normalize()
+    all = cut_by(all, o, d, over, u, 0.34 * there, 0.52 * there.max(0.01), 0.52 * there.max(0.01), clock * 2.2, 1.0, 0.95, 0.35)
+    for k in 0i32..7 {
+        let own = k.to_f32()
+        let part = bgpu.fract(clock * 0.9 + own * 0.1429 + seed)
+        let turn = own * 2.39996 + clock * 1.4
+        let c = bgpu.v3(turn.cos(), turn.sin(), (own * 1.9).sin() * 0.7).scale(0.92 * (1.0 - part) + 0.10)
+        all = cut_by(all, o, d, over.add(c), c.normalize(), 0.07 * there * bgpu.smoothstep(0.0, 0.25, part), 0.10, 0.20, own, 1.0, 0.75, 0.0)
+    }
+    all
+}
+
+/// Splinters of light that wind up about a place, some before it and some behind.
+pub fn cut_wisps(o: bgpu.Vec3, d: bgpu.Vec3, clock: f32, seed: f32, there: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    for k in 0i32..14 {
+        let own = k.to_f32()
+        let gone = clock * 0.55 + own * 0.0714 + seed
+        let part = bgpu.fract(gone)
+        let one = dice(bgpu.v2(gone.floor(), own + 2.0))
+        let turn = own * 2.39996 + part * 4.4 + seed * 5.0
+        let out_ = bgpu.v2(turn.cos(), turn.sin())
+        let thick = 0.062 * (0.6 + 0.6 * one) * there * bgpu.smoothstep(0.0, 0.14, part) * (1.0 - bgpu.smoothstep(0.6, 1.0, part))
+        all = cut_by(all, o, d, bgpu.v3p(out_ * (0.50 - 0.16 * part), 0.08 + 1.75 * part), bgpu.v3p(bgpu.v2(-bgpu.py(out_), bgpu.px(out_)) * 0.35, 1.0).normalize(), thick, thick * 2.6, thick * 1.7, turn * 2.0, 1.0, 0.92, 0.25)
+    }
+    all
+}
+
+/// Flames about somebody who is not burnt by them: tongues in a ring, that lick up past them.
+pub fn cut_fury(o: bgpu.Vec3, d: bgpu.Vec3, clock: f32, seed: f32, there: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    for k in 0i32..11 {
+        let own = k.to_f32()
+        let one = dice(bgpu.v2(own + 1.0, seed * 13.0))
+        let turn = own * 0.5711987 + clock * 0.7 + seed * 6.0
+        let out_ = bgpu.v2(turn.cos(), turn.sin())
+        let leap = 0.65 + 0.35 * (clock * (5.0 + 3.0 * one) + own * 2.4).sin()
+        let high = (0.50 + 0.45 * one) * leap * there
+        all = cut_by(all, o, d, bgpu.v3p(out_ * 0.37, high * 0.24), bgpu.v3p(out_ * -0.16 + BLOWS * 0.10, 1.0).normalize(), 0.062 * there, high * 0.80, high * 0.4, turn, 1.0, 0.80, 0.8)
+    }
+    all
+}
+
+/// Which side of a dome that is cut like a stone a place on a half ball belongs to: how near to the line between two it is (0 on
+/// it), which one it is, and how much that one looks up.
+pub fn dome_side(n: bgpu.Vec3) -> bgpu.Vec3 {
+    let best: f32 = -2.0
+    let next: f32 = -2.0
+    let which: f32 = 0.0
+    let high: f32 = 0.0
+    for k in 0i32..30 {
+        let own = k.to_f32()
+        let z = 0.015 + own / 30.0
+        let turn = own * 2.39996
+        let flat = (1.0 - z * z).sqrt()
+        let near = n.dot(bgpu.v3(flat * turn.cos(), flat * turn.sin(), z))
+        if near > best { next = best; best = near; which = own; high = z } else if near > next { next = near }
+    }
+    bgpu.v3(best - next, which, high)
+}
+
+/// Where somebody was sent, seen on the ground about it: a long stone drops in, stands on its point and turns, and eight small ones
+/// lie round it and point in, over and over. `age` is since when.
+pub fn cut_goal(o: bgpu.Vec3, d: bgpu.Vec3, clock: f32, age: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    let falls = (-7.0 * age).exp() * (12.0 * age).cos().abs()
+    let z = 0.36 + 0.25 * falls + 0.022 * (clock * 2.6).sin()
+    all = cut_by(all, o, d, bgpu.v3(0.0, 0.0, z), bgpu.v3(0.0, 0.0, 1.0), 0.125, 0.15, 0.34, clock * 1.6, 1.0, 0.72, 0.0 - 0.30)
+    for k in 0i32..8 {
+        let turn = k.to_f32() * 0.7853982
+        let in_ = bgpu.fract(clock * 0.8)
+        let out_ = bgpu.v2(turn.cos(), turn.sin())
+        let far = bgpu.mix(0.92, 0.62, in_ * in_) + 0.3 * (-9.0 * age).exp()
+        let thick = 0.060 * bgpu.smoothstep(0.0, 0.25, in_) * (1.0 - bgpu.smoothstep(0.78, 1.0, in_))
+        all = cut_by(all, o, d, bgpu.v3p(out_ * far, 0.02), bgpu.v3p(out_, 0.0), thick, 0.045, 0.16, 0.3, 1.0, 0.62, 0.0)
+    }
+    all
+}
+
+/// Stones that stand in a ring about somebody and go round: `many` of them, `r` from the middle, `high` tall.
+pub fn cut_round(o: bgpu.Vec3, d: bgpu.Vec3, turn_: f32, r: f32, many: f32, thick: f32, high: f32) -> life.shader.Cuts {
+    let all = life.shader.Cuts {}
+    for k in 0i32..8 {
+        if k.to_f32() >= many { break }
+        let turn = k.to_f32() * 6.2831853 / many + turn_
+        all = cut_by(all, o, d, bgpu.v3(turn.cos() * r, turn.sin() * r, high * 0.40), bgpu.v3(0.0, 0.0, 1.0), thick, high * 0.60, high * 0.40, turn, 1.0, 0.70, 0.0 - 0.25)
+    }
+    all
+}
+
+/// A stone that hangs on its point over whatever is meant, and turns: `p` is from the middle of its picture, y down.
+pub fn cut_pin(p: simd<f32, 2>, clock: f32, up: f32) -> life.shader.Cuts {
+    let o = ray_at(bgpu.px(p), (0.62 - up - bgpu.py(p)) / 0.866, 0.0, bgpu.v2(1.0, 0.0), 0.5, 0.866).add(bgpu.v3(0.0, 0.0, 9.0))
+    cut_by(life.shader.Cuts {}, o, ray_way(bgpu.v2(1.0, 0.0), 0.5), bgpu.v3(0.0, 0.0, 9.95), bgpu.v3(0.0, 0.0, 1.0), 0.44, 0.34, 0.92, clock * 1.7, 1.0, 0.70, 0.0 - 0.30)
+}

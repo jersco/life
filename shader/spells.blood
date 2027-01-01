@@ -13,166 +13,6 @@ pub fn glowing(tint: bgpu.Vec3, much: f32) -> bgpu.Vec3 {
     tint.scale((much * 1.5).min(1.0)).mix(bgpu.v3(1.0, 0.98, 0.94), bgpu.smoothstep(0.62, 1.25, much))
 }
 
-/// Colour of fire that is `h` hot, or of a spell of that `tint`.
-pub fn hot_as(h: f32, tint: bgpu.Vec3, spell: bool) -> bgpu.Vec3 {
-    if spell { return glowing(tint, 0.12 + h * 0.62) }
-    fire_light(fire_heat(h))
-}
-
-/// A great burst on the ground, `s` seconds on: a ball that is thrown open, white and then orange, rolls up into itself, cools from
-/// outside and climbs as black smoke; and dust that runs out from under it.
-pub fn through_burst(
-    across: f32,
-    foot: f32,
-    s: f32,
-    seed: f32,
-    n: f32,
-    first: f32,
-    side: simd<f32, 2>,
-    slant: f32,
-    tint: bgpu.Vec3,
-    spell: bool,
-    hour: life.Hour,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> simd<f32, 4> {
-    let up = (1.0 - slant * slant).sqrt()
-    let r = 0.50 * (1.0 - (-s * 10.0).exp()) + 0.055 * s
-    let c = 0.16 + 0.30 * (1.0 - (-s * 3.0).exp()) + 0.19 * s
-    let wide = r * 1.42 + 0.03
-    // Along the ray, from where it passes the middle.
-    let mid = (foot - c) * slant
-    let low = (foot - c) * up
-    let h2 = wide * wide - across * across - low * low
-    let out = bgpu.v4s(0.0)
-    let through: f32 = 1.0
-    let sky = as_seen(bgpu.v3(0.034, 0.030, 0.027).mul(bgpu.rgb(hour.sun).add(bgpu.rgb(hour.sky).scale(1.5))), hour)
-    let sun = to_sun_over(hour)
-    let thin = 1.0 - bgpu.smoothstep(0.8, 2.6, s)
-    if h2 > 0.0 && thin > 0.0 {
-        let a = mid - h2.sqrt()
-        let b = (mid + h2.sqrt()).min(foot / slant)
-        let step_ = (b - a) / n
-        for i in 0i32..16 {
-            if i.to_f32() >= n || step_ <= 0.0 || through < 0.03 { break }
-            let p = ray_at(across, foot, a + (i.to_f32() + first) * step_, side, slant, up)
-            let q = p.sub(bgpu.v3p(BLOWS * 0.05 * s * s, c))
-            // It stands on a broad foot as long as it burns, and draws a stem after it when it climbs.
-            let under = (0.0 - q.z).max(0.0)
-            let squat = 1.0 - bgpu.smoothstep(0.35, 1.2, s)
-            let far = bgpu.v3p(q.xy() * (1.0 + (1.0 - squat) * 1.5 * under / r), bgpu.select_f32(q.z * 1.10, q.z * bgpu.mix(0.55, 0.72, squat), q.z < 0.0)).length()
-            // It rolls: what is in the middle goes up and outside it comes down again.
-            let rolled = bgpu.v3p(q.xy(), q.z + (far - 0.55 * r) * 0.9 * (s * 2.0).min(1.0)).over(0.55 + r)
-            let great = drift(rolled.mul(bgpu.v3(0.62, 0.62, 0.50)).add(bgpu.v3(seed * 3.7, seed * 1.9, seed - s * 0.10)), drift_block, edge) - 0.5
-            let small = drift(rolled.yxz().mul(bgpu.v3(1.55, 1.55, 1.20)).add(bgpu.v3(great * 0.22, seed, 0.0 - s * 0.24)), drift_block, edge) - 0.5
-            let torn = great * 0.62 + small * 0.34
-            let edge_ = (r - far) / r + torn * 1.05
-            let thick = bgpu.smoothstep(0.0, 0.16, edge_) * thin
-            if thick <= 0.0 { continue }
-            // The cracks between its heaps stay hot longest.
-            let heat = (0.96 - s * 1.22 + 0.38 * edge_ - torn * (1.7 + 0.6 * s.min(1.0))).clamp(0.0, 1.0) * (1.0 - bgpu.smoothstep(0.75, 1.35, s))
-            // What has burnt out thins, so that those in it are seen again soon.
-            let hides = 1.0 - (-thick * step_ / r * bgpu.mix(2.1, 7.5, bgpu.smoothstep(0.0, 0.30, heat).max(1.0 - bgpu.smoothstep(0.35, 0.85, s)))).exp()
-            let look = (bgpu.dot2(q.xy(), sun) / r * 0.5 + q.z / r * 0.5 + small * 1.5).clamp(-1.0, 1.0)
-            let c_ = sky.scale(1.0 + 0.7 * look).scale(1.0 - bgpu.smoothstep(0.0, 0.35, heat)).add(hot_as(heat, tint, spell).scale(bgpu.smoothstep(0.02, 0.22, heat)))
-            out = out + c_.to4(bgpu.select_f32(1.0, 0.75, spell)) * hides * through
-            through *= 1.0 - hides
-        }
-    }
-    // Dust off the ground, that runs out in a ring.
-    let g0 = ray_at(across, foot, foot / slant - 0.07, side, slant, up)
-    let away = bgpu.len2(g0.xy())
-    let ring = 0.98 * (1.0 - (-s * 4.2).exp())
-    let dust = (1.0 - bgpu.smoothstep(0.0, 0.24, (away - ring + 0.14).abs())) * (1.0 - bgpu.smoothstep(0.25, 1.3, s))
-    if dust > 0.0 && !spell {
-        let torn = drift(bgpu.v3p(g0.xy() * 1.1 + seed, away * 0.7 - s * 0.6), drift_block, edge)
-        let on = dust * bgpu.smoothstep(0.22, 0.95, torn) * 0.60
-        out = out + as_seen(bgpu.v3(0.095, 0.072, 0.050).mul(bgpu.rgb(hour.sun).add(bgpu.rgb(hour.sky))), hour).scale(0.7 + 0.6 * torn).add(bgpu.v3(0.9, 0.26, 0.05).scale((-s * 5.0).exp())).to4(1.0) * on * through
-    }
-    out
-}
-
-/// Something on fire that flies: its head at the middle, its flames blown back along `x`, round about the way it goes. `e` is depth.
-pub fn through_comet(
-    p: simd<f32, 2>,
-    t: f32,
-    seed: f32,
-    long: f32,
-    n: f32,
-    first: f32,
-    tint: bgpu.Vec3,
-    spell: bool,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> simd<f32, 4> {
-    let back = (-bgpu.px(p) / long).clamp(0.0, 1.0)
-    let wide = 0.62 * (1.0 - back).pow(0.7) + 0.04
-    let reach = wide * 1.5 + 0.05
-    let head = bgpu.px(p).max(0.0)
-    let h2 = reach * reach - bgpu.py(p) * bgpu.py(p) - head * head
-    if h2 <= 0.0 { return bgpu.v4s(0.0) }
-    let half_ = h2.sqrt()
-    let step_ = 2.0 * half_ / n
-    let out = bgpu.v4s(0.0)
-    let through: f32 = 1.0
-    for i in 0i32..16 {
-        if i.to_f32() >= n || through < 0.03 { break }
-        let e = (i.to_f32() + first) * step_ - half_
-        let r = bgpu.v3(bgpu.py(p), e, head).length()
-        let torn = 0.62 * (drift(bgpu.v3p(bgpu.v2(bgpu.py(p), e) * 0.42 + seed, bgpu.px(p) * 0.16 + t * 1.1), drift_block, edge) - 0.5) + 0.40 * (drift(bgpu.v3p(bgpu.v2(e, bgpu.py(p)) * 0.95 - seed, bgpu.px(p) * 0.36 + t * 1.9), drift_block, edge) - 0.5)
-        let edge_ = wide - r + torn * (0.30 + 1.6 * back)
-        if edge_ <= 0.0 { continue }
-        let hides = 1.0 - (-bgpu.smoothstep(0.0, 0.16, edge_) * step_ * 3.4).exp()
-        let heat = (edge_ * 1.5 + 0.50 - 0.85 * back).clamp(0.0, 1.0)
-        out = out + hot_as(heat, tint, spell).to4(0.9) * hides * through
-        through *= 1.0 - hides
-    }
-    out
-}
-
-/// A heap of dust or smoke, round and torn, that turns over as it swells. `t` 0 to 1 is how far through its time.
-pub fn through_puff(
-    p: simd<f32, 2>,
-    t: f32,
-    seed: f32,
-    n: f32,
-    first: f32,
-    side: simd<f32, 2>,
-    slant: f32,
-    dust: bgpu.Vec3,
-    lamps: bgpu.Vec3,
-    hour: life.Hour,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> simd<f32, 4> {
-    let h2 = 1.0 - bgpu.dot2(p, p)
-    if h2 <= 0.0 { return bgpu.v4s(0.0) }
-    let up = (1.0 - slant * slant).sqrt()
-    let half_ = h2.sqrt()
-    let step_ = 2.0 * half_ / n
-    let sun = to_sun_over(hour)
-    let out = bgpu.v4s(0.0)
-    let through: f32 = 1.0
-    for i in 0i32..16 {
-        if i.to_f32() >= n || through < 0.05 { break }
-        let s = (i.to_f32() + first) * step_ - half_
-        // Its middle is where the ray is nearest: up on the screen is `up` of height and a little of depth.
-        let near = 0.0 - slant * bgpu.py(p) - up * s
-        let q = bgpu.v3(bgpu.px(side) * bgpu.px(p) + bgpu.py(side) * near, bgpu.px(side) * near - bgpu.py(side) * bgpu.px(p), up * bgpu.py(p) - slant * s)
-        let r = q.length()
-        let torn = 0.6 * (drift(bgpu.v3p(q.xy() * 0.34 + seed * 3.1, q.z * 0.34 - t * 0.32 + seed), drift_block, edge) - 0.5) + 0.4 * (drift(bgpu.v3p(q.yx() * 0.80 - seed, q.z * 0.80 - t * 0.55), drift_block, edge) - 0.5)
-        let thick = bgpu.smoothstep(0.05, 0.75, 0.78 - r + torn * 1.35)
-        if thick <= 0.0 { continue }
-        let hides = 1.0 - (-thick * step_ * 3.4).exp()
-        let look = (bgpu.dot2(q.xy(), sun) * 0.45 + q.z * 0.45 + torn * 0.9).clamp(-1.0, 1.0)
-        // The light of the hour, from the sun's side and out of the sky, and that of fires from below.
-        let lit = bgpu.rgb(hour.sun).scale(0.55 + 0.45 * look).add(bgpu.rgb(hour.sky).scale(0.90 + 0.25 * look)).add(lamps.scale(0.30 - 0.10 * look))
-        out = out + as_seen(dust.mul(lit), hour).to4(1.0) * hides * through
-        through *= 1.0 - hides
-    }
-    out
-}
-
 /// A nest of ice: spikes with five sides and a point, that lean out from the middle and shoot up one after another. The ray is
 /// cut by the sides of each, so that every facet is where it is. Gives its light and how much it hides.
 pub fn through_ice(
@@ -265,14 +105,14 @@ pub fn through_ice(
         return lit.to4(1.0) * mist
     }
     let sun = bgpu.v3p(to_sun_over(hour), bgpu.w(hour.sun).max(0.2)).normalize()
-    let light = bgpu.rgb(hour.sun).scale(0.10 + 0.85 * n_in.dot(sun).max(0.0)).add(bgpu.rgb(hour.sky).scale(0.65 + 0.35 * n_in.z))
+    let light = bgpu.rgb(hour.sun).scale(0.06 + 1.05 * n_in.dot(sun).max(0.0)).add(bgpu.rgb(hour.sky).scale(0.65 + 0.35 * n_in.z))
     let through = ((last - best) / 0.22).clamp(0.0, 1.0)
     // Pale where it is thin and at its top, deep and blue where one looks far into it; its back sides show through.
-    let own = bgpu.v3(0.50, 0.62, 0.70).mix(bgpu.v3(0.055, 0.135, 0.215), through * (0.95 - 0.45 * low))
+    let own = bgpu.v3(0.34, 0.62, 0.80).mix(bgpu.v3(0.020, 0.135, 0.300), through * (0.95 - 0.55 * low))
     own = own.scale(0.72 + 0.56 * n_out.dot(bgpu.v3(0.36, 0.48, 0.80)).abs())
     let edge_ = (1.0 + n_in.dot(d)).pow(3.0)
     let glint = d.reflect(n_in).dot(sun).max(0.0).pow(26.0)
-    let c = as_seen(own.mul(light).add(bgpu.v3(0.55, 0.68, 0.80).scale(edge_).mul(bgpu.rgb(hour.sky).add(bgpu.rgb(hour.sun).scale(0.25))).scale(0.8)), hour).add(bgpu.rgb(hour.sun).add(bgpu.rgb(hour.sky)).scale(glint).scale(0.45))
+    let c = as_seen(own.mul(light).add(bgpu.v3(0.30, 0.62, 0.90).scale(edge_).mul(bgpu.rgb(hour.sky).add(bgpu.rgb(hour.sun).scale(0.25))).scale(0.8)), hour).add(bgpu.rgb(hour.sun).add(bgpu.rgb(hour.sky)).scale(glint).scale(0.45))
     c = c.add(tint.scale(0.05 + 0.16 * (1.0 - through) + 0.40 * flash).scale(0.45 + 0.75 * n_in.dot(bgpu.v3(0.62, 0.35, 0.70)).abs() + edge_))
     let hides = (0.80 + 0.16 * through.max(behind)) * bgpu.smoothstep(0.0, 0.06, low + 0.03)
     c.min(bgpu.v3s(1.0)).to4(1.0) * hides
@@ -286,19 +126,19 @@ pub fn jag(x: f32, own: f32) -> simd<f32, 2> {
     bgpu.mix2(a, b, x - i) - 0.5
 }
 pub fn strays(u: f32, own: f32) -> simd<f32, 2> {
-    (jag(u * 5.0, own) * 0.30 + jag(u * 13.0, own + 3.0) * 0.13 + jag(u * 31.0, own + 5.0) * 0.045) * (u.min(1.0 - u) * 7.0).min(1.0)
+    (jag(u * 6.0, own) * 0.30 + jag(u * 14.0, own + 3.0) * 0.10) * (u.min(1.0 - u) * 7.0).min(1.0)
 }
 /// Lightning from one place to another, and its branches, as wires of light in space: `sees` is how much of either side one sees
 /// from here. Lengths are in halves of its own; `fine` is a pixel.
 pub fn through_bolt(p: simd<f32, 2>, own: f32, sees: simd<f32, 2>, fine: f32) -> f32 {
     let u = bgpu.px(p) * 0.5 + 0.5
     let much: f32 = 0.0
-    let thin = (fine * 0.75).max(0.0065)
+    let thin = (fine * 1.1).max(0.0105)
     if u >= 0.0 && u <= 1.0 {
         let y = bgpu.dot2(strays(u, own), sees)
         let slope = (bgpu.dot2(strays(u + 0.004, own), sees) - y) / 0.008
         let off = (bgpu.py(p) - y).abs() / (1.0 + slope * slope).sqrt()
-        much = (-off * off / (thin * thin)).exp() * 1.7 + 0.30 * (-off * 26.0).exp()
+        much = (1.0 - bgpu.smoothstep(thin * 0.75, thin * 1.6, off)) * 1.5 + 0.34 * (-off * 24.0).exp()
     }
     for k in 0i32..4 {
         let b = k.to_f32() * 9.0 + own
@@ -313,131 +153,6 @@ pub fn through_bolt(p: simd<f32, 2>, own: f32, sees: simd<f32, 2>, fine: f32) ->
         let off = (bgpu.py(p) - y).abs() / (1.0 + slope * slope).sqrt()
         let slim = (thin * 0.6).max(fine * 0.6)
         much += ((-off * off / (slim * slim)).exp() * 0.8 + 0.10 * (-off * 40.0).exp()) * (1.0 - v)
-    }
-    much
-}
-
-/// Threads of light that wind up about a place, some before it and some behind.
-pub fn through_wisps(p: simd<f32, 2>, clock: f32, seed: f32, side: simd<f32, 2>, slant: f32, drift_block: bgpu.Tex2DArray, edge: bgpu.Sampler) -> f32 {
-    let up = (1.0 - slant * slant).sqrt()
-    let much: f32 = 0.0
-    for k in 0i32..5 {
-        let own = k.to_f32() * 1.2566371 + seed * 6.2831853
-        let near: f32 = 0.0
-        let x: f32 = 0.0
-        let z: f32 = 0.0
-        for _i in 0i32..3 {
-            z = ((bgpu.py(p) + slant * near) / up).clamp(0.0, 2.1)
-            let a = own + z * (2.3 + 0.35 * (k % 3).to_f32()) - clock * 2.0
-            let r = (0.52 - 0.17 * z) * (0.85 + 0.15 * (clock * 1.3 + own * 3.0).sin())
-            let q = bgpu.v2(a.cos(), a.sin()) * r
-            x = bgpu.px(side) * bgpu.px(q) - bgpu.py(side) * bgpu.py(q)
-            near = bgpu.py(side) * bgpu.px(q) + bgpu.px(side) * bgpu.py(q)
-        }
-        let run = drift(bgpu.v3(own * 0.13, 0.3, z * 0.42 - clock * 0.42), drift_block, edge)
-        let on = bgpu.smoothstep(0.30, 0.66, run) * bgpu.smoothstep(0.0, 0.12, z) * (1.0 - bgpu.smoothstep(1.0, 1.95, z))
-        let off = (bgpu.px(p) - x).abs()
-        much += ((-off * off * 1500.0).exp() * 1.0 + 0.24 * (-off * 15.0).exp()) * on * (0.65 + 0.70 * near)
-    }
-    much
-}
-
-/// Light drawn into a ball, that turns.
-pub fn through_orb(p: simd<f32, 2>, clock: f32, seed: f32, n: f32, drift_block: bgpu.Tex2DArray, edge: bgpu.Sampler) -> f32 {
-    let h2 = 0.36 - bgpu.dot2(p, p)
-    if h2 <= 0.0 { return 0.0 }
-    let half_ = h2.sqrt()
-    let step_ = 2.0 * half_ / n
-    let much: f32 = 0.0
-    let c = (clock * 1.7 + seed).cos()
-    let s = (clock * 1.7 + seed).sin()
-    for i in 0i32..8 {
-        if i.to_f32() >= n { break }
-        let e = (i.to_f32() + 0.5) * step_ - half_
-        let q = bgpu.v3(bgpu.px(p) * c - e * s, bgpu.px(p) * s + e * c, bgpu.py(p))
-        let r = q.length() / 0.6
-        // Drawn round and in.
-        let a = r * 2.6 - clock * 2.2
-        let w = bgpu.v2(q.x * a.cos() - q.y * a.sin(), q.x * a.sin() + q.y * a.cos())
-        much += bgpu.smoothstep(0.52, 0.88, drift(bgpu.v3p(w * 1.1 + seed, q.z * 1.4 + r * 0.6 - clock * 0.25), drift_block, edge) + 0.16 * (1.0 - r)) * (1.0 - r) * step_ * 3.6
-    }
-    much
-}
-
-/// A spirit: a hood with nothing in it and arms held out, whose robe is torn off below. It looks the way it flies, `way` over the
-/// flat ground. How much light, and how much of it is hollow.
-pub fn through_wraith(
-    across: f32,
-    foot: f32,
-    clock: f32,
-    there: f32,
-    seed: f32,
-    way: simd<f32, 2>,
-    n: f32,
-    first: f32,
-    side: simd<f32, 2>,
-    slant: f32,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> f32 {
-    let up = (1.0 - slant * slant).sqrt()
-    let aside = bgpu.v2(0.0 - bgpu.py(way), bgpu.px(way))
-    let half_ = (0.49 - across * across).max(0.0).sqrt()
-    if half_ <= 0.0 { return 0.0 }
-    let a = (0.0 - half_ / up).max((foot - 1.95) / slant)
-    let b = (half_ / up).min(foot / slant)
-    if b <= a { return 0.0 }
-    let step_ = (b - a) / n
-    let much: f32 = 0.0
-    for i in 0i32..16 {
-        if i.to_f32() >= n { break }
-        let p = ray_at(across, foot, a + (i.to_f32() + first) * step_, side, slant, up)
-        // Ahead, aside and up of it; it leans the way it goes, and trails behind below.
-        let f = bgpu.dot2(p.xy(), way) - 0.24 * (p.z - 0.9) - 0.05 * (p.z * 5.0 - clock * 4.0).sin()
-        let g = bgpu.dot2(p.xy(), aside) + 0.05 * (p.z * 4.0 - clock * 3.1 + seed).sin()
-        let torn = drift(bgpu.v3p(bgpu.v2(f, g) * 1.0 + seed, p.z * 0.45 + clock * 0.30), drift_block, edge) - 0.5
-        let head = 0.19 - bgpu.v3(f, g, p.z - 1.50).mul(bgpu.v3(0.9, 1.0, 0.82)).length()
-        let low = (1.35 - p.z).clamp(0.0, 1.35)
-        let robe = 0.12 + 0.13 * bgpu.smoothstep(0.0, 0.35, low) + 0.06 * low - bgpu.len2(bgpu.v2(f * 1.15, g)) - 0.6 * (p.z - 1.42).max(0.0) - 1.5 * (0.35 - p.z).max(0.0)
-        let arm_f = f.clamp(0.0, 0.42)
-        let arm = 0.055 - bgpu.v3(f - arm_f, g.abs() - 0.17 + 0.10 * arm_f, p.z - 1.18 - 0.28 * arm_f).length()
-        let body = head.max(robe).max(arm) + torn * (0.08 + 0.36 * low)
-        // The face is a hole.
-        let face = bgpu.smoothstep(0.13, 0.07, bgpu.v3(f - 0.15, g, (p.z - 1.49) * 0.8).length())
-        much += bgpu.smoothstep(-0.01, 0.10, body - (1.0 - there) * 0.35) * (1.0 - 0.95 * face) * (0.40 + 0.80 * bgpu.smoothstep(0.4, 1.6, p.z)) * (1.0 - 0.50 * bgpu.smoothstep(0.02, 0.14, body)) * step_ * 3.4
-    }
-    much
-}
-
-/// Flames about somebody who is not burnt by them: they stand in a ring and lick up past them.
-pub fn through_fury(
-    across: f32,
-    foot: f32,
-    clock: f32,
-    seed: f32,
-    n: f32,
-    first: f32,
-    side: simd<f32, 2>,
-    slant: f32,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> f32 {
-    let up = (1.0 - slant * slant).sqrt()
-    let half_ = (0.25 - across * across).max(0.0).sqrt()
-    if half_ <= 0.0 { return 0.0 }
-    let a = (0.0 - half_ / up).max((foot - 1.45) / slant)
-    let b = (half_ / up).min(foot / slant)
-    if b <= a { return 0.0 }
-    let step_ = (b - a) / n
-    let much: f32 = 0.0
-    for i in 0i32..16 {
-        if i.to_f32() >= n { break }
-        let p = ray_at(across, foot, a + (i.to_f32() + first) * step_, side, slant, up)
-        let r = bgpu.len2(p.xy())
-        let ring = 1.0 - (r - 0.32 + 0.05 * p.z).abs() / 0.13
-        if ring <= 0.0 { continue }
-        let torn = drift(bgpu.v3p(p.xy() * 1.1 + seed, p.z * 0.55 - clock * 0.95), drift_block, edge)
-        much += bgpu.smoothstep(0.50, 0.85, torn + 0.26 * ring - 0.34 * p.z + 0.06) * ring * step_ * 3.2
     }
     much
 }

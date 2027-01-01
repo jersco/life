@@ -137,14 +137,11 @@ pub fn fs(
     }
     let out = bgpu.v4s(0.0)
     if b > a && aside < wide {
-        // As many steps for its length as it takes, each ray begun a little elsewhere so that no layers show.
-        // Smoke alone is soft, and half of them do.
-        let bare = bgpu.smoothstep(1.5, 1.8, foot - slant * b)
-        let n = (bgpu.y(v.more) * (1.0 - 0.5 * bare) * (b - a) / 1.1).ceil().clamp(2.0, bgpu.y(v.more))
-        let first = 0.2 + 0.6 * bgpu.fract(52.9829189 * bgpu.fract(bgpu.dot2(bgpu.xy(v.position), bgpu.v2(0.06711056, 0.00583715))))
-        out = life.shader.through_fire(life.shader.Fire { t: t, seed: seed, broad: broad, strong: strong, smoke: bgpu.z(v.how), run: bgpu.xy(v.run) }, bgpu.px(p), foot, a, b, n, first, bgpu.zw(v.more), slant, bgpu.y(v.more) > 7.5, numbers.hour, drift_block, edge)
+        let o = life.shader.ray_at(bgpu.px(p), foot, 0.0, bgpu.zw(v.more), slant, up)
+        let all = life.shader.cut_fire(life.shader.Fire { t: t, seed: seed, broad: broad, strong: strong, smoke: bgpu.z(v.how), run: bgpu.xy(v.run) }, o, life.shader.ray_way(bgpu.zw(v.more), slant))
+        // Each plate has what begins in its own part of the ray.
+        if all.one.at >= a && all.one.at < b { out = life.shader.cuts_look(all, 0.25, life.shader.SOOTY, false, numbers.hour) }
     }
-    out = bgpu.with_w(out, bgpu.w(out) * 0.88)
     // The air about it glows, more by night.
     if part > 1.5 {
         let off = life.shader.off_bed(bgpu.v2(bgpu.px(p), bgpu.py(p) - 0.34) * bgpu.v2(1.35, 1.0), bgpu.v2(bgpu.z(v.run) * 1.35, -0.5 * bgpu.w(v.run)))

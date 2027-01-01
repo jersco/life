@@ -16,12 +16,6 @@ pub fn before_eye(p: bgpu.Vec3, side: simd<f32, 2>, slant: f32) -> bgpu.Vec3 {
 
 /// The one wind over the land goes this way, as leaves and cloth have it.
 pub const BLOWS: simd<f32, 2> = bgpu.v2(0.970, 0.243)
-/// How far the fire's own draught and the wind have carried what is `z` up.
-pub fn blown_off(z: f32, t: f32, seed: f32) -> simd<f32, 2> {
-    let gust = 0.10 + 0.06 * (t * 0.7 + seed).sin() + 0.03 * (t * 1.9 + seed * 2.3).sin()
-    let curl = bgpu.v2((z * 4.1 - t * 3.3 + seed * 5.0).sin() + 0.6 * (z * 7.3 - t * 5.7 + seed).sin(), (z * 3.7 - t * 2.9 + seed * 3.0).sin() + 0.6 * (z * 6.7 - t * 6.1 + seed * 7.0).sin())
-    BLOWS * gust * z * z + curl * 0.035 * z.min(1.4)
-}
 
 /// How far to each side anything of a fire goes at a height.
 pub fn wide_at(z: f32, broad: f32) -> f32 { 0.44 * broad + 0.08 + 0.48 * (z - 0.7).max(0.0) }
@@ -33,64 +27,8 @@ pub fn off_bed(q: simd<f32, 2>, run: simd<f32, 2>) -> f32 {
     bgpu.len2(q - run * (bgpu.dot2(q, run) / long).clamp(-1.0, 1.0))
 }
 
-/// What burns at a place: how thick, and how hot, 0 to 1.
-pub fn burns_at(p: bgpu.Vec3, t: f32, seed: f32, broad: f32, run: simd<f32, 2>, fine: bool, drift_block: bgpu.Tex2DArray, edge: bgpu.Sampler) -> simd<f32, 2> {
-    let z = p.z
-    let q = p.xy() - blown_off(z, t, seed)
-    let r = off_bed(q, run) / broad
-    if r > 0.42 + 0.10 * z { return bgpu.v2s(0.0) }
-    // Two winds of chance at paces that never come round together: great tongues, and what frays them. They are drawn out
-    // upward, the more the higher, as the flames run faster there.
-    let n = drift(bgpu.v3p(q * 1.05 + seed * bgpu.v2(0.37, 0.61) + t * 0.023, z * 0.40 - t * 0.66), drift_block, edge) - 0.5
-    if fine { n = n * 0.80 + 0.46 * (drift(bgpu.v3p(bgpu.flip(q) * 2.0 - t * 0.037 + seed, z * 0.72 - t * 1.13), drift_block, edge) - 0.5) }
-    // Wide over its bed, then drawn together by the air that it sucks in; and its height is another on every side of it.
-    let many = drift(bgpu.v3p(q * 0.62 + seed * 0.71, t * 0.23), drift_block, edge) - 0.5
-    let tall = 1.10 + 0.55 * many
-    let body: f32 = 0.315
-    if bgpu.dot2(run, run) > 0.0001 {
-        // Along a line it is several fires that wander: high where there is much to burn, all but out between them.
-        let lit = bgpu.smoothstep(-0.15, 0.13, many)
-        tall = 0.42 + 0.95 * lit
-        body *= 0.40 + 0.72 * lit
-    }
-    body *= bgpu.smoothstep(-0.16, 0.14, z) * (1.0 - z / tall).max(0.0).pow(0.85)
-    let edge_ = body - r + n * (0.17 + 0.52 * z) - 0.10 * (z - 0.45).max(0.0)
-    let thick = bgpu.smoothstep(0.0, 0.07, edge_) * (1.0 - bgpu.smoothstep(1.2, 1.7, z))
-    // Hollow over the wood, where nothing burns yet.
-    let hollow = 1.0 - 0.70 * bgpu.smoothstep(0.24, 0.02, z) * bgpu.smoothstep(0.26, 0.05, r)
-    // Redder where it only just comes out of what it burns.
-    bgpu.v2(thick * hollow, (edge_ * 5.0 + 0.38 - 0.50 * z - 0.30 * bgpu.smoothstep(0.10, -0.12, z)).clamp(0.0, 1.0))
-}
-
 /// From where over the flat ground the sun comes (`to_sun` runs along the tiles).
 pub fn to_sun_over(hour: life.Hour) -> simd<f32, 2> { let s = to_sun(hour); bgpu.v2(s.x - s.y, s.x + s.y) * 0.7071068 }
-
-/// Smoke at a place, of a fire that gives so `much` of it: over 1 it goes up as many times as high. How thick, and how much its heaps there look up and to the sun, -1 to 1.
-pub fn smokes_at(
-    p: bgpu.Vec3,
-    t: f32,
-    seed: f32,
-    broad: f32,
-    run: simd<f32, 2>,
-    much: f32,
-    sun: simd<f32, 2>,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> simd<f32, 2> {
-    let z = p.z
-    let q = p.xy() - blown_off(z, t, seed)
-    let wide = 0.10 * broad + 0.04 + 0.19 * z
-    // Over a long bed it draws together to one column.
-    let off = off_bed(q, run * (1.0 - 0.45 * z).max(0.0))
-    let r = off * off / (wide * wide)
-    if r > 2.2 { return bgpu.v2s(0.0) }
-    let great = drift(bgpu.v3p(q * 0.55 + seed * 0.43, z * 0.26 - t * 0.20), drift_block, edge) - 0.5
-    // The great heaps push the small ones aside, so that they roll.
-    let small = drift(bgpu.v3p(bgpu.flip(q) * 1.35 - seed + great * 0.30, z * 0.62 - t * 0.43 + great * 0.12), drift_block, edge) - 0.5
-    let n = 0.5 + great * 0.65 + small * 0.42
-    let thick = bgpu.smoothstep(0.46, 1.00, n + 0.36 - r * 0.40) * bgpu.smoothstep(0.60, 1.20, z) * (1.0 - bgpu.smoothstep(0.4, 1.0, z / (2.75 * much.max(1.0))))
-    bgpu.v2(thick, (bgpu.dot2(q, sun) / wide * 0.8 + small * 1.6 + great * 0.6).clamp(-1.0, 1.0))
-}
 
 /// The most steps that a ray takes through a fire.
 pub const STEPS: i32 = 18
@@ -106,67 +44,5 @@ pub struct Fire {
     pub run: simd<f32, 2> = bgpu.v2s(0.0)
 }
 
-/// What the eye sees of a fire along a ray from `a` to `b`, in `n` steps, each ray begun `first` of a step on. The ray passes
-/// `across` from the fire's foot and `foot` over it; `side` is how the eye has gone round (`eye_side`).
-pub fn through_fire(
-    of_: Fire,
-    across: f32,
-    foot: f32,
-    a: f32,
-    b: f32,
-    n: f32,
-    first: f32,
-    side: simd<f32, 2>,
-    slant: f32,
-    fine: bool,
-    hour: life.Hour,
-    drift_block: bgpu.Tex2DArray,
-    edge: bgpu.Sampler,
-) -> simd<f32, 4> {
-    let up = (1.0 - slant * slant).sqrt()
-    let step_ = (b - a) / n
-    let seen = as_seen(bgpu.v3(0.050, 0.044, 0.038).mul(bgpu.rgb(hour.sun).add(bgpu.rgb(hour.sky).scale(1.5))).over(0.4 + 0.6 * of_.smoke.max(1.0)), hour)
-    // Soot is grey by night too: blue before flames would make them green.
-    let sky = seen.mix(bgpu.v3s(seen.dot(bgpu.v3(0.30, 0.55, 0.15))).mul(bgpu.v3(1.06, 1.0, 0.98)), 0.75)
-    let sun = to_sun_over(hour)
-    let out = bgpu.v4s(0.0)
-    let through: f32 = 1.0
-    for i in 0i32..STEPS {
-        if i.to_f32() >= n || through < 0.03 { break }
-        let s = a + (i.to_f32() + first) * step_
-        let near = 0.0 - up * s
-        let at = bgpu.v3(bgpu.px(side) * across + bgpu.py(side) * near, bgpu.px(side) * near - bgpu.py(side) * across, foot - slant * s)
-        if at.z < 1.7 * of_.strong {
-            let f = burns_at(at.div(bgpu.v3(1.0, 1.0, of_.strong.max(0.15))), of_.t, of_.seed, of_.broad, of_.run, fine, drift_block, edge)
-            if bgpu.px(f) > 0.0 {
-                let hides = 1.0 - (-bgpu.px(f) * step_ * 8.0).exp()
-                // Blue at the root, where it burns clean.
-                let root = bgpu.smoothstep(0.20, 0.0, at.z) * (1.0 - bgpu.py(f))
-                let c = fire_light(fire_heat(bgpu.py(f)).scale(bgpu.mix(0.6, 1.0, of_.strong.min(1.0)))).add(bgpu.v3(0.01, 0.03, 0.14).scale(root))
-                out = out + c.to4(1.0) * hides * through
-                through *= 1.0 - hides
-            }
-        }
-        if of_.smoke > 0.0 && at.z > 0.55 {
-            let heap = smokes_at(at, of_.t, of_.seed, of_.broad, of_.run, of_.smoke, sun, drift_block, edge)
-            if bgpu.px(heap) > 0.0 {
-                let hides = 1.0 - (-bgpu.px(heap) * of_.smoke.min(1.0) * step_ * 4.5).exp()
-                // Orange from below, as long as the flames are near.
-                let under = (1.45 - at.z).max(0.0)
-                out = out + sky.scale(1.0 + 0.55 * bgpu.py(heap)).add(bgpu.v3(0.40, 0.115, 0.026).scale(under).scale(0.25 + under).scale(1.0 - 0.6 * bgpu.py(heap))).to4(1.0) * hides * through
-                through *= 1.0 - hides
-            }
-        }
-    }
-    out
-}
-
 /// The colour of so much light of a fire on its way to the eye: dull red where it is thin, orange, then all but white.
 pub fn fire_light(much: bgpu.Vec3) -> bgpu.Vec3 { bgpu.v3s(1.0).sub(much.neg().exp()) }
-/// How much of each colour what is so hot gives, 0 to 1: five steps of it, as coals and flames have them.
-pub fn fire_heat(h: f32) -> bgpu.Vec3 {
-    let c = bgpu.v3(0.30, 0.022, 0.003).mix(bgpu.v3(1.15, 0.14, 0.012), (h * 3.6).clamp(0.0, 1.0))
-    c = c.mix(bgpu.v3(3.0, 0.62, 0.06), (h * 3.6 - 1.0).clamp(0.0, 1.0))
-    c = c.mix(bgpu.v3(5.5, 1.70, 0.30), (h * 3.6 - 2.0).clamp(0.0, 1.0))
-    c.mix(bgpu.v3(8.0, 3.40, 1.15), (h * 6.0 - 5.0).clamp(0.0, 1.0))
-}

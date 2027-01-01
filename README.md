@@ -331,7 +331,7 @@ show.flares = [life.Flare { glare: .Blaze, x, y, size: 90.0, from: now, secs: 2.
   `Embers`; `Comet`, something on fire that comes from its other place.
 - **What flies and falls:** `Arrow`, which flies high and sticks; `Shaft`, one whose head is where you say; `Spray` and `Drop`,
   drops and splinters; `Puff`, dust or smoke; `Pool`, which spreads on the ground.
-- **Spells:** `Wraith`, a spirit that goes to its other place; `Mark`, frost or a burn that grows on the ground; `Ice`, spikes that
+- **Spells:** `Mark`, frost or a burn that grows on the ground; `Ice`, spikes that
   shoot up.
 - **`Gauge`:** how much is left of somebody, as a bar. Keep a `life.Bar` for each: `bar.goes(left, clock, secs)` lets it sink and what
   a blow took run after it, and `bar.flare(…)` is the `Gauge`.
