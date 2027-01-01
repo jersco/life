@@ -24,7 +24,7 @@ namespace life
 /// place, as high as their `size`. An `Orb`
 /// is light drawn into a ball; a `Stroke` is lightning from its place to the other, `spread` bright; a `Mark` lies on the
 /// ground, frost that grows there, or with a `spread` of 1 the burn that lightning leaves; `Ice` is a nest of spikes that
-/// shoot up, `size` high, stand and sink again. A `Gauge` shows how much is left of somebody, `size` to each side, from
+/// shoot up, `size` high, stand and sink again, or with a `spread` of 1 one clear block with somebody in it, that pales and is gone. A `Gauge` shows how much is left of somebody, `size` to each side, from
 /// green over yellow and orange to red: `to_x` is what is left, `to_y` where it comes from (0 to 1), `to_lift` how much it
 /// lights up, its tint that of its frame and `spread` how much of it is seen.
 @derive(Copy, Eq)

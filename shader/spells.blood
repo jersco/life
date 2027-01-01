@@ -14,12 +14,14 @@ pub fn glowing(tint: bgpu.Vec3, much: f32) -> bgpu.Vec3 {
 }
 
 /// A nest of ice: spikes with five sides and a point, that lean out from the middle and shoot up one after another. The ray is
-/// cut by the sides of each, so that every facet is where it is. Gives its light and how much it hides.
+/// cut by the sides of each, so that every facet is where it is. With a `block` of 1 it is one great clear stone with somebody in it,
+/// and splinters about its foot: that does not sink, it pales for a moment and is gone. Gives its light and how much it hides.
 pub fn through_ice(
     across: f32,
     foot: f32,
     secs: f32,
     sinks: f32,
+    block: f32,
     seed: f32,
     side: simd<f32, 2>,
     slant: f32,
@@ -41,20 +43,23 @@ pub fn through_ice(
         let own = k.to_f32()
         let one = dice(bgpu.v2(own + 1.0, seed * 91.0))
         let two = dice(bgpu.v2(own + 7.0, seed * 57.0))
-        let grown = bgpu.smoothstep(0.0, 1.0, (secs - own * 0.03) / 0.15) * (1.0 - sinks)
+        // Out at once and a little too far, then back to where it stays.
+        let age = (secs - own * 0.022) / 0.13
+        let grown = bgpu.select_f32(bgpu.smoothstep(0.0, 1.0, age), 1.0 + 0.16 * (-(age - 1.0) * 1.3).exp() * ((age - 1.0) * 2.6).sin(), age > 1.0) * (1.0 - sinks * (1.0 - block))
         if grown <= 0.02 { continue }
         let turn = own * 2.39996 + seed * 40.0 + one
-        let out_ = bgpu.select_f32(0.10 + 0.27 * (own / 7.0).sqrt() + 0.05 * two, 0.0, k == 0)
-        let lean = out_ * (0.9 + 0.8 * two)
-        let high = (1.18 - 1.25 * out_ + 0.30 * one) * grown
-        let thick = 0.040 + 0.040 * two
+        let out_ = bgpu.select_f32(0.10 + 0.27 * (own / 7.0).sqrt() + 0.05 * two + 0.14 * block, 0.0, k == 0)
+        let lean = bgpu.select_f32(out_ * (0.9 + 0.8 * two), 0.10 * block, k == 0)
+        let great = k == 0 && block > 0.5
+        let high = bgpu.select_f32((1.18 - 1.25 * out_ + 0.30 * one) * bgpu.mix(1.0, 0.50, block), 1.06, great) * grown
+        let thick = bgpu.select_f32(0.040 + 0.040 * two, 0.47, great)
         let way = bgpu.v2(turn.cos(), turn.sin())
         let u = bgpu.v3p(way * lean, 1.0).normalize()
         let tip = bgpu.v3p(way * out_, 0.0).add(u.scale(high))
         // Far from the ray: nothing of it is met.
         let c = tip.sub(u.scale(high).scale(0.5)).sub(o)
         let off = c.sub(d.scale(c.dot(d)))
-        if off.dot(off) > (high * 0.5 + 0.06) * (high * 0.5 + 0.06) { continue }
+        if off.dot(off) > (high * 0.5 + 0.06 + thick * 0.45) * (high * 0.5 + 0.06 + thick * 0.45) { continue }
         let e1 = u.cross(bgpu.v3(0.31, 0.95, 0.0)).normalize()
         let e2 = u.cross(e1)
         let t0: f32 = -9.0
@@ -67,7 +72,7 @@ pub fn through_ice(
             let e = e1.scale(a.cos()).add(e2.scale(a.sin()))
             // The shaft narrows a little, its point fast; the point is cut aslant.
             for m in 0i32..2 {
-                let steep = bgpu.select_f32(0.115, 0.62 + 0.35 * (a + two * 6.0).sin(), m == 1)
+                let steep = bgpu.select_f32(0.115, bgpu.select_f32(0.62 + 0.35 * (a + two * 6.0).sin(), 2.1 + 1.1 * (a + two * 6.0).sin(), great), m == 1)
                 let v = e.add(u.scale(steep))
                 let at = v.dot(w) - bgpu.select_f32(thick * grown * 0.45, 0.0, m == 1)
                 let by = v.dot(d)
@@ -100,7 +105,7 @@ pub fn through_ice(
         let g = o.add(d.scale(foot / slant - 0.05))
         let r = bgpu.len2(g.xy())
         if r > 0.92 { return bgpu.v4s(0.0) }
-        let mist = bgpu.smoothstep(0.92, 0.25, r) * bgpu.smoothstep(0.30, 0.85, drift(bgpu.v3p(g.xy() * 0.7 + seed, secs * 0.16 - r * 0.3), drift_block, edge)) * 0.34 * bgpu.smoothstep(0.0, 0.3, secs) * (1.0 - sinks)
+        let mist = bgpu.smoothstep(0.92, 0.25, r) * bgpu.smoothstep(0.30, 0.85, drift(bgpu.v3p(g.xy() * 0.7 + seed, secs * 0.16 - r * 0.3), drift_block, edge)) * 0.34 * bgpu.smoothstep(0.0, 0.3, secs) * (1.0 - sinks) * (1.0 - 0.8 * block)
         let lit = as_seen(bgpu.v3(0.34, 0.40, 0.46).mul(bgpu.rgb(hour.sun).scale(0.7).add(bgpu.rgb(hour.sky).scale(1.2))), hour).add(tint.scale(0.05 + 0.5 * flash))
         return lit.to4(1.0) * mist
     }
@@ -114,7 +119,12 @@ pub fn through_ice(
     let glint = d.reflect(n_in).dot(sun).max(0.0).pow(26.0)
     let c = as_seen(own.mul(light).add(bgpu.v3(0.30, 0.62, 0.90).scale(edge_).mul(bgpu.rgb(hour.sky).add(bgpu.rgb(hour.sun).scale(0.25))).scale(0.8)), hour).add(bgpu.rgb(hour.sun).add(bgpu.rgb(hour.sky)).scale(glint).scale(0.45))
     c = c.add(tint.scale(0.05 + 0.16 * (1.0 - through) + 0.40 * flash).scale(0.45 + 0.75 * n_in.dot(bgpu.v3(0.62, 0.35, 0.70)).abs() + edge_))
-    let hides = (0.80 + 0.16 * through.max(behind)) * bgpu.smoothstep(0.0, 0.06, low + 0.03)
+    // Whoever is in the block is seen through it; just before it breaks it goes pale.
+    c = c.mix(bgpu.v3(0.80, 0.95, 1.0), sinks * block * 0.75)
+    // Its edges and the side to the light are bright, and looked into it is a deep clear blue.
+    let side_lit = bgpu.smoothstep(0.35, 0.85, n_in.dot(sun))
+    c = c.mix(bgpu.v3(0.10, 0.36, 0.66).mul(bgpu.v3s(0.35).add(light.scale(0.65))).add(bgpu.v3(0.55, 0.80, 0.95).scale(0.36 * side_lit + edge_.min(1.0) * 0.6 + glint)), block * (1.0 - 0.7 * sinks))
+    let hides = bgpu.mix(0.80 + 0.16 * through.max(behind), (0.20 + 0.20 * side_lit + 0.45 * edge_.min(1.0) + 0.40 * glint.min(1.0) + 0.45 * sinks).min(0.92), block) * bgpu.smoothstep(0.0, 0.06, low + 0.03)
     c.min(bgpu.v3s(1.0)).to4(1.0) * hides
 }
 

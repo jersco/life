@@ -172,6 +172,7 @@ pub fn vs(
         more = bgpu.v4(reach, bgpu.w(flare.tint), bgpu.dot2(bgpu.v2(a1.x, -a1.y), bgpu.v2(-bgpu.py(ahead), bgpu.px(ahead))), bgpu.dot2(bgpu.v2(a2.x, -a2.y), bgpu.v2(-bgpu.py(ahead), bgpu.px(ahead))))
     } else if kind == 23 {
         p = corner * bgpu.v2(1.0, 0.92) + bgpu.v2(0.0, 0.42)
+        more = bgpu.v4(0.0, bgpu.w(flare.tint), 0.0, 0.0)
     } else if kind == 5 {
         // Its angle is one on the ground, so it goes round with the camera.
         let far = spot.xy() + bgpu.v2(bgpu.x(flare.to).cos(), bgpu.x(flare.to).sin() * LOW) * 10.0
@@ -510,6 +511,7 @@ pub fn fs(
     } else if kind == 14 {
         let s = t * 2.9
         let c = life.shader.cuts_look(life.shader.cut_burst(life.shader.ray_at(bgpu.px(p), bgpu.py(p) / up_, 0.0, side_, slant, up_), life.shader.ray_way(side_, slant), s, seed, false), 0.25, life.shader.SOOTY, false, numbers.hour)
+        c = c + life.shader.blast_ring(life.shader.ray_at(bgpu.px(p), bgpu.py(p) / up_, 0.0, side_, slant, up_).add(life.shader.ray_way(side_, slant).scale(bgpu.py(p) / up_ / slant)).xy(), s, seed) * (1.0 - bgpu.w(c))
         // The air glows about what is hot.
         let about = bgpu.len2((p - bgpu.v2(0.0, 0.34)) * bgpu.v2(0.95, 1.0))
         let haze = bgpu.v3(1.0, 0.40, 0.10).scale((1.0 - about).max(0.0).pow(2.0)).scale((-s * 3.2).exp()).scale(bgpu.smoothstep(0.0, 0.03, s)).scale(bgpu.mix(0.6, 1.1, night)).scale(1.0 - bgpu.w(c) * 0.6)
@@ -583,13 +585,13 @@ pub fn fs(
             return life.shader.glowing(v.tint, c.x * hot * 1.6).scale((c.x * hot * 1.6).min(1.0)).scale(there).to4(black) * bgpu.door_cover(door, v.on)
         }
         let r = bgpu.len2(g)
-        let rime = (c.x * 0.85).clamp(0.0, 0.85) * there * goes + 0.30 * bgpu.smoothstep(0.75, 0.0, r) * bgpu.smoothstep(0.0, 0.18, t) * goes
+        let rime = (c.x * 0.60).clamp(0.0, 0.60) * there * goes + 0.30 * bgpu.smoothstep(0.75, 0.0, r) * bgpu.smoothstep(0.0, 0.18, t) * goes
         let lit = life.shader.as_seen(bgpu.v3(0.60, 0.72, 0.84).mul(bgpu.rgb(numbers.hour.sun).scale(0.55).add(bgpu.rgb(numbers.hour.sky).scale(0.8))), numbers.hour).add(v.tint.scale(0.10))
         let spark = bgpu.smoothstep(0.93, 1.0, life.shader.dice(bgpu.floor2(g * 60.0))) * (0.5 + 0.5 * (clock * 5.0 + life.shader.dice(bgpu.floor2(g * 60.0) + 3.0) * 40.0).sin()) * c.x * there * goes
         return lit.scale(rime).add(bgpu.v3s(spark)).to4(rime) * bgpu.door_cover(door, v.on)
     } else if kind == 23 {
         // Spikes of ice shoot up, stand, and sink into themselves.
-        return life.shader.through_ice(bgpu.px(p), bgpu.py(p) / up_, t * bgpu.w(v.how), bgpu.smoothstep(0.84, 1.0, t), seed, side_, slant, v.tint, numbers.hour, drift_block, edge) * bgpu.door_cover(door, v.on)
+        return life.shader.through_ice(bgpu.px(p), bgpu.py(p) / up_, t * bgpu.w(v.how), bgpu.smoothstep(0.84, 1.0, t), bgpu.y(v.more), seed, side_, slant, v.tint, numbers.hour, drift_block, edge) * bgpu.door_cover(door, v.on)
     } else if kind == 24 {
         // What is left of somebody: it goes down blow by blow, what a blow has just taken shows pale and runs after it.
         let edge_ = 1.0 / bgpu.w(v.how).max(1.0)

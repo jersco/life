@@ -183,23 +183,24 @@ pub fn cut_fire(of_: life.shader.Fire, o: bgpu.Vec3, d: bgpu.Vec3) -> life.shade
 pub fn cut_burst(o: bgpu.Vec3, d: bgpu.Vec3, s: f32, seed: f32, spell: bool) -> life.shader.Cuts {
     let all = life.shader.Cuts {}
     // The flash: a star of spikes.
-    if s < 0.42 {
-        let out_ = 1.0 - (1.0 - s / 0.42) * (1.0 - s / 0.42)
+    // It is all there at once, stands for a moment, and is drawn in again: what comes after is slower.
+    if s < 0.34 {
+        let out_ = 1.0 - (1.0 - s / 0.34).pow(4.0)
         for k in 0i32..11 {
             let own = k.to_f32()
             let one = dice(bgpu.v2(own + 2.0, seed * 31.0))
             let turn = own * 2.39996 + seed * 20.0
             let rise = 0.10 + 1.25 * bgpu.fract(own * 0.618 + 0.2 * one)
             let u = bgpu.v3p(bgpu.v2(turn.cos(), turn.sin()), rise).normalize()
-            let long = (0.55 + 0.45 * one) * (1.0 - out_ * 0.7)
-            all = cut_by(all, o, d, u.scale(0.10 + 0.62 * out_).add(bgpu.v3(0.0, 0.0, 0.06)), u, 0.085 * (1.0 - out_), long, 0.24, own, 1.0, 1.0, 0.35)
+            let long = (0.55 + 0.55 * one) * (1.0 - (s / 0.34).pow(3.0))
+            all = cut_by(all, o, d, u.scale(0.10 + 0.62 * out_).add(bgpu.v3(0.0, 0.0, 0.06)), u, 0.090 * (1.0 - (s / 0.34).pow(2.0)) * bgpu.smoothstep(0.0, 0.03, s), long, 0.24, own, 1.0, 1.0, 0.35)
         }
     }
     for k in 0i32..13 {
         let own = k.to_f32()
         let one = dice(bgpu.v2(own + 1.0, seed * 17.0))
         let two = dice(bgpu.v2(own + 9.0, seed * 23.0))
-        let age = s - 0.035 * one
+        let age = s - 0.05 - 0.05 * one
         if age <= 0.0 { continue }
         let turn = own * 2.39996 + seed * 9.0
         let rise = bgpu.fract(own * 0.618 + 0.13)
@@ -232,6 +233,28 @@ pub fn cut_burst(o: bgpu.Vec3, d: bgpu.Vec3, s: f32, seed: f32, spell: bool) -> 
         }
     }
     all
+}
+
+/// What a great burst sends off over the ground, at `g` there and `s` seconds on: a disc of fire with a hard bright rim, in leaves cut
+/// straight. It opens fast and ever slower, goes hollow from its middle, and its leaves go out one by one.
+pub fn blast_ring(g: simd<f32, 2>, s: f32, seed: f32) -> simd<f32, 4> {
+    if s > 0.95 { return bgpu.v4s(0.0) }
+    let r = bgpu.len2(g)
+    let w = (bgpu.py(g).atan2(bgpu.px(g)) / 6.2831853 + 0.5) * 26.0
+    let leaf = w.floor()
+    let one = dice(bgpu.v2(leaf, seed * 41.0))
+    let two = dice(bgpu.v2(leaf + 50.0, seed * 29.0))
+    let u = (s / 0.55).min(1.0)
+    let open = 1.0 - (1.0 - u).pow(2.6)
+    // Each leaf ends in a straight edge aslant.
+    let rim = (0.90 + 0.06 * (w - leaf - 0.5) * bgpu.select_f32(-1.0, 1.0, one > 0.5)) * open
+    let hollow = rim * bgpu.smoothstep(0.02, 0.62 + 0.25 * two, s) * (0.86 + 0.12 * one)
+    let within = ((r - hollow) / (rim - hollow).max(0.02)).clamp(0.0, 1.0)
+    let fine = 0.012
+    let there = bgpu.smoothstep(rim, rim - fine, r) * bgpu.smoothstep(hollow - fine, hollow, r) * (1.0 - bgpu.smoothstep(0.42 + 0.30 * one, 0.58 + 0.34 * one, s))
+    let heat = (0.30 + 0.75 * within * within + 0.16 * (two - 0.5) - 0.55 * s).clamp(0.0, 1.1)
+    let c = flame_hue(heat + bgpu.select_f32(0.0, 0.40 * (1.0 - s), r > rim - 0.035))
+    c.to4(1.0) * (there * bgpu.mix(0.55, 1.0, within))
 }
 
 /// Something on fire that flies along `x`: a lump, and what it loses behind it. `o` and `d` are as the picture has it.
