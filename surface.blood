@@ -15,7 +15,7 @@ pub struct Point {
     pub x: f32, pub y: f32, pub u: f32, pub v: f32
     /// How far above its place it is drawn, as a sprite's is.
     pub lift: f32 = 0.0
-    /// Under a sky, four shares, 0 to 1: of ground how open the sky is, its tone, its height over 48 steps
+    /// Under a sky, four shares, 0 to 1: of ground how open the sky is, its tone, its height over 192 steps
     /// and how far its layer covers; of water how far out it is, how waves break, a spare one, and how far it covers.
     pub color: ui.Color
     /// How the ground leans, in tiles up for a tile along x and along y, and how high the sun must stand to be seen from
@@ -377,7 +377,7 @@ fn pack(id: u32, patches: Vec<life.Patch>, coarser: u32, paints: Vec<life.Paint>
             data.push_u32_le(life.byte_of(c.r, 255.0) | (life.byte_of(c.g, 255.0) << 8u32) | (life.byte_of(c.b, 255.0) << 16u32) | (life.byte_of(c.a, 255.0) << 24u32))
             // A lean of 4 tiles to one is the most there is.
             data.push_u32_le(paint | (life.byte_of(p.lean_x / 8.0 + 0.50196, 255.0) << 8u32) | (life.byte_of(p.lean_y / 8.0 + 0.50196, 255.0) << 16u32) | (life.byte_of(p.dark / 2.5, 255.0) << 24u32))
-            data.push_u32_le((std.num.clamp<f32>(p.lift * 64.0, -32000.0, 32000.0).to_i32() + 65536).to_u32() & 0xFFFFu32)
+            data.push_u32_le((std.num.clamp<f32>(p.lift * 24.0, -32000.0, 32000.0).to_i32() + 65536).to_u32() & 0xFFFFu32)
         }
     }
     let place: Vec<u8> = Vec.with_capacity<u8>(life.record_size<life.PieceRec>(.None))
@@ -420,7 +420,7 @@ fn pack_mixed(m: life.Mixed, coarser: u32) -> Option<(ui.Kept, ui.Kept, ui.Kept)
         data.push_u32_le(life.steps(p.u, u0, fine) | (life.steps(p.v, v0, fine) << 16u32))
         data.push_u32_le(life.byte_of(p.color.r, 255.0) | (life.byte_of(p.color.g, 255.0) << 8u32) | (life.byte_of(p.color.b, 255.0) << 16u32))
         data.push_u32_le((life.byte_of(p.lean_x / 8.0 + 0.50196, 255.0) << 8u32) | (life.byte_of(p.lean_y / 8.0 + 0.50196, 255.0) << 16u32) | (life.byte_of(p.dark / 2.5, 255.0) << 24u32))
-        data.push_u32_le((std.num.clamp<f32>(p.lift * 64.0, -32000.0, 32000.0).to_i32() + 65536).to_u32() & 0xFFFFu32)
+        data.push_u32_le((std.num.clamp<f32>(p.lift * 24.0, -32000.0, 32000.0).to_i32() + 65536).to_u32() & 0xFFFFu32)
         for half in 0..2u64 {
             let c = i * 8u64 + half * 4u64
             data.push_u32_le(life.byte_of(m.covers[c], 255.0) | (life.byte_of(m.covers[c + 1u64], 255.0) << 8u32) | (life.byte_of(m.covers[c + 2u64], 255.0) << 16u32) | (life.byte_of(m.covers[c + 3u64], 255.0) << 24u32))

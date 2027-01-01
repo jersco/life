@@ -90,23 +90,30 @@ pub fn Tiles.at(t: life.Tiles, x: f32, y: f32) -> (f32, f32) {
 pub fn Tiles.lift(t: life.Tiles, high: f32) -> f32 { (high - 2.0) * (t.wide * 0.1484375) }
 
 /// How a land of `size` tiles a side lies, `tile` saying what each is.
-pub fn Relief.of(size: u64, tile: |u64, u64| -> life.Tile, rock: life.Rock = life.Rock {}) -> life.Relief {
+///
+/// `carved` may hold mountains that are bodies already, in sixteenths of a step at every half tile of the land, nought where none is: they
+/// stand as they are told, with their edges, and no rock is made up.
+pub fn Relief.of(size: u64, tile: |u64, u64| -> life.Tile, rock: life.Rock = life.Rock {}, carved: Vec<i32> = []) -> life.Relief {
+    let told = carved.len() == size * size * 4u64
     let wide = size + 2u64 * PAD
     let n = wide * wide
     let steps: Vec<f32> = Vec.with_capacity<f32>(n)
     let shore: Vec<f32> = Vec.with_capacity<f32>(n)
     let inland: Vec<f32> = Vec.with_capacity<f32>(n)
     let inside: Vec<f32> = Vec.with_capacity<f32>(n)
+    let bare: Vec<bool> = Vec.with_capacity<bool>(n)
     for j in 0..wide {
         for i in 0..wide {
             let outside = i < PAD || j < PAD || i >= PAD + size || j >= PAD + size
             let t = if outside { life.Tile { water: true } } else { tile(i - PAD, j - PAD) }
+            bare.push(!t.rock || t.water)
             steps.push(if t.water { if t.high > 2.0 { t.high } else { 1.0 } } else { t.high })
             shore.push(if t.water { 99.0 } else { 0.0 })
             inland.push(if t.water { 0.0 } else { 99.0 })
-            inside.push(if t.rock && !t.water { 99.0 } else { 0.0 })
+            inside.push(if t.rock && !t.water && !told { 99.0 } else { 0.0 })
         }
     }
+    if told { lay_under(mut steps, bare, wide) }
     spread(mut shore, wide)
     spread(mut inland, wide)
     // Shores stay low, so that water lies flat, but for a cliff, which stands a tile from it; and no slope rises toward the eye
@@ -125,7 +132,7 @@ pub fn Relief.of(size: u64, tile: |u64, u64| -> life.Tile, rock: life.Rock = lif
         }
     }
     room_in(mut inside, wide, rock.behind)
-    let out = raised(wide, inside, rock, { x, y => lie(steps, wide, x, y) })
+    let out = raised(wide, inside, rock, carved, { x, y => lie(steps, wide, x, y) })
     let corner = 0.0 - PAD.to_f32()
     out.shore = life.Field { x: corner, y: corner, wide, of: move shore }
     out.inland = life.Field { x: corner, y: corner, wide, of: move inland }
@@ -203,7 +210,7 @@ pub fn Relief.stand(r: life.Relief, t: life.Tiles, move w: life.World) -> life.W
 pub fn Relief.under(r: life.Relief, t: life.Tiles, x: f32, y: f32, turn: f32) -> (f32, f32) {
     // A point of ground a step nearer the eye.
     let (dx, dy) = life.Round.of(turn).back(0.0, 1.0)
-    let (above, under) = (0.0f32 - 16.0, 420.0f32)
+    let (above, under) = (0.0f32 - 16.0, 900.0f32)
     while under - 12.0 > above && under - 12.0 - r.lift(t, x + dx * (under - 12.0), y + dy * (under - 12.0)) > 0.0 { under -= 12.0 }
     above = std.num.max<f32>(above, under - 12.0)
     for _ in 0..7u64 {
@@ -232,6 +239,19 @@ priv fn spread(mut d: Vec<f32>, wide: u64) {
             let at = j * wide + i
             d[at] = std.num.min<f32>(d[at], std.num.min<f32>(std.num.min<f32>(d[at + 1u64] + 1.0, d[at + wide] + 1.0),
                 std.num.min<f32>(d[at + wide + 1u64] + 1.414, d[at + wide - 1u64] + 1.414)))
+        }
+    }
+}
+
+/// Gives what lies under mountains the height of the open ground nearest to it, so that they stand on it.
+priv fn lay_under(mut steps: Vec<f32>, bare: Vec<bool>, wide: u64) {
+    let far: Vec<f32> = [if b { 0.0 } else { 9999.0 } for b in bare]
+    for pass in 0..4u64 {
+        for k in 0..wide * wide {
+            let at = if pass % 2u64 == 0u64 { k } else { wide * wide - 1u64 - k }
+            let (x, y) = (at % wide, at / wide)
+            if far[at] == 0.0 || x == 0u64 || y == 0u64 || x + 1u64 == wide || y + 1u64 == wide { continue }
+            for b in [at - 1u64, at + 1u64, at - wide, at + wide] { if far[b] + 1.0 < far[at] { far[at] = far[b] + 1.0; steps[at] = steps[b] } }
         }
     }
 }
@@ -436,12 +456,13 @@ priv fn gullies(k: life.Rock, x: f32, y: f32, down_x: f32, down_y: f32, strength
 
 /// Lowers rock that would hide open ground behind it: from there on it may rise by `OPEN` with each point, and what it
 /// does below that is its own affair, so that one ridge of a range may stand before the next. Open ground never folds.
-priv fn keep_open(mut h: Vec<f32>, rock: Vec<f32>, wide: u64) {
+priv fn keep_open(mut h: Vec<f32>, rock: Vec<f32>, body: Vec<bool>, wide: u64) {
     let most: Vec<f32> = Vec.with_capacity<f32>(h.len())
     most.append_copy(h)
     for j in 1..wide {
         for i in 1..wide {
             let at = j * wide + i
+            if body.len() > 0u64 && body[at] { continue }
             let top = std.num.min<f32>(most[at - 1u64], most[at - wide]) + OPEN
             if rock[at] <= 0.05 {
                 if h[at] > top { h[at] = top }
@@ -479,7 +500,7 @@ priv fn blurred(c: Vec<f32>, wide: u64, reach: u64) -> Vec<f32> {
 
 /// The land over tables of `tiles` a side: `plain` gives the height of open ground at a place in tiles, and `inside` how
 /// high each tile's rock could stand (`room_in`).
-priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> f32) -> life.Relief {
+priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, carved: Vec<i32>, plain: |f32, f32| -> f32) -> life.Relief {
     let wide = tiles * 2u64
     let n = wide * wide
     let great = Peaks.of(m.great, 130u64, tiles, inside, m.great_high, m)
@@ -492,10 +513,20 @@ priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> 
     }
     let high: Vec<f32> = Vec.with_capacity<f32>(n)
     let rock: Vec<f32> = Vec.with_capacity<f32>(n)
+    let body: Vec<bool> = []
+    let across = wide - 4u64 * PAD
+    let told = carved.len() == across * across
     for j in 0..wide {
         for i in 0..wide {
             let (x, y) = (i.to_f32() / 2.0 - PAD.to_f32(), j.to_f32() / 2.0 - PAD.to_f32())
             let h = plain(x, y)
+            if told {
+                let c = if i >= 2u64 * PAD && j >= 2u64 * PAD && i < 2u64 * PAD + across && j < 2u64 * PAD + across { carved[(j - 2u64 * PAD) * across + i - 2u64 * PAD].to_f32() / 16.0 } else { 0.0 }
+                body.push(c > h)
+                rock.push(0.0)
+                high.push(std.num.max<f32>(h, c))
+                continue
+            }
             // Most of the land is no rock at all: that is seen from its own tile.
             let k = (j / 2u64) * tiles + i / 2u64
             let near = inside[k] > 0.0 || j > 6u64 && i > 6u64 && j + 8u64 < wide && i + 8u64 < wide && near_any[k]
@@ -506,7 +537,7 @@ priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> 
     }
     // Opened up first and smoothed, so that no straight line of `keep_open` is left in it; then the gullies, and the
     // little they broke is mended.
-    keep_open(mut high, rock, wide)
+    keep_open(mut high, rock, body, wide)
     for at in 0..n {
         if rock[at] <= 0.05 { continue }
         let (x, y) = ((at % wide).to_f32() / 2.0 - PAD.to_f32(), (at / wide).to_f32() / 2.0 - PAD.to_f32())
@@ -527,7 +558,7 @@ priv fn raised(tiles: u64, inside: Vec<f32>, m: life.Rock, plain: |f32, f32| -> 
         }
     }
     for (at, by) in cut { high[at] = std.num.max<f32>(high[at] + by, 2.0) }
-    keep_open(mut high, rock, wide)
+    keep_open(mut high, rock, body, wide)
 
     // How high the sun must stand: it goes over the side the rows run to.
     let dark: Vec<f32> = Vec.with_capacity<f32>(n)

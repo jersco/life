@@ -6,7 +6,7 @@ namespace life.shader.surface
 pub struct Corner {
     /// x and y, and across and down the texture, in steps
     @bgpu.location(2) @bgpu.packed(uint16) pub place: simd<u32, 4>
-    /// Of the ground: how open the sky is, its tone (a half is none), its height over 48 steps, how far the layer covers.
+    /// Of the ground: how open the sky is, its tone (a half is none), its height over 192 steps, how far the layer covers.
     /// Of water: how far out from land over 9 tiles, how much waves break here, how fresh it is (the sea 0, a lake or a
     /// river 1), how far it covers.
     @bgpu.location(3) @bgpu.packed(unorm8) pub color: simd<f32, 4>
@@ -14,7 +14,7 @@ pub struct Corner {
     /// The paint over 255; how the ground leans along x and along y, a half being level (water: which way it runs, 3 at its fastest); and how high the sun must
     /// stand to be seen from here.
     @bgpu.location(4) @bgpu.packed(unorm8) pub lie: simd<f32, 4>
-    /// how far it is lifted, in 64ths of a point
+    /// how far it is lifted, in 24ths of a point: 1300 points each way
     @bgpu.location(5) @bgpu.packed(sint16) pub lift: bgpu.IVec2
 }
 
@@ -280,7 +280,7 @@ pub fn vs(piece: life.shader.Piece, shape: Corner, @bgpu.group(0) @bgpu.binding(
     let look = numbers.looks[paint.to_u64()]
     let place = bgpu.f4_of_u4(shape.place)
     let flat_ = bgpu.xy(piece.at) + bgpu.xy(place) * bgpu.z(piece.at)
-    let lift = shape.lift.x.to_f32() / 64.0
+    let lift = shape.lift.x.to_f32() / 24.0
     let at = life.shader.on_screen(flat_, door) - bgpu.v2(0.0, lift * door.zoom)
     // What the ground is made of is read a little aside for its height, or steep walls would be all streaks.
     let world = flat_ + bgpu.v2(lift * 0.40, -lift * 0.29)
@@ -332,7 +332,7 @@ fn meadow(
         return bgpu.v4(1.0, 1.0, 1.0, life.shader.earth.tall(bgpu.sample_level_layer(art, round, v.uv, under_.to_i32(), life.shader.level_of(bgpu.tex_size_layer(art), bgpu.dpdx(v.uv), bgpu.dpdy(v.uv))), under_, art, round) * life.shader.earth.EDGE_REACH * much)
     }
     let h = life.shader.earth.tall(base, (bgpu.x(v.how) + 0.5).to_u32(), art, round)
-    let tint = life.shader.earth.meadow_tint(life.shader.as_light(bgpu.rgb(c).mul(bgpu.rgb(v.tint))), h, bgpu.dpdx_f32(h), bgpu.dpdy_f32(h), n, field, bgpu.z(v.color) * 48.0, numbers, door)
+    let tint = life.shader.earth.meadow_tint(life.shader.as_light(bgpu.rgb(c).mul(bgpu.rgb(v.tint))), h, bgpu.dpdx_f32(h), bgpu.dpdy_f32(h), n, field, bgpu.z(v.color) * 192.0, numbers, door)
     tint.to4(0.0)
 }
 
@@ -451,7 +451,7 @@ pub fn fs(
     }
 
     let tone = (bgpu.y(v.color) - 0.50196) * 2.0
-    let high = bgpu.z(v.color) * 48.0
+    let high = bgpu.z(v.color) * 192.0
     let own = life.shader.as_light(bgpu.rgb(c).mul(bgpu.rgb(v.tint))).mul(bgpu.xyz(meadow_))
     // Broad patches, a little lighter and darker, so that no field is one flat colour: here lusher, there paler.
     let broad = v.wide.x

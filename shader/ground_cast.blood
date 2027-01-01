@@ -18,7 +18,7 @@ pub struct Thrown { @bgpu.builtin(position) pub position: simd<f32, 4> = bgpu.v4
 /// @vertex
 pub fn vs(piece: life.shader.Piece, shape: Point, @bgpu.group(0) @bgpu.binding(3) numbers: life.CastNumbers) -> Thrown {
     let place = bgpu.f4_of_u4(shape.place)
-    let p = life.shader.cast_at(bgpu.xy(piece.at) + bgpu.xy(place) * bgpu.z(piece.at), shape.lift.x.to_f32() / 64.0, numbers.cast)
+    let p = life.shader.cast_at(bgpu.xy(piece.at) + bgpu.xy(place) * bgpu.z(piece.at), shape.lift.x.to_f32() / 24.0, numbers.cast)
     let out = Thrown {}
     // A coarser piece lies under a finer one, and throws nothing over it.
     out.position = bgpu.v4(p.x * 2.0 - 1.0, p.y * 2.0 - 1.0, (p.z + (1.0 + 3.0 * bgpu.z(piece.first)) * bgpu.y(numbers.cast.how)).min(1.0), 1.0)

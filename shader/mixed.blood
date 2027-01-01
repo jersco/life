@@ -9,10 +9,10 @@ pub struct Corner {
     /// x and y, and across and down the texture, in steps
     @bgpu.location(2) @bgpu.packed(uint16) pub place: simd<u32, 4>
     @bgpu.location(3) @bgpu.packed(unorm8) pub color: simd<f32, 4>
-    /// How open the sky is, its tone (a half is none), its height over 48 steps; how the ground leans along x and along y,
+    /// How open the sky is, its tone (a half is none), its height over 192 steps; how the ground leans along x and along y,
     /// a half being level; and how high the sun must stand to be seen from here.
     @bgpu.location(4) @bgpu.packed(unorm8) pub lie: simd<f32, 4>
-    /// how far it is lifted, in 64ths of a point
+    /// how far it is lifted, in 24ths of a point: 1300 points each way
     @bgpu.location(5) @bgpu.packed(sint16) pub lift: bgpu.IVec2
     @bgpu.location(6) @bgpu.packed(unorm8) pub low: simd<f32, 4>
     /// How far each paint covers, from paint 1 on.
@@ -49,7 +49,7 @@ pub fn vs(
 ) -> Varying {
     let place = bgpu.f4_of_u4(shape.place)
     let flat_ = bgpu.xy(piece.at) + bgpu.xy(place) * bgpu.z(piece.at)
-    let lift = shape.lift.x.to_f32() / 64.0
+    let lift = shape.lift.x.to_f32() / 24.0
     let at = life.shader.on_screen(flat_, door) - bgpu.v2(0.0, lift * door.zoom)
     let world = flat_ + bgpu.v2(lift * 0.40, -lift * 0.29)
     let out = Varying {}
@@ -111,8 +111,10 @@ pub fn fs(
     let qy = wy * bgpu.v2(1.0, 2.0)
     let lean = (v.lie.xy() - bgpu.v2s(0.50196)) * 7.97
     let n = bgpu.v3p(-lean, 1.0).normalize()
+    // Rock is cut in flat faces: it is lit by the very triangle that is seen, edge against edge, and not by what its corners share.
+    let flat_n = life.shader.earth.faced(v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high)
     let steep = bgpu.smoothstep(0.80, 0.52, n.z)
-    let high = v.color.z * 48.0
+    let high = v.color.z * 192.0
     let lies = life.shader.earth.soil(q, qx, qy, v.wide.xy() * 40.0, chance, round)
     // The lowest layer, and how high its blades stand here: they reach into what lies over it.
     let floor_ = (bgpu.x(numbers.looks[0].how) + 0.5).to_u32()
@@ -214,7 +216,7 @@ pub fn fs(
             let runs = bgpu.v2(life.shader.earth.grain(bgpu.v2(g * 0.045, v.high * 0.006 + 4.0), chance, round), life.shader.earth.grain(bgpu.v2(g * 0.016 + 7.0, v.high * 0.022), chance, round))
             let k = life.shader.crag.crag(n, v.world - bgpu.v2(v.high * 0.40, -v.high * 0.29), v.high, (hx * hx + hy * hy).sqrt(), steep, px, bent, runs)
             // The faces are the mesh's; the beds only roughen them.
-            face_ = n.mix(k.n, 0.30 - 0.20 * plain).normalize()
+            face_ = flat_n.mix(k.n, 0.30 - 0.20 * plain).normalize()
             one = life.shader.earth.stone_of(one, c, q, high, n, steep, v.wide, oct, chance, round).scale(bgpu.mix(1.0, k.shade, 0.22 - 0.12 * plain))
         }
         // Darker where it is wet.
@@ -295,7 +297,7 @@ pub fn fs(
     own = own.mul(bgpu.v3s(1.0).add(bgpu.v3(0.30, 0.06, -0.20).scale(tone)).add(bgpu.v3(0.32, 0.10, -0.10).scale(broad)).scale(1.0 + patchy))
     // Snow: on the heights all year, first where it can lie; in winter on the plain, blown thin here and there.
     let drift = (bgpu.z(lies) - 0.5) * (1.0 - under)
-    let up = bgpu.smoothstep(bgpu.x(numbers.hour.how) - 1.2, bgpu.x(numbers.hour.how) + 2.2, high + (snowy.z - 0.70) * 16.0 - snowy.y * 5.0 + drift * 9.0 + v.wide.y * 8.0 + (rough - 0.5) * 2.4) * bgpu.smoothstep(0.52, 0.70, snowy.z + drift * 0.22)
+    let up = bgpu.smoothstep(bgpu.x(numbers.hour.how) - 1.2, bgpu.x(numbers.hour.how) + 2.2, high + (snowy.z - 0.70) * 16.0 - snowy.y * 5.0 + (drift * 9.0 + v.wide.y * 8.0 + (rough - 0.5) * 2.4) * (1.0 - 0.6 * plain)) * bgpu.smoothstep(0.52, 0.70, snowy.z + drift * 0.22)
     let lying = bgpu.smoothstep(0.0, 0.16, bgpu.y(numbers.hour.how) * 1.25 - 0.42 + drift * 0.62 + (rough - 0.5) * 0.20 - (1.0 - n.z) * 1.1) * bgpu.step(0.01, bgpu.y(numbers.hour.how))
     let snow = up.max(lying).clamp(0.0, 1.0)
     let near_ = ((px - 2.4) * 0.35).clamp(0.0, 1.0) * (1.0 - plain)

@@ -316,6 +316,18 @@ fn mooded(
     own.scale(bgpu.mix(bgpu.mix(1.0, WET_DARK, wet), 0.30, pool)).mul(day.add(on)).add(glint.scale(gleam)).add(bgpu.rgb(numbers.hour.sun).scale(moon).scale(0.9).add(bgpu.rgb(numbers.hour.sky).scale(0.10 + away * away)).scale(0.04 + WET_SKY * wet + POOL_SKY * pool))
 }
 
+/// Which way the triangle faces that is seen: `at` is its place on the level, `high` how many points over that it is.
+fn faced(at: simd<f32, 2>, high: f32) -> bgpu.Vec3 {
+    let qx = bgpu.dpdx(at) * bgpu.v2(1.0, 2.0)
+    let qy = bgpu.dpdy(at) * bgpu.v2(1.0, 2.0)
+    let hx = bgpu.dpdx_f32(high) * 1.1547
+    let hy = bgpu.dpdy_f32(high) * 1.1547
+    let det = bgpu.px(qx) * bgpu.py(qy) - bgpu.py(qx) * bgpu.px(qy)
+    if det.abs() < 0.0000001 { return bgpu.v3(0.0, 0.0, 1.0) }
+    let g = bgpu.v2(hx * bgpu.py(qy) - hy * bgpu.py(qx), hy * bgpu.px(qx) - hx * bgpu.px(qy)) / det
+    bgpu.v3(-(bgpu.px(g) + bgpu.py(g)) * 0.70710678, -(bgpu.py(g) - bgpu.px(g)) * 0.70710678, 1.0).normalize()
+}
+
 /// The colour of a wall, painted as it faces the eye, or its texture would run down it in streaks: from both ways along the
 /// tiles, each as much as it faces that way.
 fn wall(
@@ -371,9 +383,11 @@ fn stone_of(
         let beds_w: f32 = 0.6
         if oct > 0.0 { beds += grain(bgpu.v2(bend * 3.1, 9.0), chance, round) * 0.4 * oct; beds_w += 0.4 * oct }
         beds = beds / beds_w - 0.5
+        // Here and there a darker bed runs through a whole face, with an edge.
+        beds -= bgpu.smoothstep(0.60, 0.64, grain(bgpu.v2((high + grain(q * 0.010, chance, round) * 3.0) * 0.34, 21.0), chance, round)) * 0.95
     }
     // Nothing grows on a face.
-    let grown = bgpu.smoothstep(0.62, 0.82, n.z + (bgpu.w(c) - 0.5) * 0.25) * bgpu.smoothstep(17.0, 9.0, high + wide.x * 8.0) * bgpu.smoothstep(0.2, 0.0, steep)
+    let grown = bgpu.smoothstep(0.62, 0.82, n.z + (bgpu.w(c) - 0.5) * 0.25) * bgpu.smoothstep(74.0, 60.0, high + wide.x * 8.0) * bgpu.smoothstep(0.2, 0.0, steep)
     own.mul(stone).scale(1.0 + beds * 0.16 * steep).mul(bgpu.v3s(1.0).mix(CLIFF, bgpu.smoothstep(0.0, 0.12, steep))).mix(bgpu.v3(0.075, 0.115, 0.040).scale(0.7 + bgpu.w(c) * 0.6), grown * 0.88)
 }
 
