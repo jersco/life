@@ -1,6 +1,9 @@
 /// Stepping aside: who is in whose way when people are under way, worked out from where all of them are.
 namespace life
 
+/// So far to their side two who pass each other would be from the way they were both on, in points.
+priv const SIDE_BY_SIDE: f32 = 6.5
+
 /// Has everybody who is under way step aside for those they meet, come up to or pass: to the side they are on already, and
 /// to the right where they would walk into each other. It is worked out anew for each picture from where all of them are,
 /// and changes as smoothly as they go, so that nothing is kept and nobody jumps. Every picture of a land does it; whoever
@@ -70,7 +73,7 @@ priv fn aside_sum(me: life.Sprite, i: u64, all: Vec<life.Sprite>, cand: [u32], s
         // Two who meet both keep right and are past each other. Two who go the same way would keep right side by side for
         // ever, one in the other: of these always the same one goes left.
         let right: f32 = if me.seed > other.seed || me.seed == other.seed && i > k { 1.0 } else { -1.0 }
-        let to = 3.0 * (1.0 - same + right * same) - side
+        let to = SIDE_BY_SIDE * (1.0 - same + right * same) - side
         // Nobody makes way for those who are not seen, or have gone indoors.
         off += (if other.size > 0.0 { other.tint.a } else { 0.0 }) * a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
     }

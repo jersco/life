@@ -38,6 +38,8 @@ fn rounder(walk: life.Walk, world: life.World, now: f64) -> life.Sprite {
     let (since, left) = ((on.gone - on.from) / pace, (on.to - on.gone) / pace)
     let was = life.leg(walk, world, (if on.from < 0.02 { on.whole - 0.01 } else { on.from - 0.01 }) / on.whole)
     if !life.stops(on) {
+        // Who goes from one door to another within is not seen.
+        if on.first == INDOORS { let ((x, y, lift), _) = life.course(walk, world, on); return life.led(walk, world, life.Sprite { x, y, lift, tint: ui.Color { a: 0.0, ..walk.sprite.tint }, ..walk.sprite }, on, false, now) }
         let one = life.strider(walk, world, on, 0.5, false, false, now)
         let near = std.num.clamp<f32>(life.from_stop(walk, world, on) / 16.0, 0.0, 1.0)
         let k = near * near * (3.0 - 2.0 * near)
@@ -64,7 +66,7 @@ fn rounder(walk: life.Walk, world: life.World, now: f64) -> life.Sprite {
     let ((x, y, lift), _) = life.course(walk, world, on)
     let one = life.Sprite { cut: life.Cut { x: life.share(faced), y: life.share((turn - std.f64.floor(turn)).to_f32()), ..cut }, x, y, lift, ..walk.sprite }
     if at == INDOORS {
-        let there = std.num.max<f32>(1.0 - since / GOES_IN, 1.0 - left / GOES_IN)
+        let there = std.num.max<f32>(if was.first == INDOORS { 0.0 } else { 1.0 - since / GOES_IN }, if next.first == INDOORS { 0.0 } else { 1.0 - left / GOES_IN })
         one.tint = ui.Color { a: one.tint.a * std.num.clamp<f32>(there, 0.0, 1.0), ..one.tint }
     } else if since < PASSING && life.piece_at(world, was.first) is .Some(c) { one.was = life.was_of(c, 0.0, 8000u16, since) }
     life.led(walk, world, one, on, false, now)

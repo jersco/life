@@ -155,7 +155,7 @@ priv fn oracle_give_way(mut all: Vec<life.Sprite>) {
             let same = std.num.max<f32>(alike, 0.0)
             let much = (1.0 - 0.25 * same) * (if other.yields > 0.0 { 1.0 - 0.4 * other.goes } else { 1.0 })
             let right: f32 = if me.seed > other.seed || me.seed == other.seed && i > k { 1.0 } else { -1.0 }
-            let to = 3.0 * (1.0 - same + right * same) - side
+            let to = 6.5 * (1.0 - same + right * same) - side
             off += (if other.size > 0.0 { other.tint.a } else { 0.0 }) * a * a * b * much * to / (std.f32.abs(to) + 2.0) * 1.7
         }
         if off == 0.0 { continue }
