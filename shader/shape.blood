@@ -27,6 +27,8 @@ pub struct Varying {
     @bgpu.location(10) pub low: simd<f32, 2> = bgpu.v2s(0.0)
     /// what of the lamps gets there (`lamps_past`)
     @bgpu.location(11) @bgpu.interpolate(flat) pub open: simd<f32, 4> = bgpu.v4(-1.0, 1.0, -1.0, 1.0)
+    /// of what opens: how far its room reaches along the tiles, less than 0 where its far side is the eye's; how far it is open; how high its walls are
+    @bgpu.location(12) @bgpu.interpolate(flat) pub room: simd<f32, 4> = bgpu.v4s(0.0)
 }
 
 // Tints and light are given as the screen shows colours, and multiply pictures as amounts of light.
@@ -84,6 +86,16 @@ pub fn vs(s: life.shader.Standing, shape: Corner, @bgpu.group(0) @bgpu.binding(3
     // Its pale stone stands first among the stuffs, and the same in red last.
     if at_.kind > 0.5 && at_.kind < 1.5 && of_ < 3 { of_ += (bgpu.x(numbers.sheet) + 0.5).to_u32() }
     let chosen = bgpu.z(numbers.more) > 0.0 && (bgpu.x(s.place) - bgpu.z(numbers.more)).abs() < 0.6 && (bgpu.y(s.place) - bgpu.w(numbers.more)).abs() < 0.6
+    let wide_ = opened_by(s, door.zoom)
+    if wide_ > 0.0 {
+        let half = bgpu.zw(s.more)
+        if at_.quarters % 2 == 1 { half = bgpu.v2(bgpu.w(s.more), bgpu.z(s.more)) }
+        // Which two of its sides look at the eye, however the land is turned.
+        let mid = bgpu.py(life.shader.on_screen(bgpu.xy(s.place), door))
+        let sx = bgpu.select_f32(-1.0, 1.0, bgpu.py(life.shader.on_screen(bgpu.xy(s.place) + bgpu.v2(20.0, 10.0), door)) > mid)
+        let sz = bgpu.select_f32(-1.0, 1.0, bgpu.py(life.shader.on_screen(bgpu.xy(s.place) + bgpu.v2(-20.0, 10.0), door)) > mid)
+        out.room = bgpu.v4(bgpu.px(half) * sx, bgpu.py(half) * sz, wide_, bgpu.y(s.when))
+    }
     out.what = bgpu.u4(of_, bgpu.uz(c.b) | (bgpu.uw(c.b) << 8), piece, bgpu.select_u32(0, 1, chosen) | marks)
     out
 }

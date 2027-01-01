@@ -93,6 +93,14 @@ pub struct Stood {
     pub marks: u32 = 0
 }
 
+/// How far what opens is open, 0 to 1, for an eye that sees the land `seen` times as large. Each house begins a little before or after
+/// the next one, so that a street opens one by one.
+fn opened_by(s: life.shader.Standing, seen: f32) -> f32 {
+    if bgpu.z(s.when) < 3.5 { return 0.0 }
+    let late = 0.30 * bgpu.fract(bgpu.x(s.place) * 0.0371 + bgpu.y(s.place) * 0.0713)
+    bgpu.smoothstep(1.85 + late, 2.35 + late, seen)
+}
+
 /// `tile` is how long a tile is, `far` from how far the land is made for.
 fn stood(s_: life.shader.Standing, c: Corner, tile: f32, far: f32, door: bgpu.Door) -> Stood {
     let s = s_
@@ -119,7 +127,7 @@ fn stood(s_: life.shader.Standing, c: Corner, tile: f32, far: f32, door: bgpu.Do
     let some = (piece % 128).to_f32() / 127.0
     let there: f32 = 1.0
     let give_at: f32 = -1.0
-    if bgpu.z(s.when) > 0.5 && door.time > 0.0 {
+    if bgpu.z(s.when) > 0.5 && bgpu.z(s.when) < 3.5 && door.time > 0.0 {
         let gone = door.time - bgpu.x(s.when)
         if bgpu.z(s.when) < 1.5 {
             // From the ground up, quickly, each piece with a tiny squash as it lands.

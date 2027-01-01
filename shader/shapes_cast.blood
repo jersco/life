@@ -18,8 +18,10 @@ pub fn vs(s: life.shader.Standing, shape: life.shader.shape.Corner, @bgpu.group(
         lift = lift.min(bgpu.z(s.place) + bgpu.w(s.more).abs() * (1.05 - 0.75 * bgpu.px(left)) * bgpu.py(left) * 0.612375 * bgpu.x(numbers.how))
     }
     let p = life.shader.cast_at(at.flat_, lift, numbers.cast)
+    let open_ = life.shader.shape.opened_by(s, bgpu.z(numbers.how))
     out.position = bgpu.v4(p.x * 2.0 - 1.0, p.y * 2.0 - 1.0, p.z, 1.0)
-    if at.there <= 0.0 || bgpu.z(s.when) > 1.5 { out.position = life.shader.nowhere() }
+    // A roof that is gone lets the sun in.
+    if at.there <= 0.0 || bgpu.z(s.when) > 1.5 && bgpu.z(s.when) < 3.5 || open_ > 0.6 && at.p.y > bgpu.y(s.when) + 0.01 { out.position = life.shader.nowhere() }
     out
 }
 

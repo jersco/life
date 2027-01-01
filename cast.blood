@@ -74,4 +74,4 @@ priv fn extent(half: f32) -> f32 {
 priv fn stepped(middle: f32, size: f32) -> f32 { std.f32.round(middle * STEPS / size) * size / STEPS }
 
 /// The numbers of the shapes that are painted into it. What grows is as large in it as it is seen from near, or not there.
-fn Cast.told(c: life.Cast, tile: f32, seen: f32) -> Vec<f32> { life.told(life.CastNumbers { cast: c, how: life.four(tile, std.num.min<f32>(seen, 0.5), 0.0, 0.0) }) }
+fn Cast.told(c: life.Cast, tile: f32, seen: f32) -> Vec<f32> { life.told(life.CastNumbers { cast: c, how: life.four(tile, std.num.min<f32>(seen, 0.5), seen, 0.0) }) }

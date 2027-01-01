@@ -248,11 +248,13 @@ priv fn halved(c: f32) -> f32 { std.num.min<f32>(c * 0.5, 1.0) }
 priv fn hundredths(share: f32) -> f32 { std.f32.floor(std.num.clamp<f32>(share, 0.0, 2.0) * 100.0 + 0.5) }
 
 fn shape_record(mut out: Vec<u8>, s: life.Sprite, own: ui.Color, red: bool, left: f32) {
-    let way = match s.moves { .Not => 0.0f32, .Together => 1.0f32, .Apart => 2.0f32, .Down => 3.0f32 }
+    // What shakes, comes or breaks does not stand open meanwhile.
+    let opens = s.moves is .Opens(_, _) && s.answers is .Still
+    let way = if s.moves is .Opens(_, _) && !opens { 0.0f32 } else { match s.moves { .Not => 0.0f32, .Together => 1.0f32, .Apart => 2.0f32, .Down => 3.0f32, .Opens(_, _) => 4.0f32 } }
     let t = s.tint
     let tint = life.color8(ui.Color { r: life.halved(t.r), g: life.halved(t.g), b: life.halved(t.b), a: t.a * left })
     let own8 = life.color8(ui.Color { a: std.num.min<f32>(s.dark / 2.5, 1.0), ..own })
-    let (answers, across, down) = if s.moves != .Not { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
+    let (answers, across, down) = if opens && s.moves is .Opens(x, y) { (0.0f32, x.to_f32() / 100.0, y.to_f32() / 100.0) } else if s.moves != .Not && !(s.moves is .Opens(_, _)) { (0.0f32, 0.0f32, 0.0f32) } else { match s.answers { .Still => (0.0f32, 0.0f32, 0.0f32), .Gives => (1.0f32, 0.0f32, 0.0f32), .Pops => (2.0f32, 0.0f32, 0.0f32), .Shakes => (3.0f32, 0.0f32, 0.0f32), .Comes(x, y) => (4.0f32, x, y), .Falls(x, y) => (5.0f32, x, y)
         // How much was gone and is to be, both in one number.
         .Breaks(was, is, high) => (if s.glows { 7.0f32 } else { 6.0f32 }, life.hundredths(was) + 256.0 * life.hundredths(is), if s.rooms { 0.0 - high } else { high }) } }
     // What is built is turned in steps so small that a door swings smoothly. What sways is grown, and may be left out from afar: shader/leaves.blood.
@@ -289,7 +291,7 @@ fn Piles.put(mut p: Piles, shapes: Shapes, w: life.World, one: Stands, left: f32
     let red = one.shape >= RED
     if s.answers is .Breaks(_, _, _) { life.shape_record(mut p.broken[at], s, one.own, red, left) }
     else if life.byte_of(s.tint.a * left, 255.0) < 255u32 { life.shape_record(mut p.faded[at], s, one.own, red, left) }
-    else if spot || s.moves == .Apart { life.shape_record(mut p.cut[at], s, one.own, red, left) }
+    else if spot || s.moves == .Apart || s.moves is .Opens(_, _) && at == p.first[which] { life.shape_record(mut p.cut[at], s, one.own, red, left) }
     else { life.shape_record(mut p.whole[at], s, one.own, red, left) }
 }
 
