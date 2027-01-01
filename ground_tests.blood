@@ -33,6 +33,17 @@ test "water lies flat, shores low, and rock is mountains" {
     assert r.open(20.0, 24.0) > 0.6
 }
 
+test "a lake on high land lies as high as that, and a cliff stands over a shore" {
+    // High land from 20 on, with a lake in it, and the sea right before its edge.
+    let r = life.Relief.of(48u64, { x, y =>
+        if x >= 34u64 && x < 40u64 && y >= 20u64 && y < 28u64 { return life.Tile { high: 30.0, water: true } }
+        if y >= 30u64 && y < 40u64 && x < 40u64 { return life.Tile { water: true } }
+        life.Tile { high: if y < 30u64 { 30.0 } else { 2.0 } }
+    })
+    assert r.height(37.0, 24.0) > 29.0 && r.height(33.0, 24.0) > 29.0
+    assert r.height(20.0, 35.0) < 1.05 && r.height(20.0, 27.0) > 25.0
+}
+
 test "no open ground folds or hides, seen as the land lies" {
     let r = life.Relief.of(48u64, tile)
     for y in 1..47u64 {

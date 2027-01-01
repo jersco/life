@@ -7,7 +7,7 @@
 /// ever hides behind a mountain: rock stands only as high as it lies deep in its range (`keep_open`). Within a range one
 /// ridge may well stand before another.
 ///
-/// Heights are in steps: water lies at 1 and open land at about 2, which is where a lift is 0.
+/// Heights are in steps: the sea lies at 1 and open land at about 2, which is where a lift is 0.
 namespace life
 
 /// Tiles of water kept round a land.
@@ -16,10 +16,13 @@ priv const PAD: u64 = 12u64
 pub const RISE: f32 = 0.2424
 /// The most a place may stand above the one half a tile behind it, in steps. At 0.84 it would be seen edge on.
 priv const OPEN: f32 = 0.80
+/// Open land higher than this, in steps, may stand sheer over a shore.
+priv const CLIFF: f32 = 8.0
 /// How far the horizon table goes, as the tangent of the sun's height: what is over it is over it.
 priv const STEEPEST: f32 = 2.5
 
-/// What the rules say of a tile: how high it is in steps, and whether it is water or rock. Hills are steps 3 to 6 or so; how
+/// What the rules say of a tile: how high it is in steps, and whether it is water or rock. Water lies at 1, or as
+/// high as it is said to where that is over 2: a lake on a table, its shore with it. Hills are steps 3 to 6 or so; how
 /// high rock stands is found, not said.
 @derive(Copy)
 pub struct Tile { pub high: f32 = 2.0, pub water: bool = false, pub rock: bool = false }
@@ -98,7 +101,7 @@ pub fn Relief.of(size: u64, tile: |u64, u64| -> life.Tile, rock: life.Rock = lif
         for i in 0..wide {
             let outside = i < PAD || j < PAD || i >= PAD + size || j >= PAD + size
             let t = if outside { life.Tile { water: true } } else { tile(i - PAD, j - PAD) }
-            steps.push(if t.water { 1.0 } else { t.high })
+            steps.push(if t.water { if t.high > 2.0 { t.high } else { 1.0 } } else { t.high })
             shore.push(if t.water { 99.0 } else { 0.0 })
             inland.push(if t.water { 0.0 } else { 99.0 })
             inside.push(if t.rock && !t.water { 99.0 } else { 0.0 })
@@ -106,12 +109,17 @@ pub fn Relief.of(size: u64, tile: |u64, u64| -> life.Tile, rock: life.Rock = lif
     }
     spread(mut shore, wide)
     spread(mut inland, wide)
-    // Shores stay low, so that water lies flat; and no slope rises toward the eye faster than the ground runs away
-    // from it: nothing folds, nothing hides.
+    // Shores stay low, so that water lies flat, but for a cliff, which stands a tile from it; and no slope rises toward the eye
+    // faster than the ground runs away from it: nothing folds, nothing hides.
     for j in 0..wide {
         for i in 0..wide {
             let at = j * wide + i
-            if inland[at] > 0.0 { steps[at] = std.num.min<f32>(steps[at], 1.2 + 1.2 * inland[at]) }
+            // A lake on a table lies as high as that does, and its shore with it.
+            let lake = 1.0f32
+            if inland[at] > 0.0 && inland[at] < 1.5 && i > 0u64 && j > 0u64 && i + 1u64 < wide && j + 1u64 < wide {
+                for k in [at - 1u64, at + 1u64, at - wide, at + wide, at - wide - 1u64, at - wide + 1u64, at + wide - 1u64, at + wide + 1u64] { if inland[k] == 0.0 { lake = std.num.max<f32>(lake, steps[k]) } }
+            }
+            if inland[at] > 0.0 && (steps[at] <= CLIFF || inland[at] < 1.5 || inside[at] > 0.0) { steps[at] = std.num.min<f32>(steps[at], lake + 0.2 + 1.2 * inland[at]) }
             if i > 0u64 { steps[at] = std.num.min<f32>(steps[at], steps[at - 1u64] + 1.3) }
             if j > 0u64 { steps[at] = std.num.min<f32>(steps[at], steps[at - wide] + 1.3) }
         }
