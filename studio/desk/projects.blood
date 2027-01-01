@@ -78,7 +78,7 @@ fn Projects.one_told(_p: Projects, root: str, at: Place) -> life.studio.Project 
             let bytes = std.sys.Fs.read("$folder/${f.name}/picture.$end") ?? []
             if bytes.len() == 0u64 { continue }
             std.sys.Fs.write("$root/$OUT/$shelf/${a.name}.$end", bytes) ?? ()
-            picture = "http://127.0.0.1:${life.studio.PORT}/$shelf/${a.name}.$end?${std.hash.crc32c(bytes)}"
+            picture = "http://127.0.0.1:${port_at(root)}/$shelf/${a.name}.$end?${std.hash.crc32c(bytes)}"
         }
         kept.push(life.studio.KeptState { name: a.name.clone(), words: a.words.clone(), at: a.at.clone(), picture })
     }

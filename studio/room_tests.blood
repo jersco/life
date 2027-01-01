@@ -1,5 +1,11 @@
 namespace life.studio
 
+test "each checkout has a desk of its own, and a window that was not told its folder has the one place" {
+    let (one, two) = (port_of("/code/one"), port_of("/code/two"))
+    assert one != two && one == port_of("/code/one") && one >= 41000u16 && one < 45000u16
+    assert port_of("") == 8411u16
+}
+
 priv fn room() -> Room {
     Room.new([Thing { name: "hut", shelf: "Built" }, Thing { name: "Old smith", shelf: "People", many: true, acts: [Act { name: "Stands" }, Act { name: "Lies down", secs: 2.0 }] }])
 }

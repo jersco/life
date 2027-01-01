@@ -622,7 +622,7 @@ What a state is belongs to vein (`vein do keep`): `kept/APP/NAME.kept/` in the p
 with. `push` sends what is kept and the commits that wait, with `--all` every changed file; nothing goes if a secret or a private address is in it.
 `gather` on another machine fetches the code beside the project at the commits it was kept with, and leaves alone what is there.
 
-In the window send what `Room.on` and `Room.asks` give you down a web socket to `life.studio.PORT`, give what comes back to `Room.hears`,
+In the window send what `Room.on` and `Room.asks` give you down a web socket to `life.studio.port_of(folder)`, with the folder that `application.about` names, give what comes back to `Room.hears`,
 and the files that gives to `Stand.takes`: shapes, crowds and models find their place by their names, pictures come over the same port. `life.studio.desk.all_measured` has the numbers of all shapes of a folder without a window,
 and `life.craft.Baked.measure` those of one. The line itself, web sockets and the files of a page on one port, is `life.line`.
 

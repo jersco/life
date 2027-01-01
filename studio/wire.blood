@@ -2,7 +2,9 @@
 /// window works without a desk; then it has no numbers, and nothing of it is made anew.
 namespace life.studio
 
-pub const PORT: u16 = 8411u16
+/// Where the desk of the project in `folder` listens: each checkout has a place of its own, so that several windows, each with its desk,
+/// run beside one another. The window knows its folder from `application.about`; "" is a window that was not told.
+pub fn port_of(folder: str) -> u16 { if folder == "" { 8411u16 } else { (41000u32 + std.hash.crc32c(std.bytes.of_str(folder)) % 4000u32).to_u16() } }
 
 @derive(std.Json)
 pub enum Ask {

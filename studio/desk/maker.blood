@@ -49,7 +49,7 @@ pub fn Maker.makes_it(m: Maker, root: str, name: str) -> (life.studio.Made, Vec<
             let name = if f == "." { name.clone() } else { "$f/$name" }
             if new != old {
                 out.other = true
-                files.push(if is_picture(name) { life.studio.File { name: name.clone(), at: "http://127.0.0.1:${life.studio.PORT}/$name?${std.hash.crc32c(new)}" } } else { life.studio.File { name: name.clone(), bytes: std.enc.base64_str(new, .Standard) } })
+                files.push(if is_picture(name) { life.studio.File { name: name.clone(), at: "http://127.0.0.1:${port_at(root)}/$name?${std.hash.crc32c(new)}" } } else { life.studio.File { name: name.clone(), bytes: std.enc.base64_str(new, .Standard) } })
             }
             ours.push((name.clone(), new))
             games.push((name.clone(), old))
