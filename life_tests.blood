@@ -374,3 +374,39 @@ test "two who go the same way in one place come apart, and nobody makes way for 
         assert if least > 0.0 { apart > least } else { apart == 0.0 }
     }
 }
+
+/// A round of three stops: at the tree, at the saw, and indoors, and back.
+priv fn a_round() -> life.World {
+    let piece = life.Cut { figure: 1u8, w: 10u16, h: 10u16, x: 0u16, y: 0u16, foot_x: 5i16, foot_y: 10i16 }
+    let w = life.World { wide: 400.0, high: 400.0, cuts: [piece, life.Cut { figure: 2u8, x: 16384u16, ..piece }, life.Cut { figure: 3u8, ..piece }] }
+    // Twenty points a second: 100 points out, 4 s at it, 100 back to where a store is, 2 s in it.
+    let secs = 16.0f32
+    for (x, first, at) in [(100.0f32, 1u32, 5.0f32), (100.0, 2, 9.0), (0.0, life.INDOORS, 14.0)] { w.bends.push(life.Bend { x, y: 0.0, first, at: at / secs }) }
+    w.walks.push(life.Walk { sprite: life.Sprite { cut: piece, x: 0.0, y: 0.0, seed: 5u16 }, to_x: 0.0, to_y: 0.0, secs, first: 0u32, steps: 6u32, bends: 3u32, rounds: 20.0, work: life.INDOORS, aside: 4.0, loose: 1.0, yields: 9.0 })
+    w
+}
+test "who goes a round is at each stop when it is said, does there what is done, and never jumps" {
+    let w = a_round()
+    let walk = w.walks[0u64]
+    for (t, x, figure) in [(2.5f64, 50.0f32, 1u8), (7.0, 100.0, 2u8), (11.5, 50.0, 3u8), (18.5, 50.0, 1u8)] {
+        let s = life.walker(walk, w, 0.0, t)
+        assert std.f32.abs(s.x - x) < 3.0 && s.cut.figure == figure
+    }
+    assert life.walker(walk, w, 0.0, 15.0).tint.a < 0.01
+    let was = life.walker(walk, w, 0.0, 0.0)
+    for i in 1..2400u64 {
+        let s = life.walker(walk, w, 0.0, i.to_f64() / 60.0)
+        assert life.over_ground(s.x - was.x, s.y - was.y) < 1.2
+        was = s
+    }
+}
+test "a round read from a door's note is the same round" {
+    let w = a_round()
+    let note = life.note_of(w, 1.0, 10.0, 10.0, [])
+    let .Some(n) = life.walking(note) else { assert false; return }
+    for i in 0..320u64 {
+        let t = i.to_f64() / 10.0
+        let (a, b) = (life.walker(w.walks[0u64], w, 0.0, t), life.walker(n.world.walks[0u64], n.world, 0.0, t))
+        assert std.f32.abs(a.x - b.x) < 0.02 && std.f32.abs(a.y - b.y) < 0.02 && a.cut.figure == b.cut.figure && std.f32.abs(a.tint.a - b.tint.a) < 0.01
+    }
+}
