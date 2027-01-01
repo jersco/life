@@ -977,8 +977,10 @@ pub fn walker(walk: life.Walk, world: life.World, since: f64, now: f64) -> life.
 @derive(Copy)
 pub struct Going { pub x: f32, pub y: f32, pub lift: f32, pub vx: f32, pub vy: f32, pub legs: f32, pub faces: f32, pub goes: f32 = 0.0 }
 
-/// The most somebody hurries to where a new drawing has them, in points a second beside their own pace.
+/// The most somebody hurries to where a new drawing has them, in points a second, the pace of their way counted in.
 priv const RUNS: f32 = 60.0
+/// So much faster than their way somebody can always go, however fast that is: else they would never be with it again.
+priv const GAINS: f32 = 30.0
 /// How far apart the two looks are that tell somebody's pace.
 priv const GLANCE: f64 = 0.02
 
@@ -1009,7 +1011,9 @@ pub fn Walk.goes_on(walk: life.Walk, world: life.World, was: Going, now: f64, se
     if life.over_ground(dx, dy) > 0.05 || life.over_ground(was.vx - mine.vx, was.vy - mine.vy) > 1.5 || std.f32.abs(was.goes - mine.goes) > 0.05 {
         // From the way itself: what it still had to catch up with is part of where they are.
         let plain = life.Walk { off_secs: 0.0, ..walk }.sets_off(world, now)
-        out = life.Walk { off_x: was.x - plain.x, off_y: was.y - plain.y, off_lift: was.lift - plain.lift, off_vx: was.vx - plain.vx, off_vy: was.vy - plain.vy, off_goes: was.goes, off_since: now, off_secs: std.num.max<f32>(secs, 1.5 * life.over_ground(was.x - plain.x, was.y - plain.y) / RUNS), ..out }
+        // Their way goes on meanwhile: who hurries after it has only what is left of a run to gain on it.
+        let gains = std.num.max<f32>(RUNS - life.over_ground(plain.vx, plain.vy), GAINS)
+        out = life.Walk { off_x: was.x - plain.x, off_y: was.y - plain.y, off_lift: was.lift - plain.lift, off_vx: was.vx - plain.vx, off_vy: was.vy - plain.vy, off_goes: was.goes, off_since: now, off_secs: std.num.max<f32>(secs, 1.5 * life.over_ground(was.x - plain.x, was.y - plain.y) / gains), ..out }
     }
     if std.f32.abs(life.round_to(mine.faces, was.faces)) > 0.004 { out.faced = was.faces; out.faced_at = now }
     // Whoever only stands there has no step to keep.
